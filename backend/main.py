@@ -6,7 +6,7 @@ import requests
 from datetime import datetime, timezone
 import firebase_admin
 from firebase_admin import credentials, firestore
-import google.generativeai as genai
+from google import genai
 from google.genai import types
 
 sys.path.append(os.path.dirname(os.path.abspath(_file_)))
@@ -20,7 +20,7 @@ firebase_admin.initialize_app(cred)
 db = firestore.client()
 log.info("✅ Conectado a Firebase")
 
-ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 log.info("✅ Conectado a Gemini IA")
 
 API_KEY_THESPORTSDB = "123"
@@ -107,7 +107,7 @@ def analizar_partido(partido):
     intentos = 3
     for intento in range(1, intentos + 1):
         try:
-            respuesta = ai.models.generate_content(
+            respuesta = client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=prompt_texto,
                 config=types.GenerateContentConfig(
