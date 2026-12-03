@@ -1,0 +1,29 @@
+name: Analizador Deportivo Diario
+
+on:
+  schedule:
+    - cron: '0 10 * * *'
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+jobs:
+  ejecutar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependencias
+        run: pip install google-genai firebase-admin requests pytz tenacity
+
+      - name: Ejecutar el cerebro de la IA
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+        run: python backend/main.py
