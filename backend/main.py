@@ -47,7 +47,7 @@ def analizar_partido(partido):
     prompt_texto = prompts.construir(partido["sport"], datos)
     
     respuesta = ai.models.generate_content(
-        model="gemini-2.0-flash",
+        model="gemini-3.8-flash",
         contents=prompt_texto,
         config=types.GenerateContentConfig(
             system_instruction=prompts.SYSTEM,
