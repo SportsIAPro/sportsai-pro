@@ -43,21 +43,32 @@ def obtener_partidos():
     ]
 
 def analizar_partido(partido):
+    import time
     datos = json.dumps(partido, ensure_ascii=False)
     prompt_texto = prompts.construir(partido["sport"], datos)
     
-    respuesta = ai.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt_texto,
-        config=types.GenerateContentConfig(
-            system_instruction=prompts.SYSTEM,
-            temperature=0.1,
-            response_mime_type="application/json"
-        )
-    )
+    intentos = 3
+    for intento in range(1, intentos + 1):
+        try:
+            respuesta = ai.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt_texto,
+                config=types.GenerateContentConfig(
+                    system_instruction=prompts.SYSTEM,
+                    temperature=0.1,
+                    response_mime_type="application/json"
+                )
+            )
+            analisis = json.loads(respuesta.text)
+            log.info(f"✅ Análisis completado para {partido['game_id']} (intento {intento})")
+            return analisis
+        except Exception as e:
+            log.warning(f"⚠️ Intento {intento}/{intentos} falló para {partido['game_id']}: {e}")
+            if intento < intentos:
+                log.info(f"⏳ Esperando 15 segundos antes de reintentar...")
+                time.sleep(15)
     
-    analisis = json.loads(respuesta.text)
-    return analisis
+    raise Exception(f"❌ Falló después de {intentos} intentos para {partido['game_id']}")
 
 def guardar_en_firebase(partido, analisis):
     doc_id = f"{partido['sport']}_{partido['game_id']}"
