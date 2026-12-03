@@ -19,7 +19,7 @@ log.info("✅ Conectado a Firebase")
 ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 log.info("✅ Conectado a Gemini IA")
 
-sys.path.append(os.path.dirname(os.path.abspath(_file_)))
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import prompts
 
 def obtener_partidos():
