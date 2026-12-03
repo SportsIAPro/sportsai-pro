@@ -51,7 +51,7 @@ def analizar_partido(partido):
     for intento in range(1, intentos + 1):
         try:
             respuesta = ai.models.generate_content(
-                model="gemini-4-hydrogen",
+                model="gemini-3.5-flash-lite",
                 contents=prompt_texto,
                 config=types.GenerateContentConfig(
                     system_instruction=prompts.SYSTEM,
