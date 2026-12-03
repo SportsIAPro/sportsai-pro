@@ -1,12 +1,16 @@
 import os
+import sys
 import json
 import logging
-from datetime import datetime
+import requests
+from datetime import datetime, timezone
 import firebase_admin
 from firebase_admin import credentials, firestore
-from google import genai
+import google.generativeai as genai
 from google.genai import types
-import sys
+
+sys.path.append(os.path.dirname(os.path.abspath(_file_)))
+import prompts
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("main")
@@ -19,34 +23,87 @@ log.info("✅ Conectado a Firebase")
 ai = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 log.info("✅ Conectado a Gemini IA")
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-import prompts
+API_KEY_THESPORTSDB = "123"
+BASE_URL = "https://www.thesportsdb.com/api/v1/json/"
+
+LIGAS_AUTORIZADAS = {
+    "Basketball": ["NBA"],
+    "Ice Hockey": ["NHL"],
+    "Baseball": ["MLB"],
+    "American Football": ["NFL"],
+    "Soccer": [
+        "English Premier League",
+        "Spanish La Liga",
+        "Italian Serie A",
+        "German Bundesliga",
+        "French Ligue 1",
+        "UEFA Champions League",
+        "Copa Libertadores",
+    ],
+}
+
+DEPORTE_MAP = {
+    "NBA": "NBA",
+    "NHL": "NHL",
+    "MLB": "MLB",
+    "NFL": "NFL",
+    "English Premier League": "FÚTBOL",
+    "Spanish La Liga": "FÚTBOL",
+    "Italian Serie A": "FÚTBOL",
+    "German Bundesliga": "FÚTBOL",
+    "French Ligue 1": "FÚTBOL",
+    "UEFA Champions League": "FÚTBOL",
+    "Copa Libertadores": "FÚTBOL",
+}
+
 
 def obtener_partidos():
-    return [
-        {
-            "sport": "NBA",
-            "game_id": "001",
-            "home": {"nombre": "Los Angeles Lakers"},
-            "away": {"nombre": "Boston Celtics"},
-            "injuries": [
-                {"jugador": "LeBron James", "equipo": "local", "estado": "OUT", "motivo": "Lesión de tobillo"}
-            ]
-        },
-        {
-            "sport": "FUTBOL",
-            "game_id": "002",
-            "home": {"nombre": "Real Madrid"},
-            "away": {"nombre": "Barcelona"},
-            "injuries": []
-        }
-    ]
+    hoy = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    log.info(f"📅 Consultando partidos del día: {hoy}")
+
+    partidos = []
+
+    for sport_key, ligas in LIGAS_AUTORIZADAS.items():
+        try:
+            url = f"{BASE_URL}{API_KEY_THESPORTSDB}/eventsday.php?d={hoy}&s={sport_key.replace(' ', '%20')}"
+            respuesta = requests.get(url, timeout=15)
+            datos = respuesta.json()
+
+            eventos = datos.get("events") or []
+            for e in eventos:
+                liga = e.get("strLeague", "")
+                if liga not in ligas:
+                    continue
+
+                hora_utc = e.get("strTime", "00:00:00")
+                hora_local = hora_utc[:5] if len(hora_utc) >= 5 else hora_utc
+
+                partidos.append({
+                    "sport": DEPORTE_MAP.get(liga, "FÚTBOL"),
+                    "league": liga,
+                    "game_id": f"{DEPORTE_MAP.get(liga, 'GEN').replace(' ', '')}_{e.get('idEvent', 'x')}",
+                    "home": {"nombre": e.get("strHomeTeam", "Desconocido")},
+                    "away": {"nombre": e.get("strAwayTeam", "Desconocido")},
+                    "hora": hora_local,
+                    "fecha": hoy,
+                    "venue": e.get("strVenue", "N/A"),
+                    "status": e.get("strStatus", "NS"),
+                    "injuries": [],
+                    "stats": {},
+                })
+                log.info(f"✅ {liga}: {e.get('strHomeTeam')} vs {e.get('strAwayTeam')}")
+        except Exception as ex:
+            log.error(f"❌ Error consultando {sport_key}: {ex}")
+
+    log.info(f"📊 Total de partidos reales encontrados: {len(partidos)}")
+    return partidos
+
 
 def analizar_partido(partido):
     import time
-    datos = json.dumps(partido, ensure_ascii=False)
-    prompt_texto = prompts.construir(partido["sport"], datos)
-    
+    fecha_hoy = datetime.now(timezone.utc).strftime("%d/%m/%Y")
+    prompt_texto = prompts.construir(partido["sport"], fecha_hoy, json.dumps(partido, ensure_ascii=False))
+
     intentos = 3
     for intento in range(1, intentos + 1):
         try:
@@ -54,55 +111,67 @@ def analizar_partido(partido):
                 model="gemini-3.5-flash-lite",
                 contents=prompt_texto,
                 config=types.GenerateContentConfig(
-                    system_instruction=prompts.SYSTEM,
-                    temperature=0.1,
-                    response_mime_type="application/json"
-                )
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                ),
             )
             analisis = json.loads(respuesta.text)
-            log.info(f"✅ Análisis completado para {partido['game_id']} (intento {intento})")
+            log.info(f"✅ Análisis OK para {partido['game_id']} (intento {intento})")
             return analisis
         except Exception as e:
-            log.warning(f"⚠️ Intento {intento}/{intentos} falló para {partido['game_id']}: {e}")
+            log.warning(f"⚠️ Intento {intento}/{intentos} falló: {e}")
             if intento < intentos:
-                log.info(f"⏳ Esperando 15 segundos antes de reintentar...")
                 time.sleep(15)
-    
-    raise Exception(f"❌ Falló después de {intentos} intentos para {partido['game_id']}")
 
-def guardar_en_firebase(partido, analisis):
-    doc_id = f"{partido['sport']}_{partido['game_id']}"
-    db.collection("matches").document(doc_id).set({
-        "sport": partido["sport"],
-        "home": partido["home"]["nombre"],
-        "away": partido["away"]["nombre"],
-        "analisis": analisis,
-        "fecha": datetime.now().isoformat(),
-        "confianza": analisis.get("seccion7_pronostico", {}).get("confianza", "MEDIA"),
-        "requiere_vip": True
-    })
+    raise Exception(f"❌ Falló definitivamente: {partido['game_id']}")
+
+
+def guardar_en_firestore(partido, analisis):
+    try:
+        pronostico = analisis.get("seccion7_pronostico", {})
+        doc_ref = db.collection("matches").document(partido["game_id"])
+        doc_ref.set({
+            "game_id": partido["game_id"],
+            "sport": partido["sport"],
+            "league": partido.get("league", ""),
+            "home": partido["home"]["nombre"],
+            "away": partido["away"]["nombre"],
+            "hora": partido.get("hora", ""),
+            "fecha": partido.get("fecha", ""),
+            "analisis": analisis,
+            "prob_local": pronostico.get("prob_local", 0),
+            "prob_empate": pronostico.get("prob_empate", 0),
+            "prob_visitante": pronostico.get("prob_visitante", 0),
+            "confianza": pronostico.get("nivel_confianza", "BAJA"),
+            "marcador_estimado": pronostico.get("marcador_estimado", "N/D"),
+            "actualizado_en": firestore.SERVER_TIMESTAMP,
+        })
+        log.info(f"💾 Guardado: {partido['home']['nombre']} vs {partido['away']['nombre']}")
+    except Exception as e:
+        log.error(f"❌ Error guardando en Firestore: {e}")
+        raise
+
 
 def main():
-    log.info("🧠 INICIANDO ANÁLISIS DEPORTIVO AUTOMÁTICO")
+    log.info("🚀 INICIANDO ANÁLISIS DEPORTIVO AUTOMÁTICO")
     partidos = obtener_partidos()
-    log.info(f"📅 Partidos a analizar: {len(partidos)}")
-    
-    exito = 0
-    fallo = 0
-    
-    for p in partidos:
-        etiqueta = f"{p['home']['nombre']} vs {p['away']['nombre']}"
-        try:
-            log.info(f"🔍 Analizando: {etiqueta}")
-            analisis = analizar_partido(p)
-            guardar_en_firebase(p, analisis)
-            log.info(f"✅ Guardado: {etiqueta} | Confianza: {analisis['seccion7_pronostico']['confianza']}")
-            exito += 1
-        except Exception as e:
-            log.error(f"❌ Falló {etiqueta}: {e}")
-            fallo += 1
-    
-    log.info(f"🏁 FIN | Éxitos: {exito} | Fallos: {fallo}")
 
-if __name__ == "__main__":
+    if not partidos:
+        log.warning("⚠️ No hay partidos hoy. Cerrando sin generar análisis.")
+        return
+
+    exitos, fallos = 0, 0
+    for p in partidos:
+        try:
+            analisis = analizar_partido(p)
+            guardar_en_firestore(p, analisis)
+            exitos += 1
+        except Exception as e:
+            log.error(f"❌ Falló {p['game_id']}: {e}")
+            fallos += 1
+
+    log.info(f"🏁 FIN | Éxitos: {exitos} | Fallos: {fallos}")
+
+
+if _name_ == "_main_":
     main()
