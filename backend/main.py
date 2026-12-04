@@ -56,7 +56,7 @@ def obtener_partidos():
         try:
             url = f"{ESPN_BASE}{ruta}/scoreboard?dates={fecha_espn}"
             log.info(f"🌐 ESPN: {nombre_liga}")
-            r = requests.get(url, timeout=15)
+            r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
             data = r.json()
 
             for e in data.get("events", []):
