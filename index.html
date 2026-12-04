@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SportsAI Pro | Análisis Deportivo con IA</title>
+<title>KromoScore | Análisis Deportivo con IA</title>
 <style>
 :root{--bg:#090D16;--panel:#111827;--card:#161F33;--gold:#F5B800;--green:#00E676;--red:#FF0046;--text:#F8FAFC;--muted:#94A3B8;--border:#1E293B}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -77,14 +77,28 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 .loading{text-align:center;padding:40px;color:var(--muted)}
 .footer{text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
 .hidden{display:none}
-@media(max-width:768px){.fs-layout{grid-template-columns:1fr}.leagues-sidebar{position:static}}
+.support-fab{position:fixed;bottom:22px;right:22px;background:linear-gradient(135deg,#00C853,#009624);color:#FFF;border:none;padding:14px 20px;border-radius:50px;font-weight:800;font-size:.95em;cursor:pointer;box-shadow:0 6px 20px rgba(0,200,83,.4);z-index:500;display:flex;align-items:center;gap:8px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:center;padding:16px}
+.modal-overlay.show{display:flex}
+.modal-box{background:var(--panel);border:1px solid var(--gold);border-radius:16px;max-width:500px;width:100%;padding:24px;position:relative;max-height:90vh;overflow-y:auto}
+.close-modal{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--muted);font-size:1.5em;cursor:pointer}
+.pay-method-tabs{display:flex;gap:10px;margin:16px 0}
+.pay-tab{flex:1;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:#FFF;font-weight:bold;cursor:pointer;text-align:center}
+.pay-tab.active{border-color:var(--gold);background:rgba(245,184,0,.15);color:var(--gold)}
+.pay-data-box{background:var(--bg);padding:14px;border-radius:10px;border:1px dashed var(--gold);margin-bottom:14px;font-size:.92em;line-height:1.8}
+.form-input{width:100%;padding:11px;margin-bottom:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#FFF}
+.copy-btn{background:var(--card);color:var(--gold);border:1px solid var(--gold);padding:3px 8px;border-radius:5px;cursor:pointer;font-size:.8em;margin-left:6px}
+.lock-screen{background:var(--panel);border:2px solid var(--gold);border-radius:16px;padding:35px 24px;text-align:center;max-width:480px;margin:20px auto}
+.lock-icon{font-size:3.2em;margin-bottom:10px}
+.lock-input{width:100%;padding:14px;margin:16px 0;border-radius:8px;border:1px solid var(--gold);background:var(--bg);color:#FFF;font-size:1.1em;text-align:center;letter-spacing:2px;text-transform:uppercase}
+@media(max-width:768px){.fs-layout{grid-template-columns:1fr}.leagues-sidebar{position:static}.fs-main-grid{grid-template-columns:60px 1fr auto}.fs-time{font-size:.7em}.brand h1{font-size:1.1em}.support-fab{bottom:12px;right:12px;padding:10px 14px;font-size:.85em}}
 </style>
 </head>
 <body>
 
 <nav class="navbar">
   <div class="brand">
-    <h1>⚡ SportsAI Pro</h1>
+    <h1>⚡ KromoScore</h1>
     <span class="badge-ia">IA ACTIVA</span>
     <div class="live-pill"><span class="dot"></span>EN VIVO</div>
   </div>
@@ -105,7 +119,7 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 <div class="fs-layout">
 
   <aside class="leagues-sidebar" id="leaguesSidebar">
-    <h3>🏆 Ligas</h3>
+    <h3>🏆 Deportes</h3>
     <div id="leaguesList"></div>
   </aside>
 
@@ -140,17 +154,77 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
     <div id="matchList">
       <div class="loading">🤖 Cargando análisis en tiempo real...</div>
     </div>
+
+    <div id="vipLock" class="lock-screen hidden">
+      <div class="lock-icon">🔐</div>
+      <h2 style="color:var(--gold);margin-bottom:8px">ZONA VIP PROTEGIDA</h2>
+      <p style="color:var(--muted);margin-bottom:16px">Ingresa tu clave de acceso para ver los picks de alta probabilidad</p>
+      <input type="text" id="vipKeyInput" class="lock-input" placeholder="CLAVE-VIP-XXXX" maxlength="20">
+      <button class="btn-gold" style="width:100%;margin-top:10px" onclick="verificarClaveVIP()">✅ Verificar Clave</button>
+      <p style="color:var(--muted);margin-top:16px;font-size:.85em">¿No tienes clave? <a href="#" onclick="abrirPagos();return false" style="color:var(--gold)">Adquirir Pase VIP - $5 USDT</a></p>
+    </div>
   </main>
 
 </div>
 
+<div class="modal-overlay" id="pagosModal">
+  <div class="modal-box">
+    <button class="close-modal" onclick="cerrarModal('pagosModal')">✕</button>
+    <h2 style="color:var(--gold);margin-bottom:8px">💳 Adquirir Pase VIP - $5 USDT</h2>
+    <p style="color:var(--muted);margin-bottom:16px">Elige tu método de pago. Recibirás tu clave por WhatsApp en menos de 1 hora.</p>
+
+    <div class="pay-method-tabs">
+      <div class="pay-tab active" onclick="cambiarTab(this,'pmTab')">📱 Pago Móvil</div>
+      <div class="pay-tab" onclick="cambiarTab(this,'bnTab')">🟡 Binance</div>
+    </div>
+
+    <div id="pmTab">
+      <div class="pay-data-box">
+        <strong>Banco:</strong> <span id="bancoVal">0102 - Venezuela</span>
+        <button class="copy-btn" onclick="copiar('bancoVal')">📋</button><br>
+        <strong>Teléfono:</strong> <span id="telVal">0424-1283942</span>
+        <button class="copy-btn" onclick="copiar('telVal')">📋</button><br>
+        <strong>Cédula:</strong> <span id="cedVal">V-19.302.733</span>
+        <button class="copy-btn" onclick="copiar('cedVal')">📋</button><br>
+        <strong>Monto:</strong> $5 (Bs. equivalente)
+      </div>
+    </div>
+
+    <div id="bnTab" class="hidden">
+      <div class="pay-data-box">
+        <strong>Binance ID:</strong> <span id="bidVal">310543318</span>
+        <button class="copy-btn" onclick="copiar('bidVal')">📋</button><br>
+        <strong>Correo:</strong> <span id="mailVal">georgefernando25102016@gmail.com</span>
+        <button class="copy-btn" onclick="copiar('mailVal')">📋</button><br>
+        <strong>Red:</strong> BEP-20 (USDT)<br>
+        <strong>Monto:</strong> 5 USDT
+      </div>
+    </div>
+
+    <input type="text" id="refInput" class="form-input" placeholder="Nº de referencia o captura">
+    <button class="btn-gold" style="width:100%" onclick="enviarPago()">📤 Enviar Comprobante por WhatsApp</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="soporteModal">
+  <div class="modal-box">
+    <button class="close-modal" onclick="cerrarModal('soporteModal')">✕</button>
+    <h2 style="color:var(--gold);margin-bottom:16px">🎧 Atención al Cliente</h2>
+    <p style="color:var(--muted);margin-bottom:16px">¿Dudas sobre el VIP o los análisis? Contáctanos:</p>
+    <a id="waLink" href="https://wa.me/584241283942?text=Hola,%20necesito%20ayuda%20con%20KromoScore" target="_blank" class="btn-gold" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp Directo</a>
+    <a id="tgLink" href="https://t.me/KromoScoreBot" target="_blank" class="btn-outline" style="display:block;text-align:center;text-decoration:none;width:100%">📨 Telegram Directo</a>
+  </div>
+</div>
+
+<button class="support-fab" onclick="document.getElementById('soporteModal').classList.add('show')">🎧 Soporte</button>
+
 <div class="footer">
-  © 2026 SportsAI Pro · Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
+  © 2026 KromoScore · Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
 </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, onSnapshot, query, orderBy, where, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vD8_mCpPw",
@@ -170,6 +244,7 @@ let filtroEstado = "TODOS";
 let filtroLiga = "TODAS";
 let busqueda = "";
 let vipDesbloqueado = false;
+let fechaOffset = 0;
 
 const q = query(collection(db, "matches"), orderBy("actualizado_en", "desc"));
 
@@ -184,20 +259,28 @@ onSnapshot(q, (snap) => {
   document.getElementById("matchList").innerHTML = '<div class="loading">❌ Error: ' + err.message + '</div>';
 });
 
+function getFechaFiltrada() {
+  const hoy = new Date();
+  hoy.setDate(hoy.getDate() + fechaOffset);
+  return hoy.toISOString().split('T')[0];
+}
+
 function actualizarContadores() {
-  const hoy = new Date().toISOString().split('T')[0];
-  const deHoy = todosPartidos.filter(p => p.fecha === hoy);
-  document.getElementById("cntTodos").textContent = deHoy.length;
-  document.getElementById("cntNBA").textContent = deHoy.filter(p => p.sport === "NBA").length;
-  document.getElementById("cntNHL").textContent = deHoy.filter(p => p.sport === "NHL").length;
-  document.getElementById("cntNFL").textContent = deHoy.filter(p => p.sport === "NFL").length;
-  document.getElementById("cntFUTBOL").textContent = deHoy.filter(p => p.sport === "FÚTBOL").length;
+  const fecha = getFechaFiltrada();
+  const deFecha = todosPartidos.filter(p => p.fecha === fecha);
+  document.getElementById("cntTodos").textContent = deFecha.length;
+  document.getElementById("cntNBA").textContent = deFecha.filter(p => p.sport === "NBA").length;
+  document.getElementById("cntNHL").textContent = deFecha.filter(p => p.sport === "NHL").length;
+  document.getElementById("cntNFL").textContent = deFecha.filter(p => p.sport === "NFL").length;
+  document.getElementById("cntFUTBOL").textContent = deFecha.filter(p => p.sport === "FÚTBOL").length;
 }
 
 function actualizarLigas() {
-  const ligas = [...new Set(todosPartidos.map(p => p.league).filter(Boolean))];
+  const fecha = getFechaFiltrada();
+  const deFecha = todosPartidos.filter(p => p.fecha === fecha);
+  const ligas = [...new Set(deFecha.map(p => p.league).filter(Boolean))];
   const cont = document.getElementById("leaguesList");
-  cont.innerHTML = '<div class="league-side-item active" data-liga="TODAS">🌐 Todas las ligas</div>' +
+  cont.innerHTML = '<div class="league-side-item active" data-liga="TODAS">🌐 Todas</div>' +
     ligas.map(l => '<div class="league-side-item" data-liga="' + l + '">' + l + '</div>').join("");
   cont.querySelectorAll(".league-side-item").forEach(item => {
     item.addEventListener("click", () => {
@@ -210,8 +293,8 @@ function actualizarLigas() {
 }
 
 function actualizarEfectividad() {
-  const hoy = new Date().toISOString().split('T')[0];
-  const finalizados = todosPartidos.filter(p => p.fecha === hoy && p.estado === "FINALIZADO" && p.resultado_ia);
+  const fecha = getFechaFiltrada();
+  const finalizados = todosPartidos.filter(p => p.fecha === fecha && p.estado === "FINALIZADO" && p.resultado_ia);
   if (!finalizados.length) {
     document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: --";
     return;
@@ -223,7 +306,9 @@ function actualizarEfectividad() {
 
 function renderizar() {
   const cont = document.getElementById("matchList");
+  const fecha = getFechaFiltrada();
   let lista = todosPartidos.filter(p => {
+    if (p.fecha !== fecha) return false;
     if (filtroDeporte !== "TODOS" && p.sport !== filtroDeporte) return false;
     if (filtroEstado !== "TODOS" && p.estado !== filtroEstado) return false;
     if (filtroLiga !== "TODAS" && p.league !== filtroLiga) return false;
@@ -333,28 +418,93 @@ window.mostrarTodos = function() {
   filtroDeporte = "TODOS";
   filtroEstado = "TODOS";
   filtroLiga = "TODAS";
+  fechaOffset = 0;
   document.querySelectorAll(".sport-pill").forEach(p => p.classList.remove("active"));
   document.querySelector('.sport-pill[data-filter="TODOS"]').classList.add("active");
   document.querySelectorAll(".fs-tab").forEach(t => t.classList.remove("active"));
   document.querySelector('.fs-tab[data-status="TODOS"]').classList.add("active");
+  document.querySelectorAll(".date-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".date-btn")[1].classList.add("active");
+  document.getElementById("vipLock").classList.add("hidden");
+  document.getElementById("matchList").classList.remove("hidden");
   renderizar();
 };
 
 window.abrirVIP = function() {
   if (vipDesbloqueado) { alert("👑 Ya tienes acceso VIP"); return; }
-  const clave = prompt("🔐 Ingresa tu clave VIP:");
-  if (!clave) return;
-  if (clave.toUpperCase() === "VIP2026") {
+  document.getElementById("matchList").classList.add("hidden");
+  document.getElementById("vipLock").classList.remove("hidden");
+};
+
+window.verificarClaveVIP = async function() {
+  const clave = document.getElementById("vipKeyInput").value.trim().toUpperCase();
+  if (!clave) return alert("⚠️ Ingresa tu clave");
+  try {
+    const snap = await getDocs(query(collection(db, "suscriptores_vip"), where("clave", "==", clave), where("activo", "==", true)));
+    if (snap.empty) {
+      alert("❌ Clave inválida o vencida. Adquiere tu pase VIP por $5 USDT.");
+      return;
+    }
     vipDesbloqueado = true;
-    alert("👑 ¡Bienvenido a la Zona VIP!");
+    document.getElementById("vipLock").classList.add("hidden");
+    document.getElementById("matchList").classList.remove("hidden");
     renderizar();
-  } else {
-    alert("❌ Clave incorrecta. Contacta a soporte para adquirir tu pase.");
+    alert("👑 ¡Bienvenido a la Zona VIP de KromoScore!");
+  } catch (e) {
+    alert("❌ Error: " + e.message);
+  }
+};
+
+window.abrirPagos = function() {
+  document.getElementById("pagosModal").classList.add("show");
+};
+
+window.cerrarModal = function(id) {
+  document.getElementById(id).classList.remove("show");
+};
+
+window.cambiarTab = function(el, tabId) {
+  document.querySelectorAll(".pay-tab").forEach(t => t.classList.remove("active"));
+  el.classList.add("active");
+  document.getElementById("pmTab").classList.add("hidden");
+  document.getElementById("bnTab").classList.add("hidden");
+  document.getElementById(tabId).classList.remove("hidden");
+};
+
+window.copiar = function(id) {
+  const txt = document.getElementById(id).innerText;
+  navigator.clipboard.writeText(txt);
+  alert("📋 Copiado: " + txt);
+};
+
+window.enviarPago = async function() {
+  const ref = document.getElementById("refInput").value.trim();
+  if (!ref) return alert("⚠️ Ingresa tu referencia de pago");
+  try {
+    await addDoc(collection(db, "pagos_pendientes"), {
+      referencia: ref,
+      fecha: new Date().toISOString(),
+      estado: "PENDIENTE"
+    });
+    const msg = encodeURIComponent("Hola KromoScore! Acabo de enviar el pago VIP de $5 USDT. Referencia: " + ref);
+    window.open("https://wa.me/584241283942?text=" + msg, "_blank");
+    cerrarModal("pagosModal");
+    alert("✅ Pago registrado. Te contactaremos por WhatsApp en breve con tu clave VIP.");
+  } catch (e) {
+    alert("❌ Error: " + e.message);
   }
 };
 
 window.cambiarFecha = function(offset) {
-  alert("📅 Selector de fechas: función disponible en la próxima actualización");
+  fechaOffset = offset;
+  const labels = ["Ayer", "Hoy", "Mañana"];
+  const btns = document.querySelectorAll(".date-btn");
+  btns.forEach(b => b.classList.remove("active"));
+  btns[offset + 1].classList.add("active");
+  actualizarContadores();
+  actualizarLigas();
+  actualizarEfectividad();
+  renderizar();
 };
 </script>
 
