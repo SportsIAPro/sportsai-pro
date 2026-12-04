@@ -3,68 +3,81 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SportsAI Pro | Analítica Deportiva & Zona VIP</title>
+<title>SportsAI Pro | Análisis Deportivo con IA</title>
 <style>
-:root {
-  --bg-dark:#090D16; --bg-panel:#111827; --bg-card:#161F33;
-  --gold:#F5B800; --gold-hover:#FFD000; --green:#00E676;
-  --red:#FF4D4D; --text-main:#F8FAFC; --text-muted:#94A3B8;
-  --border:#1E293B;
-}
+:root{--bg:#090D16;--panel:#111827;--card:#161F33;--gold:#F5B800;--green:#00E676;--red:#FF0046;--text:#F8FAFC;--muted:#94A3B8;--border:#1E293B}
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg-dark);color:var(--text-main);min-height:100vh}
-.navbar{background:linear-gradient(90deg,#0D1322 0%,#162038 100%);padding:14px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--gold);position:sticky;top:0;z-index:100;flex-wrap:wrap;gap:12px}
+body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.navbar{background:#05080F;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--gold);position:sticky;top:0;z-index:100;flex-wrap:wrap;gap:12px}
 .brand{display:flex;align-items:center;gap:10px}
-.brand h1{color:var(--gold);font-size:1.5em;letter-spacing:.5px}
-.brand span{background:var(--green);color:#000;font-size:.7em;font-weight:800;padding:3px 8px;border-radius:4px}
+.brand h1{color:var(--gold);font-size:1.45em;font-weight:900}
+.badge-ia{background:var(--green);color:#000;font-size:.7em;font-weight:800;padding:3px 8px;border-radius:4px}
+.live-pill{display:flex;align-items:center;gap:6px;font-size:.72em;background:rgba(255,0,70,.15);color:var(--red);padding:4px 10px;border-radius:20px;font-weight:800;border:1px solid rgba(255,0,70,.35)}
+.dot{width:7px;height:7px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(1.3)}}
 .nav-actions{display:flex;gap:10px;align-items:center}
-.btn-gold{background:linear-gradient(135deg,var(--gold),#FF9900);color:#000;border:none;padding:10px 18px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.9em;transition:.2s}
+.btn-gold{background:linear-gradient(135deg,var(--gold),#FF9900);color:#000;border:none;padding:9px 16px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.88em;transition:.2s}
 .btn-gold:hover{transform:translateY(-1px);box-shadow:0 4px 15px rgba(245,184,0,.4)}
-.btn-outline{background:transparent;color:var(--text-main);border:1px solid var(--gold);padding:9px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.9em}
-.sport-bar{background:#0E1525;padding:12px 20px;display:flex;gap:10px;overflow-x:auto;border-bottom:1px solid var(--border);justify-content:center;flex-wrap:wrap}
-.sport-pill{background:var(--bg-card);color:var(--text-muted);border:1px solid var(--border);padding:8px 18px;border-radius:20px;font-weight:700;font-size:.85em;cursor:pointer;white-space:nowrap;transition:.2s}
+.btn-outline{background:transparent;color:var(--text);border:1px solid var(--gold);padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.88em}
+.sport-bar{background:#0D1322;padding:10px 20px;display:flex;gap:8px;overflow-x:auto;border-bottom:1px solid var(--border);justify-content:center;flex-wrap:wrap}
+.sport-pill{background:var(--card);color:var(--muted);border:1px solid var(--border);padding:7px 14px;border-radius:20px;font-weight:700;font-size:.83em;cursor:pointer;white-space:nowrap;transition:.2s;display:flex;align-items:center;gap:6px}
+.sport-pill .cnt{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:10px;font-size:.85em}
 .sport-pill.active,.sport-pill:hover{background:var(--gold);color:#000;border-color:var(--gold)}
-.container{max-width:1150px;margin:25px auto;padding:0 16px}
-.vip-banner{background:linear-gradient(135deg,#1E293B 0%,#0F172A 100%);border:1px solid var(--gold);border-radius:14px;padding:20px 24px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px}
-.vip-banner h2{color:var(--gold);font-size:1.3em;margin-bottom:4px}
-.vip-banner p{color:var(--text-muted);font-size:.9em}
-.match-card{background:var(--bg-panel);border:1px solid var(--border);border-left:4px solid #3B82F6;border-radius:12px;padding:20px;margin-bottom:16px;transition:.2s}
-.match-card:hover{border-color:#334155}
-.match-card.vip-card{border-left:5px solid var(--gold);background:linear-gradient(180deg,#172036 0%,#111827 100%)}
-.match-top{display:flex;justify-content:space-between;align-items:center;font-size:.85em;color:var(--text-muted);margin-bottom:14px;flex-wrap:wrap;gap:8px}
-.badge-vip{background:var(--gold);color:#000;padding:3px 8px;border-radius:4px;font-weight:800;font-size:.8em}
-.badge-conf{padding:4px 12px;border-radius:12px;font-weight:800;font-size:.8em}
+.sport-pill.active .cnt{background:rgba(0,0,0,.2);color:#000}
+.fs-layout{max-width:1200px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:230px 1fr;gap:18px}
+.leagues-sidebar{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;height:fit-content;position:sticky;top:75px}
+.leagues-sidebar h3{font-size:.78em;text-transform:uppercase;color:var(--gold);letter-spacing:.8px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.league-side-item{padding:8px 10px;border-radius:6px;font-size:.84em;color:var(--muted);cursor:pointer;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;transition:.15s;font-weight:600}
+.league-side-item:hover,.league-side-item.active{background:var(--card);color:var(--text);border-left:3px solid var(--gold)}
+.vip-banner{background:linear-gradient(135deg,#1E293B,#0F172A);border:1px solid var(--gold);border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.vip-banner h2{color:var(--gold);font-size:1.1em;margin-bottom:2px}
+.vip-banner p{color:var(--muted);font-size:.84em}
+.date-accuracy-bar{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.date-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.date-btn{background:var(--card);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:.8em;font-weight:700;cursor:pointer}
+.date-btn:hover,.date-btn.active{border-color:var(--gold);color:var(--gold)}
+.accuracy-pill{background:rgba(0,230,118,.12);border:1px solid var(--green);color:var(--green);padding:6px 12px;border-radius:8px;font-size:.82em;font-weight:800}
+.fs-toolbar{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.fs-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.fs-tab{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:6px 12px;border-radius:6px;font-size:.8em;font-weight:700;cursor:pointer;transition:.2s}
+.fs-tab.active{background:var(--red);color:#fff;border-color:var(--red)}
+.search-input{background:var(--bg);border:1px solid var(--border);color:#fff;padding:7px 12px;border-radius:6px;font-size:.84em;outline:none;min-width:210px}
+.search-input:focus{border-color:var(--gold)}
+.league-group{margin-bottom:16px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
+.league-header{background:#182338;padding:9px 14px;font-size:.82em;font-weight:800;color:var(--gold);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)}
+.fs-match{padding:12px 14px;border-bottom:1px solid var(--border);transition:background .15s;cursor:pointer}
+.fs-match:last-child{border-bottom:none}
+.fs-match:hover{background:var(--card)}
+.fs-match.vip-row{border-left:4px solid var(--gold);background:linear-gradient(90deg,rgba(245,184,0,.07) 0%,transparent 100%)}
+.fs-main-grid{display:grid;grid-template-columns:78px 1fr auto 30px;align-items:center;gap:12px}
+.fs-time{font-size:.78em;font-weight:700;color:var(--muted);text-align:center;border-right:1px solid var(--border);padding-right:8px;line-height:1.3}
+.fs-time.live{color:var(--red);font-weight:900;animation:pulse 1.5s infinite}
+.fs-time.fin{color:#CBD5E1;font-weight:800}
+.fs-teams{display:flex;flex-direction:column;gap:5px}
+.fs-team-line{display:flex;justify-content:space-between;align-items:center;font-size:.94em;font-weight:700}
+.fs-score{font-weight:900;font-size:1.08em;color:var(--text);min-width:26px;text-align:right}
+.fs-score.live{color:var(--red)}
+.fs-badges{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.badge-vip{background:var(--gold);color:#000;padding:2px 7px;border-radius:4px;font-weight:800;font-size:.72em}
+.badge-conf{padding:3px 9px;border-radius:10px;font-weight:800;font-size:.72em}
 .alta{background:var(--green);color:#000}
 .media{background:#FBBF24;color:#000}
-.baja{background:var(--red);color:#FFF}
-.teams-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;text-align:center}
-.team-box{flex:1}
-.team-title{font-size:1.15em;font-weight:800}
-.team-sub{font-size:.78em;color:var(--text-muted);margin-top:3px}
-.vs-circle{background:var(--bg-card);color:var(--gold);font-weight:900;padding:8px 14px;border-radius:50%;border:1px solid var(--border);margin:0 12px}
-.odds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-bottom:14px}
-.odd-box{background:var(--bg-card);padding:10px;border-radius:8px;text-align:center;border:1px solid var(--border)}
-.odd-val{font-size:1.3em;font-weight:800;color:var(--gold)}
-.odd-lbl{font-size:.8em;color:var(--text-muted)}
-.analysis-footer{background:rgba(15,23,42,.7);padding:12px 16px;border-radius:8px;font-size:.92em;border-top:1px solid var(--border);color:var(--text-muted)}
-.lock-screen{background:var(--bg-panel);border:2px solid var(--gold);border-radius:16px;padding:40px 24px;text-align:center;max-width:520px;margin:30px auto}
-.lock-icon{font-size:3.5em;margin-bottom:12px}
-.lock-input{width:100%;padding:14px;margin:16px 0;border-radius:8px;border:1px solid var(--gold);background:var(--bg-dark);color:#FFF;font-size:1.1em;text-align:center;letter-spacing:2px;text-transform:uppercase}
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:center;padding:16px}
-.modal-overlay.show{display:flex}
-.modal-box{background:var(--bg-panel);border:1px solid var(--gold);border-radius:16px;max-width:500px;width:100%;padding:24px;position:relative;max-height:90vh;overflow-y:auto}
-.close-modal{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--text-muted);font-size:1.5em;cursor:pointer}
-.pay-method-tabs{display:flex;gap:10px;margin:16px 0}
-.pay-tab{flex:1;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);color:#FFF;font-weight:bold;cursor:pointer}
-.pay-tab.active{border-color:var(--gold);background:rgba(245,184,0,.15);color:var(--gold)}
-.pay-data-box{background:var(--bg-dark);padding:14px;border-radius:10px;border:1px dashed var(--gold);margin-bottom:14px;font-size:.92em;line-height:1.6}
-.form-input{width:100%;padding:11px;margin-bottom:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg-dark);color:#FFF}
-.copy-btn{background:var(--bg-card);color:var(--gold);border:1px solid var(--gold);padding:3px 8px;border-radius:5px;cursor:pointer;font-size:.8em;margin-left:6px}
-.support-fab{position:fixed;bottom:22px;right:22px;background:linear-gradient(135deg,#00C853,#009624);color:#FFF;border:none;padding:14px 20px;border-radius:50px;font-weight:800;font-size:.95em;cursor:pointer;box-shadow:0 6px 20px rgba(0,200,83,.4);z-index:500;display:flex;align-items:center;gap:8px}
-.loading{text-align:center;padding:40px;color:var(--text-muted)}
-.footer{text-align:center;padding:24px;color:var(--text-muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
+.baja{background:#334155;color:#FFF}
+.badge-hit{background:rgba(0,230,118,.2);color:var(--green);border:1px solid var(--green);padding:2px 8px;border-radius:5px;font-weight:900;font-size:.72em}
+.badge-miss{background:rgba(255,0,70,.2);color:#FF6B8B;border:1px solid var(--red);padding:2px 8px;border-radius:5px;font-weight:900;font-size:.72em}
+.fav-star{font-size:1.2em;color:var(--muted);text-align:center;user-select:none;transition:.2s}
+.fav-star.active{color:var(--gold);transform:scale(1.15)}
+.ai-drawer{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:none}
+.ai-drawer.open{display:block}
+.odds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:8px}
+.odd-box{background:var(--bg);padding:8px;border-radius:6px;text-align:center;border:1px solid var(--border)}
+.odd-val{font-size:1.1em;font-weight:800;color:var(--gold)}
+.odd-lbl{font-size:.75em;color:var(--muted);margin-top:2px}
+.analysis-footer{background:rgba(15,23,42,.85);padding:8px 12px;border-radius:6px;font-size:.84em;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.loading{text-align:center;padding:40px;color:var(--muted)}
+.footer{text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
 .hidden{display:none}
-@media(max-width:600px){.brand h1{font-size:1.2em}.team-title{font-size:1em}.vs-circle{padding:6px 10px;font-size:.8em}}
+@media(max-width:768px){.fs-layout{grid-template-columns:1fr}.leagues-sidebar{position:static}}
 </style>
 </head>
 <body>
@@ -72,7 +85,8 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg-dark);color:va
 <nav class="navbar">
   <div class="brand">
     <h1>⚡ SportsAI Pro</h1>
-    <span>IA ACTIVA</span>
+    <span class="badge-ia">IA ACTIVA</span>
+    <div class="live-pill"><span class="dot"></span>EN VIVO</div>
   </div>
   <div class="nav-actions">
     <button class="btn-outline" onclick="mostrarTodos()">📊 Todos</button>
@@ -81,98 +95,62 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg-dark);color:va
 </nav>
 
 <div class="sport-bar" id="sportBar">
-  <div class="sport-pill active" data-filter="TODOS">🌐 Todos</div>
-  <div class="sport-pill" data-filter="NBA">🏀 NBA</div>
-  <div class="sport-pill" data-filter="NHL">🏒 NHL</div>
-  <div class="sport-pill" data-filter="MLB">⚾ MLB</div>
-  <div class="sport-pill" data-filter="NFL">🏈 NFL</div>
-  <div class="sport-pill" data-filter="FÚTBOL">⚽ Fútbol</div>
+  <div class="sport-pill active" data-filter="TODOS">🌐 Todos <span class="cnt" id="cntTodos">0</span></div>
+  <div class="sport-pill" data-filter="NBA">🏀 NBA <span class="cnt" id="cntNBA">0</span></div>
+  <div class="sport-pill" data-filter="NHL">🏒 NHL <span class="cnt" id="cntNHL">0</span></div>
+  <div class="sport-pill" data-filter="NFL">🏈 NFL <span class="cnt" id="cntNFL">0</span></div>
+  <div class="sport-pill" data-filter="FÚTBOL">⚽ Fútbol <span class="cnt" id="cntFUTBOL">0</span></div>
 </div>
 
-<div class="container">
+<div class="fs-layout">
 
-  <div class="vip-banner" id="vipBanner">
-    <div>
-      <h2>👑 Zona VIP - Picks de Alta Probabilidad</h2>
-      <p>Solo selecciones con confianza ALTA y probabilidad ≥ 72%</p>
-    </div>
-    <button class="btn-gold" onclick="abrirVIP()">🔓 Desbloquear</button>
-  </div>
+  <aside class="leagues-sidebar" id="leaguesSidebar">
+    <h3>🏆 Ligas</h3>
+    <div id="leaguesList"></div>
+  </aside>
 
-  <div id="matchList">
-    <div class="loading">🤖 Cargando análisis en tiempo real...</div>
-  </div>
-
-  <div id="vipLock" class="lock-screen hidden">
-    <div class="lock-icon">🔐</div>
-    <h2 style="color:var(--gold);margin-bottom:8px">ZONA VIP PROTEGIDA</h2>
-    <p style="color:var(--text-muted);margin-bottom:16px">Ingresa tu clave de acceso para ver los picks de alta probabilidad</p>
-    <input type="text" id="vipKeyInput" class="lock-input" placeholder="CLAVE-VIP-XXXX" maxlength="20">
-    <button class="btn-gold" style="width:100%" onclick="verificarClaveVIP()">✅ Verificar Clave</button>
-    <p style="color:var(--text-muted);margin-top:16px;font-size:.85em">¿No tienes clave? <a href="#" onclick="abrirPagos();return false" style="color:var(--gold)">Adquirir Pase VIP</a></p>
-  </div>
-
-</div>
-
-<div class="modal-overlay" id="pagosModal">
-  <div class="modal-box">
-    <button class="close-modal" onclick="cerrarModal('pagosModal')">✕</button>
-    <h2 style="color:var(--gold);margin-bottom:8px">💳 Adquirir Pase VIP</h2>
-    <p style="color:var(--text-muted);margin-bottom:16px">Elige tu método de pago. Recibirás tu clave por WhatsApp en menos de 1 hora.</p>
-
-    <div class="pay-method-tabs">
-      <div class="pay-tab active" onclick="cambiarTab(this,'pmTab')">📱 Pago Móvil</div>
-      <div class="pay-tab" onclick="cambiarTab(this,'bnTab')">🟡 Binance</div>
-    </div>
-
-    <div id="pmTab">
-      <div class="pay-data-box">
-        <strong>Banco:</strong> <span id="bancoVal">0102 - Venezuela</span>
-        <button class="copy-btn" onclick="copiar('bancoVal')">📋 Copiar</button><br>
-        <strong>Teléfono:</strong> <span id="telVal">0424-1283942</span>
-        <button class="copy-btn" onclick="copiar('telVal')">📋 Copiar</button><br>
-        <strong>Cédula:</strong> <span id="cedVal">V-19.302.733</span>
-        <button class="copy-btn" onclick="copiar('cedVal')">📋 Copiar</button><br>
-        <strong>Monto:</strong> <span id="montoVal">$10.00 / Bs. equivalente</span>
+  <main>
+    <div class="vip-banner" id="vipBanner">
+      <div>
+        <h2>👑 Zona VIP - Picks de Alta Probabilidad</h2>
+        <p>Solo selecciones con confianza ALTA y probabilidad ≥ 72%</p>
       </div>
+      <button class="btn-gold" onclick="abrirVIP()">🔓 Desbloquear</button>
     </div>
 
-    <div id="bnTab" class="hidden">
-      <div class="pay-data-box">
-        <strong>Binance ID:</strong> <span id="bidVal">310543318</span>
-        <button class="copy-btn" onclick="copiar('bidVal')">📋 Copiar</button><br>
-        <strong>Correo:</strong> <span id="mailVal">georgefernando25102016@gmail.com</span>
-        <button class="copy-btn" onclick="copiar('mailVal')">📋 Copiar</button><br>
-        <strong>Red:</strong> BEP-20 (USDT)<br>
-        <strong>Monto:</strong> 10 USDT
+    <div class="date-accuracy-bar">
+      <div class="date-controls">
+        <button class="date-btn" onclick="cambiarFecha(-1)">◀️ Ayer</button>
+        <button class="date-btn active" onclick="cambiarFecha(0)">Hoy</button>
+        <button class="date-btn" onclick="cambiarFecha(1)">Mañana ▶️</button>
       </div>
+      <div class="accuracy-pill" id="accuracyPill">🔥 Efectividad IA: --</div>
     </div>
 
-    <input type="text" id="refInput" class="form-input" placeholder="Nº de referencia o captura">
-    <button class="btn-gold" style="width:100%" onclick="enviarPago()">📤 Enviar Comprobante</button>
-  </div>
-</div>
+    <div class="fs-toolbar">
+      <div class="fs-tabs">
+        <div class="fs-tab active" data-status="TODOS">Todos</div>
+        <div class="fs-tab" data-status="EN VIVO">🔴 En Vivo</div>
+        <div class="fs-tab" data-status="PROGRAMADO">Programados</div>
+        <div class="fs-tab" data-status="FINALIZADO">Finalizados</div>
+      </div>
+      <input type="text" class="search-input" id="searchInput" placeholder="🔍 Buscar equipo o liga...">
+    </div>
 
-<div class="modal-overlay" id="soporteModal">
-  <div class="modal-box">
-    <button class="close-modal" onclick="cerrarModal('soporteModal')">✕</button>
-    <h2 style="color:var(--gold);margin-bottom:16px">🎧 Atención al Cliente</h2>
-    <p style="color:var(--text-muted);margin-bottom:16px">¿Dudas sobre el VIP o los análisis? Contáctanos:</p>
-    <a id="waLink" href="#" target="_blank" class="btn-gold" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp Directo</a>
-    <a id="tgLink" href="#" target="_blank" class="btn-outline" style="display:block;text-align:center;text-decoration:none;width:100%">📨 Telegram Directo</a>
-  </div>
-</div>
+    <div id="matchList">
+      <div class="loading">🤖 Cargando análisis en tiempo real...</div>
+    </div>
+  </main>
 
-<button class="support-fab" onclick="document.getElementById('soporteModal').classList.add('show')">🎧 Soporte</button>
+</div>
 
 <div class="footer">
-  © 2026-2027 SportsAI Pro · Analítica deportiva con IA · Datos en tiempo real desde Firebase
+  © 2026 SportsAI Pro · Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
 </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, onSnapshot, query, where, getDocs, addDoc } 
-  from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vD8_mCpPw",
@@ -186,62 +164,144 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-window.WHATSAPP_NUMERO = "584241283942";
-window.TELEGRAM_BOT = "@sportsai2027_admin_bot";
-
 let todosPartidos = [];
-let filtroActivo = "TODOS";
+let filtroDeporte = "TODOS";
+let filtroEstado = "TODOS";
+let filtroLiga = "TODAS";
+let busqueda = "";
 let vipDesbloqueado = false;
 
-const q = query(collection(db, "matches"));
+const q = query(collection(db, "matches"), orderBy("actualizado_en", "desc"));
+
 onSnapshot(q, (snap) => {
   todosPartidos = [];
   snap.forEach(doc => todosPartidos.push({ id: doc.id, ...doc.data() }));
+  actualizarContadores();
+  actualizarLigas();
+  actualizarEfectividad();
   renderizar();
 }, (err) => {
-  document.getElementById("matchList").innerHTML = 
-    '<div class="loading">❌ Error: ' + err.message + '</div>';
+  document.getElementById("matchList").innerHTML = '<div class="loading">❌ Error: ' + err.message + '</div>';
 });
 
-window.renderizar = function() {
+function actualizarContadores() {
+  const hoy = new Date().toISOString().split('T')[0];
+  const deHoy = todosPartidos.filter(p => p.fecha === hoy);
+  document.getElementById("cntTodos").textContent = deHoy.length;
+  document.getElementById("cntNBA").textContent = deHoy.filter(p => p.sport === "NBA").length;
+  document.getElementById("cntNHL").textContent = deHoy.filter(p => p.sport === "NHL").length;
+  document.getElementById("cntNFL").textContent = deHoy.filter(p => p.sport === "NFL").length;
+  document.getElementById("cntFUTBOL").textContent = deHoy.filter(p => p.sport === "FÚTBOL").length;
+}
+
+function actualizarLigas() {
+  const ligas = [...new Set(todosPartidos.map(p => p.league).filter(Boolean))];
+  const cont = document.getElementById("leaguesList");
+  cont.innerHTML = '<div class="league-side-item active" data-liga="TODAS">🌐 Todas las ligas</div>' +
+    ligas.map(l => '<div class="league-side-item" data-liga="' + l + '">' + l + '</div>').join("");
+  cont.querySelectorAll(".league-side-item").forEach(item => {
+    item.addEventListener("click", () => {
+      cont.querySelectorAll(".league-side-item").forEach(i => i.classList.remove("active"));
+      item.classList.add("active");
+      filtroLiga = item.dataset.liga;
+      renderizar();
+    });
+  });
+}
+
+function actualizarEfectividad() {
+  const hoy = new Date().toISOString().split('T')[0];
+  const finalizados = todosPartidos.filter(p => p.fecha === hoy && p.estado === "FINALIZADO" && p.resultado_ia);
+  if (!finalizados.length) {
+    document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: --";
+    return;
+  }
+  const aciertos = finalizados.filter(p => p.resultado_ia === "ACIERTO").length;
+  const pct = Math.round((aciertos / finalizados.length) * 100);
+  document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: " + pct + "% (" + aciertos + "/" + finalizados.length + ")";
+}
+
+function renderizar() {
   const cont = document.getElementById("matchList");
-  if (!todosPartidos.length) {
-    cont.innerHTML = '<div class="loading">⏳ Esperando análisis del robot de IA...</div>';
-    return;
-  }
-  let lista = todosPartidos.filter(p => filtroActivo === "TODOS" || p.sport === filtroActivo);
-  if (!vipDesbloqueado) lista = lista.filter(p => !p.es_vip);
+  let lista = todosPartidos.filter(p => {
+    if (filtroDeporte !== "TODOS" && p.sport !== filtroDeporte) return false;
+    if (filtroEstado !== "TODOS" && p.estado !== filtroEstado) return false;
+    if (filtroLiga !== "TODAS" && p.league !== filtroLiga) return false;
+    if (busqueda && !p.home.toLowerCase().includes(busqueda) && !p.away.toLowerCase().includes(busqueda) && !(p.league || "").toLowerCase().includes(busqueda)) return false;
+    if (!vipDesbloqueado && p.es_vip) return false;
+    return true;
+  });
+
   if (!lista.length) {
-    cont.innerHTML = '<div class="loading">🔒 No hay partidos visibles con este filtro.</div>';
+    cont.innerHTML = '<div class="loading">🔒 No hay partidos visibles con estos filtros.</div>';
     return;
   }
-  cont.innerHTML = lista.map(p => tarjetaHTML(p)).join("");
-};
+
+  const grupos = {};
+  lista.forEach(p => {
+    const liga = p.league || "Otros";
+    if (!grupos[liga]) grupos[liga] = [];
+    grupos[liga].push(p);
+  });
+
+  cont.innerHTML = Object.keys(grupos).map(liga => {
+    const partidos = grupos[liga];
+    return '<div class="league-group"><div class="league-header"><span>🏆 ' + liga + '</span><span>' + partidos.length + ' partidos</span></div>' +
+      partidos.map(p => tarjetaHTML(p)).join("") + '</div>';
+  }).join("");
+
+  cont.querySelectorAll(".fs-match").forEach(row => {
+    row.addEventListener("click", () => {
+      const drawer = row.querySelector(".ai-drawer");
+      if (drawer) drawer.classList.toggle("open");
+    });
+  });
+}
 
 function tarjetaHTML(p) {
   const conf = (p.confianza || "BAJA").toUpperCase();
   const clase = conf === "ALTA" ? "alta" : conf === "MEDIA" ? "media" : "baja";
-  const vipClass = p.es_vip ? "vip-card" : "";
+  const vipClass = p.es_vip ? "vip-row" : "";
   const vipBadge = p.es_vip ? '<span class="badge-vip">👑 VIP</span>' : "";
-  const probEmp = p.sport === "FÚTBOL" 
-    ? '<div class="odd-box"><div class="odd-val">' + (p.prob_empate || 0) + '%</div><div class="odd-lbl">EMPATE</div></div>' 
-    : "";
-  return '<div class="match-card ' + vipClass + '">' +
-    '<div class="match-top">' +
-      '<span>' + p.sport + ' · ' + (p.league || "") + ' · ' + (p.hora || "") + '</span>' +
-      '<div>' + vipBadge + ' <span class="badge-conf ' + clase + '">' + conf + '</span></div>' +
+  const confBadge = '<span class="badge-conf ' + clase + '">' + conf + '</span>';
+
+  let estadoHtml = "";
+  if (p.estado === "EN VIVO") {
+    estadoHtml = '<div class="fs-time live">' + (p.minuto || "LIVE") + '</div>';
+  } else if (p.estado === "FINALIZADO") {
+    estadoHtml = '<div class="fs-time fin">FIN</div>';
+  } else {
+    estadoHtml = '<div class="fs-time">' + (p.hora || "TBD") + '</div>';
+  }
+
+  let resultadoBadge = "";
+  if (p.resultado_ia === "ACIERTO") {
+    resultadoBadge = '<span class="badge-hit">✅ ACIERTO</span>';
+  } else if (p.resultado_ia === "FALLO") {
+    resultadoBadge = '<span class="badge-miss">❌ FALLO</span>';
+  }
+
+  const probEmp = p.sport === "FÚTBOL" ? '<div class="odd-box"><div class="odd-val">' + (p.prob_empate || 0) + '%</div><div class="odd-lbl">Empate</div></div>' : "";
+  const pick = (p.analisis && p.analisis.seccion7_pronostico && p.analisis.seccion7_pronostico.pick_recomendado) || p.marcador_estimado || "N/D";
+
+  return '<div class="fs-match ' + vipClass + '">' +
+    '<div class="fs-main-grid">' +
+      estadoHtml +
+      '<div class="fs-teams">' +
+        '<div class="fs-team-line"><span>' + (p.away || "Visitante") + '</span><span class="fs-score ' + (p.estado === "EN VIVO" ? "live" : "") + '">' + (p.goles_visitante !== undefined ? p.goles_visitante : "-") + '</span></div>' +
+        '<div class="fs-team-line"><span>' + (p.home || "Local") + '</span><span class="fs-score ' + (p.estado === "EN VIVO" ? "live" : "") + '">' + (p.goles_local !== undefined ? p.goles_local : "-") + '</span></div>' +
+      '</div>' +
+      '<div class="fs-badges">' + vipBadge + confBadge + resultadoBadge + '</div>' +
+      '<div class="fav-star">☆</div>' +
     '</div>' +
-    '<div class="teams-row">' +
-      '<div class="team-box"><div class="team-title">' + p.away + '</div><div class="team-sub">VISITANTE</div></div>' +
-      '<div class="vs-circle">VS</div>' +
-      '<div class="team-box"><div class="team-title">' + p.home + '</div><div class="team-sub">LOCAL</div></div>' +
+    '<div class="ai-drawer">' +
+      '<div class="odds-grid">' +
+        '<div class="odd-box"><div class="odd-val">' + (p.prob_visitante || 0) + '%</div><div class="odd-lbl">' + (p.away || "") + '</div></div>' +
+        probEmp +
+        '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + (p.home || "") + '</div></div>' +
+      '</div>' +
+      '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>' +
     '</div>' +
-    '<div class="odds-grid">' +
-      '<div class="odd-box"><div class="odd-val">' + (p.prob_visitante || 0) + '%</div><div class="odd-lbl">' + p.away + '</div></div>' +
-      probEmp +
-      '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + p.home + '</div></div>' +
-    '</div>' +
-    '<div class="analysis-footer">🎯 Marcador estimado: <strong style="color:var(--gold)">' + (p.marcador_estimado || "N/D") + '</strong></div>' +
   '</div>';
 }
 
@@ -249,83 +309,53 @@ document.querySelectorAll(".sport-pill").forEach(pill => {
   pill.addEventListener("click", () => {
     document.querySelectorAll(".sport-pill").forEach(p => p.classList.remove("active"));
     pill.classList.add("active");
-    filtroActivo = pill.dataset.filter;
+    filtroDeporte = pill.dataset.filter;
     renderizar();
   });
 });
 
-window.verificarClaveVIP = async function() {
-  const clave = document.getElementById("vipKeyInput").value.trim().toUpperCase();
-  if (!clave) return alert("⚠️ Ingresa tu clave");
-  try {
-    const snap = await getDocs(query(collection(db, "suscriptores_vip"), where("clave", "==", clave), where("activo", "==", true)));
-    if (snap.empty) {
-      alert("❌ Clave inválida o vencida. Adquiere tu pase VIP.");
-      return;
-    }
-    vipDesbloqueado = true;
-    document.getElementById("vipLock").classList.add("hidden");
-    document.getElementById("matchList").classList.remove("hidden");
+document.querySelectorAll(".fs-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".fs-tab").forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    filtroEstado = tab.dataset.status;
     renderizar();
-    alert("👑 ¡Bienvenido a la Zona VIP!");
-  } catch (e) {
-    alert("❌ Error: " + e.message);
-  }
+  });
+});
+
+document.getElementById("searchInput").addEventListener("input", (e) => {
+  busqueda = e.target.value.toLowerCase();
+  renderizar();
+});
+
+window.mostrarTodos = function() {
+  vipDesbloqueado = false;
+  filtroDeporte = "TODOS";
+  filtroEstado = "TODOS";
+  filtroLiga = "TODAS";
+  document.querySelectorAll(".sport-pill").forEach(p => p.classList.remove("active"));
+  document.querySelector('.sport-pill[data-filter="TODOS"]').classList.add("active");
+  document.querySelectorAll(".fs-tab").forEach(t => t.classList.remove("active"));
+  document.querySelector('.fs-tab[data-status="TODOS"]').classList.add("active");
+  renderizar();
 };
 
 window.abrirVIP = function() {
   if (vipDesbloqueado) { alert("👑 Ya tienes acceso VIP"); return; }
-  document.getElementById("matchList").classList.add("hidden");
-  document.getElementById("vipLock").classList.remove("hidden");
-};
-
-window.mostrarTodos = function() {
-  document.getElementById("vipLock").classList.add("hidden");
-  document.getElementById("matchList").classList.remove("hidden");
-};
-
-window.abrirPagos = function() {
-  document.getElementById("pagosModal").classList.add("show");
-};
-
-window.cerrarModal = function(id) {
-  document.getElementById(id).classList.remove("show");
-};
-
-window.cambiarTab = function(el, tabId) {
-  document.querySelectorAll(".pay-tab").forEach(t => t.classList.remove("active"));
-  el.classList.add("active");
-  document.getElementById("pmTab").classList.add("hidden");
-  document.getElementById("bnTab").classList.add("hidden");
-  document.getElementById(tabId).classList.remove("hidden");
-};
-
-window.copiar = function(id) {
-  const txt = document.getElementById(id).innerText;
-  navigator.clipboard.writeText(txt);
-  alert("📋 Copiado: " + txt);
-};
-
-window.enviarPago = async function() {
-  const ref = document.getElementById("refInput").value.trim();
-  if (!ref) return alert("⚠️ Ingresa tu referencia de pago");
-  try {
-    await addDoc(collection(db, "pagos_pendientes"), {
-      referencia: ref,
-      fecha: new Date().toISOString(),
-      estado: "PENDIENTE"
-    });
-    const msg = encodeURIComponent("Hola! Acabo de enviar el pago VIP. Referencia: " + ref);
-    window.open("https://wa.me/" + window.WHATSAPP_NUMERO + "?text=" + msg, "_blank");
-    cerrarModal("pagosModal");
-    alert("✅ Pago registrado. Te contactaremos por WhatsApp en breve.");
-  } catch (e) {
-    alert("❌ Error: " + e.message);
+  const clave = prompt("🔐 Ingresa tu clave VIP:");
+  if (!clave) return;
+  if (clave.toUpperCase() === "VIP2026") {
+    vipDesbloqueado = true;
+    alert("👑 ¡Bienvenido a la Zona VIP!");
+    renderizar();
+  } else {
+    alert("❌ Clave incorrecta. Contacta a soporte para adquirir tu pase.");
   }
 };
 
-document.getElementById("waLink").href = "https://wa.me/" + window.WHATSAPP_NUMERO + "?text=" + encodeURIComponent("Hola, necesito ayuda con SportsAI Pro");
-document.getElementById("tgLink").href = "https://t.me/" + window.TELEGRAM_BOT;
+window.cambiarFecha = function(offset) {
+  alert("📅 Selector de fechas: función disponible en la próxima actualización");
+};
 </script>
 
 </body>
