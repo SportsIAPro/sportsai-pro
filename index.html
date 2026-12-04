@@ -1,120 +1,151 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SportsAI Pro - Análisis Deportivo con IA</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', sans-serif; background: #0B0F14; color: #FFFFFF; }
-        .header { background: #151B23; padding: 24px; text-align: center; border-bottom: 2px solid #FFD700; }
-        .header h1 { color: #FFD700; font-size: 2.5em; margin-bottom: 8px; }
-        .header p { color: #8B98A5; }
-        .container { max-width: 1200px; margin: 40px auto; padding: 0 20px; }
-        .status { background: #151B23; padding: 20px; border-radius: 12px; margin-bottom: 24px; text-align: center; border-left: 4px solid #00E08A; }
-        .match-card { background: #151B23; border-radius: 12px; padding: 24px; margin-bottom: 20px; border-left: 4px solid #FFD700; }
-        .match-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; color: #8B98A5; font-size: 0.9em; }
-        .teams { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-        .team { flex: 1; text-align: center; }
-        .team-name { font-size: 1.3em; font-weight: bold; }
-        .vs { font-size: 1.5em; color: #8B98A5; padding: 0 20px; }
-        .probabilities { display: flex; gap: 12px; margin-bottom: 16px; }
-        .prob-bar { flex: 1; background: #1F2937; border-radius: 8px; padding: 12px; text-align: center; }
-        .prob-value { font-size: 1.5em; font-weight: bold; color: #FFD700; }
-        .prob-label { font-size: 0.9em; color: #8B98A5; margin-top: 4px; }
-        .confidence { padding: 6px 16px; border-radius: 20px; font-weight: bold; font-size: 0.85em; }
-        .alta { background: #00E08A; color: #000; }
-        .media { background: #FFC53D; color: #000; }
-        .baja { background: #FF5C5C; color: #FFF; }
-        .loading { text-align: center; padding: 60px; color: #8B98A5; }
-        .footer { text-align: center; padding: 24px; color: #8B98A5; font-size: 0.85em; border-top: 1px solid #1F2937; margin-top: 40px; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SportsAI Pro | Análisis Deportivo con IA</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',sans-serif;background:#090D16;color:#F8FAFC;min-height:100vh}
+.header{background:#151B23;padding:24px;text-align:center;border-bottom:2px solid #FFD700}
+.header h1{color:#FFD700;font-size:2.5em;margin-bottom:8px}
+.header p{color:#8B98A5}
+.status{background:#151B23;padding:20px;border-radius:12px;margin:40px auto;max-width:1200px;text-align:center;border-left:4px solid #00E08A}
+.container{max-width:1200px;margin:0 auto;padding:0 20px}
+.sport-bar{background:#0E1525;padding:12px 20px;display:flex;gap:10px;overflow-x:auto;border-bottom:1px solid #1E293B;justify-content:center;flex-wrap:wrap;margin-bottom:20px}
+.sport-pill{background:#161F33;color:#94A3B8;border:1px solid #1E293B;padding:8px 18px;border-radius:20px;font-weight:700;font-size:.85em;cursor:pointer;white-space:nowrap;transition:.2s}
+.sport-pill.active,.sport-pill:hover{background:#FFD700;color:#000;border-color:#FFD700}
+.match-card{background:#151B23;border-radius:12px;padding:24px;margin-bottom:20px;border-left:4px solid #FFD700}
+.match-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;color:#8B98A5;font-size:.9em;flex-wrap:wrap;gap:8px}
+.confidence{padding:4px 12px;border-radius:12px;font-weight:800;font-size:.8em}
+.alta{background:#00E08A;color:#000}
+.media{background:#FFC53D;color:#000}
+.baja{background:#FF5C5C;color:#FFF}
+.teams{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.team{flex:1;text-align:center}
+.team-name{font-size:1.3em;font-weight:bold}
+.vs{font-size:1.5em;color:#8B98A5;padding:0 20px}
+.probabilities{display:flex;gap:12px;margin-bottom:16px}
+.prob-bar{flex:1;background:#1F2937;border-radius:8px;padding:12px;text-align:center}
+.prob-value{font-size:1.5em;font-weight:bold;color:#FFD700}
+.prob-label{font-size:.9em;color:#8B98A5;margin-top:4px}
+.loading{text-align:center;padding:60px;color:#8B98A5}
+.footer{text-align:center;padding:24px;color:#8B98A5;font-size:.85em;border-top:1px solid #1F2937;margin-top:40px}
+</style>
 </head>
 <body>
-    <div class="header">
-        <h1>🏆 SportsAI Pro</h1>
-        <p>Análisis Deportivo Profesional con IA</p>
-    </div>
-    
-    <div class="container">
-        <div class="status">
-            <strong>🧠 Cerebro de IA activo</strong><br>
-            <small>Los análisis se generan automáticamente todos los días a las 6:00 AM y 5:00 PM (hora Venezuela)</small>
-        </div>
-        <div id="matches-container">
-            <div class="loading">⏳ Cargando análisis...</div>
-        </div>
-    </div>
 
-    <div class="footer">
-        ⚠️ Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
-    </div>
+<div class="header">
+  <h1>🏆 SportsAI Pro</h1>
+  <p>Análisis Deportivo Profesional con IA</p>
+</div>
 
-    <script type="module">
-        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
-        import { getFirestore, collection, getDocs, query, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+<div class="container">
+  <div class="status">
+    <strong>🧠 Cerebro de IA activo</strong><br>
+    <small>Los análisis se generan automáticamente todos los días a las 6:00 AM y 5:00 PM (hora Venezuela)</small>
+  </div>
 
-        // ⚠️ PEGA AQUÍ TUS CREDENCIALES DE FIREBASE (te las digo en el Paso 3)
-        const firebaseConfig = {
-  apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vDB_mCePw",
+  <div class="sport-bar" id="sportBar">
+    <div class="sport-pill active" data-filter="TODOS">🌐 Todos</div>
+    <div class="sport-pill" data-filter="NBA">🏀 NBA</div>
+    <div class="sport-pill" data-filter="NHL">🏒 NHL</div>
+    <div class="sport-pill" data-filter="NFL">🏈 NFL</div>
+    <div class="sport-pill" data-filter="FÚTBOL">⚽ Fútbol</div>
+  </div>
+
+  <div id="matches-container">
+    <div class="loading">⏳ Cargando análisis...</div>
+  </div>
+</div>
+
+<div class="footer">
+  ⚠️ Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
+</div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+import { getFirestore, collection, onSnapshot, query, orderBy } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBwKz8qJvL9xKqJvL9xKqJvL9xKqJvL9xK",
   authDomain: "sportsai-pro-82698.firebaseapp.com",
   projectId: "sportsai-pro-82698",
-  storageBucket: "sportsai-pro-82698.firebasestorage.app",
-  messagingSenderId: "997898266032",
-  appId: "1:997898266032:web:1125763ef441f64a822275"
+  storageBucket: "sportsai-pro-82698.appspot.com",
+  messagingSenderId: "123456789012",
+  appId: "1:123456789012:web:abcdef1234567890"
 };
 
-        const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
 
-        async function loadMatches() {
-            try {
-                const matchesRef = collection(db, 'matches');
-                const q = query(matchesRef, orderBy('fecha', 'desc'), limit(10));
-                const snapshot = await getDocs(q);
-                const container = document.getElementById('matches-container');
-                
-                if (snapshot.empty) {
-                    container.innerHTML = '<div class="loading">📊 Aún no hay análisis. El cerebro trabaja esta madrugada.</div>';
-                    return;
-                }
+let filtroActivo = "TODOS";
 
-                container.innerHTML = '';
-                snapshot.forEach(doc => {
-                    const m = doc.data();
-                    const a = m.analisis || {};
-                    const p = a.seccion7_pronostico || {};
-                    const conf = (p.confianza || 'MEDIA').toLowerCase();
-                    
-                    const card = document.createElement('div');
-                    card.className = 'match-card';
-                    card.innerHTML = `
-                        <div class="match-header">
-                            <span>${m.sport || ''}</span>
-                            <span class="confidence ${conf}">${p.confianza || 'MEDIA'}</span>
-                        </div>
-                        <div class="teams">
-                            <div class="team"><div class="team-name">${m.home || 'Local'}</div></div>
-                            <div class="vs">VS</div>
-                            <div class="team"><div class="team-name">${m.away || 'Visitante'}</div></div>
-                        </div>
-                        <div class="probabilities">
-                            <div class="prob-bar"><div class="prob-value">${p.prob_local || 0}%</div><div class="prob-label">Local</div></div>
-                            <div class="prob-bar"><div class="prob-value">${p.prob_empate || 0}%</div><div class="prob-label">Empate</div></div>
-                            <div class="prob-bar"><div class="prob-value">${p.prob_visitante || 0}%</div><div class="prob-label">Visitante</div></div>
-                        </div>
-                        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #1F2937;">
-                            <strong style="color: #FFD700;">Marcador estimado:</strong> ${p.marcador_estimado || 'N/D'}
-                        </div>
-                    `;
-                    container.appendChild(card);
-                });
-            } catch (error) {
-                document.getElementById('matches-container').innerHTML = 
-                    <div class="loading">❌ Error: ${error.message}</div>;
-            }
-        }
-        loadMatches();
-    </script>
+const q = query(collection(db, "matches"), orderBy("actualizado_en", "desc"));
+
+onSnapshot(q, (snapshot) => {
+  const container = document.getElementById('matches-container');
+  
+  if (snapshot.empty) {
+    container.innerHTML = '<div class="loading">📊 Aún no hay análisis. El cerebro trabaja esta madrugada.</div>';
+    return;
+  }
+
+  container.innerHTML = '';
+  
+  snapshot.forEach(doc => {
+    const m = doc.data();
+    
+    if (filtroActivo !== "TODOS" && m.sport !== filtroActivo) return;
+    
+    const a = m.analisis || {};
+    const p = a.seccion7_pronostico || {};
+    const conf = (p.confianza || 'MEDIA').toLowerCase();
+    
+    const card = document.createElement('div');
+    card.className = 'match-card';
+    card.innerHTML = `
+      <div class="match-header">
+        <span>${m.sport || ''} · ${m.league || ''} · ${m.hora || ''}</span>
+        <span class="confidence ${conf}">${p.confianza || 'MEDIA'}</span>
+      </div>
+      <div class="teams">
+        <div class="team"><div class="team-name">${m.away || 'Visitante'}</div></div>
+        <div class="vs">VS</div>
+        <div class="team"><div class="team-name">${m.home || 'Local'}</div></div>
+      </div>
+      <div class="probabilities">
+        <div class="prob-bar">
+          <div class="prob-value">${p.prob_visitante || 0}%</div>
+          <div class="prob-label">Visitante</div>
+        </div>
+        <div class="prob-bar">
+          <div class="prob-value">${p.prob_empate || 0}%</div>
+          <div class="prob-label">Empate</div>
+        </div>
+        <div class="prob-bar">
+          <div class="prob-value">${p.prob_local || 0}%</div>
+          <div class="prob-label">Local</div>
+        </div>
+      </div>
+      <div style="margin-top:16px;padding-top:16px;border-top:1px solid #1F2937">
+        <strong style="color:#FFD700">Marcador estimado:</strong> ${p.marcador_estimado || 'N/D'}
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}, (error) => {
+  document.getElementById('matches-container').innerHTML = <div class="loading">❌ Error: ${error.message}</div>;
+});
+
+document.querySelectorAll('.sport-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('.sport-pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    filtroActivo = pill.dataset.filter;
+  });
+});
+</script>
+
 </body>
 </html>
