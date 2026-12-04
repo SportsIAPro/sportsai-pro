@@ -69,14 +69,14 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 .fav-star.active{color:var(--gold);transform:scale(1.15)}
 .ai-drawer{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:none}
 .ai-drawer.open{display:block}
-.odds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:8px}
-.odd-box{background:var(--bg);padding:8px;border-radius:6px;text-align:center;border:1px solid var(--border)}
-.odd-val{font-size:1.1em;font-weight:800;color:var(--gold)}
+.odds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px}
+.odd-box{background:var(--bg);padding:10px;border-radius:6px;text-align:center;border:1px solid var(--border)}
+.odd-val{font-size:1.2em;font-weight:800;color:var(--gold)}
 .odd-lbl{font-size:.75em;color:var(--muted);margin-top:2px}
 .market-box{background:linear-gradient(135deg,rgba(245,184,0,.1),rgba(255,153,0,.05));border:1px solid var(--gold);border-radius:8px;padding:12px;margin-bottom:10px}
 .market-title{font-size:.75em;color:var(--gold);font-weight:800;text-transform:uppercase;margin-bottom:6px;letter-spacing:.5px}
-.market-value{font-size:.95em;font-weight:700;color:var(--text);margin-bottom:4px}
-.market-reason{font-size:.78em;color:var(--muted);font-style:italic;padding-left:8px;border-left:2px solid var(--gold)}
+.market-value{font-size:.92em;font-weight:700;color:var(--text);margin-bottom:4px}
+.market-reason{font-size:.78em;color:var(--muted);font-style:italic;padding-left:8px;border-left:2px solid var(--gold);margin-top:4px}
 .lesiones-box{background:rgba(255,0,70,.08);border:1px solid rgba(255,0,70,.3);border-radius:8px;padding:10px;margin-bottom:10px}
 .lesiones-title{font-size:.75em;color:var(--red);font-weight:800;text-transform:uppercase;margin-bottom:6px}
 .lesion-item{font-size:.82em;color:var(--text);padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
@@ -239,7 +239,7 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, onSnapshot, query, orderBy, where, getDoc, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, onSnapshot, query, orderBy, where, getDoc, addDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vD8_mCpPw",
@@ -265,7 +265,7 @@ const q = query(collection(db, "matches"), orderBy("actualizado_en", "desc"));
 
 onSnapshot(q, (snap) => {
   todosPartidos = [];
-  snap.forEach(doc => todosPartidos.push({ id: doc.id, ...doc.data() }));
+  snap.forEach(d => todosPartidos.push({ id: d.id, ...d.data() }));
   actualizarContadores();
   actualizarLigas();
   actualizarEfectividad();
@@ -366,7 +366,8 @@ function renderizar() {
   }).join("");
 
   cont.querySelectorAll(".fs-match").forEach(row => {
-    row.addEventListener("click", () => {
+    row.addEventListener("click", (e) => {
+      if (e.target.classList.contains("fav-star")) return;
       const drawer = row.querySelector(".ai-drawer");
       if (drawer) drawer.classList.toggle("open");
     });
@@ -396,61 +397,102 @@ function tarjetaHTML(p) {
     resultadoBadge = '<span class="badge-miss">❌ FALLO</span>';
   }
 
-  const probEmp = p.sport === "FÚTBOL" ? '<div class="odd-box"><div class="odd-val">' + (p.prob_empate || 0) + '%</div><div class="odd-lbl">Empate</div></div>' : "";
   const analisis = p.analisis || {};
   const pronostico = analisis.seccion7_pronostico || {};
   const mercados = analisis.seccion6_mercados || {};
   const bajas = analisis.seccion2_bajas || {};
-  
+  const cadena = analisis.cadena_razonamiento_quant || "";
+  const jugadoresClave = analisis.jugadores_clave_evaluacion || [];
+  const ausencias = bajas.ausencias || [];
+  const analisisBanca = bajas.analisis_banca_y_rotacion || "";
+  const confirmadosLocal = bajas.confirmados_local || [];
+  const confirmadosVisitante = bajas.confirmados_visitante || [];
+
   const pick = pronostico.pick_recomendado || p.marcador_estimado || "N/D";
   const handicap = mercados.handicap || "";
   const totales = mercados.totales || "";
   const handicapRazon = mercados.handicap_razon || "";
   const totalesRazon = mercados.totales_razon || "";
   const comoJugar = mercados.como_jugar_el_partido || "";
-  const cadenaRazonamiento = analisis.cadena_razonamiento_quant || "";
-  const ausencias = bajas.ausencias || [];
-  const analisisBanca = bajas.analisis_banca_y_rotacion || "";
+  const ganadorDirecto = mercados.ganador_directo || "";
+  const playerProp = mercados.player_prop || "";
 
-  let mercadosHtml = "";
-  if (handicap || totales || comoJugar || cadenaRazonamiento || ausencias.length) {
-    mercadosHtml = '<div class="ai-drawer">';
-    
-    if (cadenaRazonamiento) {
-      mercadosHtml += '<div class="cadena-box"><div class="cadena-title">🧠 Cadena de Razonamiento IA</div><div class="cadena-text">' + cadenaRazonamiento + '</div></div>';
+  const probL = p.prob_local || 0;
+  const probV = p.prob_visitante || 0;
+  const probE = p.prob_empate || 0;
+
+  let drawerHtml = '<div class="ai-drawer">';
+
+  // CADENA DE RAZONAMIENTO
+  if (cadena) {
+    drawerHtml += '<div class="cadena-box"><div class="cadena-title">🧠 Cadena de Razonamiento Quant</div><div class="cadena-text">' + cadena + '</div></div>';
+  }
+
+  // BAJAS Y ROTACIONES
+  if (ausencias.length || confirmadosLocal.length || confirmadosVisitante.length || analisisBanca) {
+    drawerHtml += '<div class="lesiones-box"><div class="lesiones-title">🏥 Bajas, Lesionados y Rotaciones</div>';
+    if (confirmadosLocal.length) {
+      drawerHtml += '<div style="font-size:.78em;color:var(--gold);margin-top:6px;font-weight:700">⚠️ Bajas Local:</div>';
+      confirmadosLocal.forEach(b => { drawerHtml += '<div class="lesion-item">• ' + b + '</div>'; });
     }
-    
-    if (ausencias.length || analisisBanca) {
-      mercadosHtml += '<div class="lesiones-box"><div class="lesiones-title">🏥 Bajas y Rotaciones</div>';
-      ausencias.forEach(a => { mercadosHtml += '<div class="lesion-item">⚠️ ' + a + '</div>'; });
-      if (analisisBanca) { mercadosHtml += '<div class="lesion-item" style="margin-top:6px;font-style:italic">📊 ' + analisisBanca + '</div>'; }
-      mercadosHtml += '</div>';
+    if (confirmadosVisitante.length) {
+      drawerHtml += '<div style="font-size:.78em;color:var(--gold);margin-top:6px;font-weight:700">⚠️ Bajas Visitante:</div>';
+      confirmadosVisitante.forEach(b => { drawerHtml += '<div class="lesion-item">• ' + b + '</div>'; });
     }
-    
-    mercadosHtml += '<div class="market-box"><div class="market-title">📊 Mercados IA</div>';
+    if (ausencias.length) {
+      drawerHtml += '<div style="font-size:.78em;color:var(--red);margin-top:6px;font-weight:700">🚫 Ausencias Confirmadas:</div>';
+      ausencias.forEach(a => { drawerHtml += '<div class="lesion-item">⚠️ ' + a + '</div>'; });
+    }
+    if (analisisBanca) {
+      drawerHtml += '<div class="lesion-item" style="margin-top:6px;font-style:italic">📊 Banca/Rotación: ' + analisisBanca + '</div>';
+    }
+    drawerHtml += '</div>';
+  }
+
+  // JUGADORES CLAVE
+  if (jugadoresClave.length) {
+    drawerHtml += '<div class="cadena-box" style="background:rgba(245,184,0,.08);border-color:rgba(245,184,0,.3)"><div class="cadena-title" style="color:var(--gold)">⭐ Jugadores Clave Evaluados</div>';
+    jugadoresClave.forEach(j => {
+      const estadoColor = j.estado_fisico === "ACTIVO" ? "var(--green)" : j.estado_fisico === "GTD" ? "#FBBF24" : "var(--red)";
+      drawerHtml += '<div class="lesion-item"><strong style="color:var(--gold)">' + (j.nombre || "N/D") + '</strong> (' + (j.equipo || "") + ') - <span style="color:' + estadoColor + ';font-weight:700">' + (j.estado_fisico || "N/D") + '</span><br><span style="font-size:.78em;color:var(--muted)">' + (j.rendimiento_ultimos_juegos || "") + '</span></div>';
+    });
+    drawerHtml += '</div>';
+  }
+
+  // MERCADOS
+  if (ganadorDirecto || handicap || totales || playerProp) {
+    drawerHtml += '<div class="market-box"><div class="market-title">📊 Mercados IA</div>';
+    if (ganadorDirecto) drawerHtml += '<div class="market-value">🏆 Ganador Directo: <strong style="color:var(--gold)">' + ganadorDirecto + '</strong></div>';
     if (handicap) {
-      mercadosHtml += '<div class="market-value">🎯 Run Line/Spread: <strong style="color:var(--gold)">' + handicap + '</strong></div>';
-      if (handicapRazon) mercadosHtml += '<div class="market-reason">💡 ' + handicapRazon + '</div>';
+      drawerHtml += '<div class="market-value" style="margin-top:6px">🎯 Run Line/Spread: <strong style="color:var(--gold)">' + handicap + '</strong></div>';
+      if (handicapRazon) drawerHtml += '<div class="market-reason">💡 ' + handicapRazon + '</div>';
     }
     if (totales) {
-      mercadosHtml += '<div class="market-value" style="margin-top:6px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
-      if (totalesRazon) mercadosHtml += '<div class="market-reason">💡 ' + totalesRazon + '</div>';
+      drawerHtml += '<div class="market-value" style="margin-top:6px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
+      if (totalesRazon) drawerHtml += '<div class="market-reason">💡 ' + totalesRazon + '</div>';
     }
-    mercadosHtml += '</div>';
-    
-    if (comoJugar) {
-      mercadosHtml += '<div class="como-jugar-box"><div class="como-jugar-title">🎯 Cómo Jugar Este Partido</div><div class="como-jugar-text">' + comoJugar + '</div></div>';
+    if (playerProp) {
+      drawerHtml += '<div class="market-value" style="margin-top:6px">🌟 Player Prop: <strong style="color:var(--gold)">' + playerProp + '</strong></div>';
     }
-    
-    mercadosHtml += '<div class="odds-grid">' +
-      '<div class="odd-box"><div class="odd-val">' + (p.prob_visitante || 0) + '%</div><div class="odd-lbl">' + (p.away || "") + '</div></div>' +
-      probEmp +
-      '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + (p.home || "") + '</div></div>' +
-    '</div>';
-    
-    mercadosHtml += '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>';
-    mercadosHtml += '</div>';
+    drawerHtml += '</div>';
   }
+
+  // CÓMO JUGAR
+  if (comoJugar) {
+    drawerHtml += '<div class="como-jugar-box"><div class="como-jugar-title">🎯 Cómo Jugar Este Partido</div><div class="como-jugar-text">' + comoJugar + '</div></div>';
+  }
+
+  // PROBABILIDADES CON %
+  drawerHtml += '<div class="odds-grid">';
+  drawerHtml += '<div class="odd-box"><div class="odd-val">' + probV + '%</div><div class="odd-lbl">' + (p.away || "Visitante") + '</div></div>';
+  if (p.sport === "FÚTBOL") {
+    drawerHtml += '<div class="odd-box"><div class="odd-val">' + probE + '%</div><div class="odd-lbl">Empate</div></div>';
+  }
+  drawerHtml += '<div class="odd-box"><div class="odd-val">' + probL + '%</div><div class="odd-lbl">' + (p.home || "Local") + '</div></div>';
+  drawerHtml += '</div>';
+
+  drawerHtml += '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>';
+  drawerHtml += '</div>';
 
   return '<div class="fs-match ' + vipClass + '">' +
     '<div class="fs-main-grid">' +
@@ -462,7 +504,7 @@ function tarjetaHTML(p) {
       '<div class="fs-badges">' + vipBadge + confBadge + resultadoBadge + '</div>' +
       '<div class="fav-star">☆</div>' +
     '</div>' +
-    mercadosHtml +
+    drawerHtml +
   '</div>';
 }
 
