@@ -73,9 +73,20 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 .odd-box{background:var(--bg);padding:8px;border-radius:6px;text-align:center;border:1px solid var(--border)}
 .odd-val{font-size:1.1em;font-weight:800;color:var(--gold)}
 .odd-lbl{font-size:.75em;color:var(--muted);margin-top:2px}
-.market-box{background:linear-gradient(135deg,rgba(245,184,0,.1),rgba(255,153,0,.05));border:1px solid var(--gold);border-radius:8px;padding:10px;margin-bottom:8px}
-.market-title{font-size:.75em;color:var(--gold);font-weight:800;text-transform:uppercase;margin-bottom:4px}
-.market-value{font-size:.95em;font-weight:700;color:var(--text)}
+.market-box{background:linear-gradient(135deg,rgba(245,184,0,.1),rgba(255,153,0,.05));border:1px solid var(--gold);border-radius:8px;padding:12px;margin-bottom:10px}
+.market-title{font-size:.75em;color:var(--gold);font-weight:800;text-transform:uppercase;margin-bottom:6px;letter-spacing:.5px}
+.market-value{font-size:.95em;font-weight:700;color:var(--text);margin-bottom:4px}
+.market-reason{font-size:.78em;color:var(--muted);font-style:italic;padding-left:8px;border-left:2px solid var(--gold)}
+.lesiones-box{background:rgba(255,0,70,.08);border:1px solid rgba(255,0,70,.3);border-radius:8px;padding:10px;margin-bottom:10px}
+.lesiones-title{font-size:.75em;color:var(--red);font-weight:800;text-transform:uppercase;margin-bottom:6px}
+.lesion-item{font-size:.82em;color:var(--text);padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.lesion-item:last-child{border-bottom:none}
+.cadena-box{background:rgba(0,230,118,.08);border:1px solid rgba(0,230,118,.3);border-radius:8px;padding:10px;margin-bottom:10px}
+.cadena-title{font-size:.75em;color:var(--green);font-weight:800;text-transform:uppercase;margin-bottom:6px}
+.cadena-text{font-size:.82em;color:var(--text);line-height:1.5}
+.como-jugar-box{background:linear-gradient(135deg,rgba(0,230,118,.15),rgba(0,200,83,.05));border:1px solid var(--green);border-radius:8px;padding:12px;margin-bottom:10px}
+.como-jugar-title{font-size:.75em;color:var(--green);font-weight:800;text-transform:uppercase;margin-bottom:6px}
+.como-jugar-text{font-size:.88em;color:var(--text);line-height:1.6;font-weight:600}
 .analysis-footer{background:rgba(15,23,42,.85);padding:8px 12px;border-radius:6px;font-size:.84em;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .loading{text-align:center;padding:40px;color:var(--muted)}
 .footer{text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
@@ -163,7 +174,7 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
       <div class="lock-icon">🔐</div>
       <h2 style="color:var(--gold);margin-bottom:8px">ZONA VIP PROTEGIDA</h2>
       <p style="color:var(--muted);margin-bottom:16px">Ingresa tu clave de acceso para ver los picks de alta probabilidad</p>
-      <input type="text" id="vipKeyInput" class="lock-input" placeholder="CLAVE-VIP-XXXX" maxlength="20">
+      <input type="text" id="vipKeyInput" class="lock-input" placeholder="KROMO-XXXXXX" maxlength="20">
       <button class="btn-gold" style="width:100%;margin-top:10px" onclick="verificarClaveVIP()">✅ Verificar Clave</button>
       <p style="color:var(--muted);margin-top:16px;font-size:.85em">¿No tienes clave? <a href="#" onclick="abrirPagos();return false" style="color:var(--gold)">Adquirir Pase VIP - $5 USDT</a></p>
     </div>
@@ -228,7 +239,7 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, onSnapshot, query, orderBy, where, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, onSnapshot, query, orderBy, where, getDoc, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vD8_mCpPw",
@@ -386,25 +397,58 @@ function tarjetaHTML(p) {
   }
 
   const probEmp = p.sport === "FÚTBOL" ? '<div class="odd-box"><div class="odd-val">' + (p.prob_empate || 0) + '%</div><div class="odd-lbl">Empate</div></div>' : "";
-  const pick = (p.analisis && p.analisis.seccion7_pronostico && p.analisis.seccion7_pronostico.pick_recomendado) || p.marcador_estimado || "N/D";
-
-  const mercados = (p.analisis && p.analisis.seccion6_mercados) || {};
+  const analisis = p.analisis || {};
+  const pronostico = analisis.seccion7_pronostico || {};
+  const mercados = analisis.seccion6_mercados || {};
+  const bajas = analisis.seccion2_bajas || {};
+  
+  const pick = pronostico.pick_recomendado || p.marcador_estimado || "N/D";
   const handicap = mercados.handicap || "";
   const totales = mercados.totales || "";
   const handicapRazon = mercados.handicap_razon || "";
   const totalesRazon = mercados.totales_razon || "";
+  const comoJugar = mercados.como_jugar_el_partido || "";
+  const cadenaRazonamiento = analisis.cadena_razonamiento_quant || "";
+  const ausencias = bajas.ausencias || [];
+  const analisisBanca = bajas.analisis_banca_y_rotacion || "";
 
   let mercadosHtml = "";
-  if (handicap || totales) {
-    mercadosHtml = '<div class="market-box"><div class="market-title">📊 Mercados Adicionales IA</div>';
+  if (handicap || totales || comoJugar || cadenaRazonamiento || ausencias.length) {
+    mercadosHtml = '<div class="ai-drawer">';
+    
+    if (cadenaRazonamiento) {
+      mercadosHtml += '<div class="cadena-box"><div class="cadena-title">🧠 Cadena de Razonamiento IA</div><div class="cadena-text">' + cadenaRazonamiento + '</div></div>';
+    }
+    
+    if (ausencias.length || analisisBanca) {
+      mercadosHtml += '<div class="lesiones-box"><div class="lesiones-title">🏥 Bajas y Rotaciones</div>';
+      ausencias.forEach(a => { mercadosHtml += '<div class="lesion-item">⚠️ ' + a + '</div>'; });
+      if (analisisBanca) { mercadosHtml += '<div class="lesion-item" style="margin-top:6px;font-style:italic">📊 ' + analisisBanca + '</div>'; }
+      mercadosHtml += '</div>';
+    }
+    
+    mercadosHtml += '<div class="market-box"><div class="market-title">📊 Mercados IA</div>';
     if (handicap) {
       mercadosHtml += '<div class="market-value">🎯 Run Line/Spread: <strong style="color:var(--gold)">' + handicap + '</strong></div>';
       if (handicapRazon) mercadosHtml += '<div class="market-reason">💡 ' + handicapRazon + '</div>';
     }
     if (totales) {
-      mercadosHtml += '<div class="market-value" style="margin-top:4px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
+      mercadosHtml += '<div class="market-value" style="margin-top:6px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
       if (totalesRazon) mercadosHtml += '<div class="market-reason">💡 ' + totalesRazon + '</div>';
     }
+    mercadosHtml += '</div>';
+    
+    if (comoJugar) {
+      mercadosHtml += '<div class="como-jugar-box"><div class="como-jugar-title">🎯 Cómo Jugar Este Partido</div><div class="como-jugar-text">' + comoJugar + '</div></div>';
+    }
+    
+    mercadosHtml += '<div class="odds-grid">' +
+      '<div class="odd-box"><div class="odd-val">' + (p.prob_visitante || 0) + '%</div><div class="odd-lbl">' + (p.away || "") + '</div></div>' +
+      probEmp +
+      '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + (p.home || "") + '</div></div>' +
+    '</div>';
+    
+    mercadosHtml += '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>';
     mercadosHtml += '</div>';
   }
 
@@ -418,15 +462,7 @@ function tarjetaHTML(p) {
       '<div class="fs-badges">' + vipBadge + confBadge + resultadoBadge + '</div>' +
       '<div class="fav-star">☆</div>' +
     '</div>' +
-    '<div class="ai-drawer">' +
-      '<div class="odds-grid">' +
-        '<div class="odd-box"><div class="odd-val">' + (p.prob_visitante || 0) + '%</div><div class="odd-lbl">' + (p.away || "") + '</div></div>' +
-        probEmp +
-        '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + (p.home || "") + '</div></div>' +
-      '</div>' +
-      mercadosHtml +
-      '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>' +
-    '</div>' +
+    mercadosHtml +
   '</div>';
 }
 
@@ -480,8 +516,9 @@ window.verificarClaveVIP = async function() {
   const clave = document.getElementById("vipKeyInput").value.trim().toUpperCase();
   if (!clave) return alert("⚠️ Ingresa tu clave");
   try {
-    const snap = await getDocs(query(collection(db, "suscriptores_vip"), where("clave", "==", clave), where("activo", "==", true)));
-    if (snap.empty) {
+    const docRef = doc(db, "suscriptores_vip", clave);
+    const snap = await getDoc(docRef);
+    if (!snap.exists() || snap.data().activo !== true) {
       alert("❌ Clave inválida o vencida. Adquiere tu pase VIP por $5 USDT.");
       return;
     }
