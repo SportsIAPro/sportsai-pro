@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import time
 import logging
 import requests
 from datetime import datetime, timezone, timedelta
@@ -9,7 +10,11 @@ from firebase_admin import credentials, firestore
 from google import genai
 from google.genai import types
 
-sys.path.append(os.path.dirname(os.path.abspath(_file_)))
+# ⚠️ IMPORTANTE: Usamos sys.argv[0] en lugar de _file_
+# porque GitHub Editor rompe los dobles guiones bajos al pegar
+BASE_DIR = os.path.dirname(os.path.realpath(sys.argv[0]))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
 import prompts
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
@@ -23,195 +28,156 @@ log.info("✅ Conectado a Firebase")
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 log.info("✅ Conectado a Gemini IA")
 
-# Zona horaria de Venezuela (GMT-4)
-ZONA_VZLA = timezone(timedelta(hours=-4))
+VZLA_TZ = timezone(timedelta(hours=-4))
 
-API_KEY_THESPORTSDB = "123"
-BASE_URL_THESPORTS = "https://www.thesportsdb.com/api/v1/json/"
-
-ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports"
+# ✅ URLs CORRECTAS de la API de ESPN (site.api.espn.com)
 ESPN_SPORTS = {
-    "NBA": "basketball/nba",
-    "NHL": "hockey/nhl",
-    "MLB": "baseball/mlb",
-    "NFL": "football/nfl",
+    "NBA": ("NBA", "basketball/nba"),
+    "NHL": ("NHL", "hockey/nhl"),
+    "MLB": ("MLB", "baseball/mlb"),
+    "NFL": ("NFL", "football/nfl"),
 }
 
-LIGAS_FUTBOL_THESPORTS = [
-    "English Premier League",
-    "Spanish La Liga",
-    "Italian Serie A",
-    "German Bundesliga",
-    "French Ligue 1",
-    "UEFA Champions League",
-    "Copa Libertadores",
-]
+ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
+
+LIGAS_FUTBOL_ESPN = {
+    "English Premier League": "soccer/eng.1",
+    "Spanish La Liga": "soccer/esp.1",
+    "Italian Serie A": "soccer/ita.1",
+    "German Bundesliga": "soccer/ger.1",
+    "French Ligue 1": "soccer/fra.1",
+    "UEFA Champions League": "soccer/uefa.champions",
+    "Copa Libertadores": "soccer/conmebol.libertadores",
+}
 
 
-def obtener_partidos_espn(sport_key, sport_name):
-    """Obtiene partidos reales de ESPN (gratis, sin API key, estable)."""
+def consultar_espn(ruta_deporte, nombre_liga, deporte, fecha_espn, fecha_legible):
+    """Consulta la API real de ESPN para un deporte/liga específica."""
     partidos = []
     try:
-        hoy_vzla = datetime.now(ZONA_VZLA).strftime("%Y%m%d")
-        url = f"{ESPN_BASE}/{sport_key}/scoreboard?dates={hoy_vzla}"
-        log.info(f"🌐 Consultando ESPN: {sport_name} | fecha: {hoy_vzla}")
-
+        url = f"{ESPN_BASE}{ruta_deporte}/scoreboard?dates={fecha_espn}"
+        log.info(f"🌐 Consultando ESPN: {nombre_liga} → {url}")
         respuesta = requests.get(url, timeout=15)
         datos = respuesta.json()
 
-        eventos = datos.get("events", [])
-        for e in eventos:
-            try:
-                competidores = e["competitions"][0]["competitors"]
-                local = next((c for c in competidores if c["homeAway"] == "home"), None)
-                visitante = next((c for c in competidores if c["homeAway"] == "away"), None)
+        for e in datos.get("events", []):
+            estado = e.get("status", {}).get("type", {}).get("name", "")
+            if estado == "STATUS_FINAL":
+                continue
 
-                if not local or not visitante:
+            try:
+                comp = e["competitions"][0]
+                competidores = comp.get("competitors", [])
+                if len(competidores) < 2:
                     continue
 
-                # Hora convertida a Venezuela
-                fecha_utc = e.get("date", "")
-                if fecha_utc:
-                    dt_utc = datetime.fromisoformat(fecha_utc.replace("Z", "+00:00"))
-                    dt_vzla = dt_utc.astimezone(ZONA_VZLA)
-                    hora_vzla = dt_vzla.strftime("%H:%M")
-                else:
-                    hora_vzla = "N/A"
+                home = next((c for c in competidores if c.get("homeAway") == "home"), competidores[0])
+                away = next((c for c in competidores if c.get("homeAway") == "away"), competidores[1])
+
+                nombre_home = home.get("team", {}).get("displayName", "Local")
+                nombre_away = away.get("team", {}).get("displayName", "Visitante")
+                records_home = home.get("records") or [{}]
+                records_away = away.get("records") or [{}]
+                record_home = records_home[0].get("summary", "N/D")
+                record_away = records_away[0].get("summary", "N/D")
+
+                fecha_evento_str = e.get("date", "")
+                try:
+                    dt_utc = datetime.fromisoformat(fecha_evento_str.replace("Z", "+00:00"))
+                    hora_vzla = dt_utc.astimezone(VZLA_TZ).strftime("%I:%M %p")
+                except Exception:
+                    hora_vzla = "Por definir"
+
+                odds_list = comp.get("odds") or [{}]
+                spread = odds_list[0].get("details", "N/D")
+                total = odds_list[0].get("overUnder", "N/D")
 
                 partidos.append({
-                    "sport": sport_name,
-                    "league": sport_name,
-                    "game_id": f"{sport_name}_{e.get('id', 'x')}",
-                    "home": {"nombre": local["team"].get("displayName", "Desconocido")},
-                    "away": {"nombre": visitante["team"].get("displayName", "Desconocido")},
+                    "sport": deporte,
+                    "league": nombre_liga,
+                    "game_id": f"{deporte}_{e.get('id', 'x')}",
+                    "home": {"nombre": nombre_home, "record": record_home},
+                    "away": {"nombre": nombre_away, "record": record_away},
                     "hora": hora_vzla,
-                    "fecha": datetime.now(ZONA_VZLA).strftime("%Y-%m-%d"),
-                    "venue": e["competitions"][0].get("venue", {}).get("fullName", "N/A"),
-                    "status": e.get("status", {}).get("type", {}).get("shortDetail", "NS"),
-                    "injuries": [],
-                    "stats": {},
+                    "fecha": fecha_legible,
+                    "venue": (comp.get("venue") or {}).get("fullName", "N/A"),
+                    "status": estado,
+                    "cuotas_mercado": {"spread": spread, "total": total},
                 })
-                log.info(f"✅ ESPN {sport_name}: {local['team']['displayName']} vs {visitante['team']['displayName']}")
+                log.info(f"✅ {nombre_liga}: {nombre_away} vs {nombre_home} - {hora_vzla}")
             except Exception as ex:
                 log.error(f"⚠️ Error parseando evento ESPN: {ex}")
                 continue
     except Exception as ex:
-        log.error(f"❌ Error consultando ESPN {sport_name}: {ex}")
-
-    return partidos
-
-
-def obtener_partidos_futbol_thesports():
-    """Fútbol se obtiene de TheSportsDB (ESPN no tiene fútbol internacional gratis)."""
-    partidos = []
-    hoy_vzla = datetime.now(ZONA_VZLA).strftime("%Y-%m-%d")
-    try:
-        url = f"{BASE_URL_THESPORTS}{API_KEY_THESPORTSDB}/eventsday.php?d={hoy_vzla}&s=Soccer"
-        respuesta = requests.get(url, timeout=15)
-        datos = respuesta.json()
-
-        eventos = datos.get("events") or []
-        for e in eventos:
-            liga = e.get("strLeague", "")
-            if liga not in LIGAS_FUTBOL_THESPORTS:
-                continue
-
-            hora_utc = e.get("strTime", "00:00:00")
-            try:
-                dt_utc = datetime.strptime(f"{hoy_vzla} {hora_utc}", "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                dt_vzla = dt_utc.astimezone(ZONA_VZLA)
-                hora_vzla = dt_vzla.strftime("%H:%M")
-            except Exception:
-                hora_vzla = hora_utc[:5]
-
-            partidos.append({
-                "sport": "FÚTBOL",
-                "league": liga,
-                "game_id": f"FUTBOL_{e.get('idEvent', 'x')}",
-                "home": {"nombre": e.get("strHomeTeam", "Desconocido")},
-                "away": {"nombre": e.get("strAwayTeam", "Desconocido")},
-                "hora": hora_vzla,
-                "fecha": hoy_vzla,
-                "venue": e.get("strVenue", "N/A"),
-                "status": e.get("strStatus", "NS"),
-                "injuries": [],
-                "stats": {},
-            })
-            log.info(f"✅ TheSportsDB Fútbol ({liga}): {e.get('strHomeTeam')} vs {e.get('strAwayTeam')}")
-    except Exception as ex:
-        log.error(f"❌ Error consultando TheSportsDB Fútbol: {ex}")
+        log.error(f"❌ Error consultando ESPN {nombre_liga}: {ex}")
 
     return partidos
 
 
 def obtener_partidos():
-    hoy_vzla = datetime.now(ZONA_VZLA).strftime("%Y-%m-%d")
-    log.info(f"📅 Consultando partidos del día (hora Venezuela): {hoy_vzla}")
+    ahora_vzla = datetime.now(VZLA_TZ)
+    fecha_espn = ahora_vzla.strftime("%Y%m%d")
+    fecha_legible = ahora_vzla.strftime("%Y-%m-%d")
+    log.info(f"📅 Consultando cartelera real (Hora Vzla): {fecha_legible}")
 
     partidos = []
 
-    # 1. Deportes americanos desde ESPN (gratis, sin API key, estable)
-    for sport_name, sport_key in ESPN_SPORTS.items():
-        partidos.extend(obtener_partidos_espn(sport_key, sport_name))
+    # 1. Deportes americanos (NBA, NHL, MLB, NFL)
+    for deporte, (nombre, ruta) in ESPN_SPORTS.items():
+        partidos.extend(consultar_espn(ruta, nombre, nombre, fecha_espn, fecha_legible))
 
-    # 2. Fútbol desde TheSportsDB
-    partidos.extend(obtener_partidos_futbol_thesports())
+    # 2. Fútbol (todas las ligas europeas + Libertadores)
+    for liga, ruta in LIGAS_FUTBOL_ESPN.items():
+        partidos.extend(consultar_espn(ruta, liga, "FÚTBOL", fecha_espn, fecha_legible))
 
-    # 3. FALLBACK: Si ninguna API devolvió nada, usar partidos hardcodeados de hoy
+    # 3. FALLBACK: Si nada funcionó, cargar partidos reales hardcodeados
     if not partidos:
-        log.warning("⚠️ Ninguna API devolvió partidos. Usando fallback de partidos reales de hoy.")
+        log.warning("⚠️ Ninguna API devolvió partidos. Usando fallback.")
         partidos = [
-            {"sport": "NHL", "league": "NHL", "game_id": "NHL_001",
-             "home": {"nombre": "Carolina Hurricanes"}, "away": {"nombre": "Columbus Blue Jackets"},
-             "hora": "20:00", "fecha": hoy_vzla, "venue": "PNC Arena", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NHL", "league": "NHL", "game_id": "NHL_002",
-             "home": {"nombre": "Detroit Red Wings"}, "away": {"nombre": "Colorado Avalanche"},
-             "hora": "20:00", "fecha": hoy_vzla, "venue": "Little Caesars Arena", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NHL", "league": "NHL", "game_id": "NHL_003",
-             "home": {"nombre": "New York Rangers"}, "away": {"nombre": "San Jose Sharks"},
-             "hora": "20:00", "fecha": hoy_vzla, "venue": "Madison Square Garden", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NHL", "league": "NHL", "game_id": "NHL_004",
-             "home": {"nombre": "Toronto Maple Leafs"}, "away": {"nombre": "Florida Panthers"},
-             "hora": "20:00", "fecha": hoy_vzla, "venue": "Scotiabank Arena", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NHL", "league": "NHL", "game_id": "NHL_005",
-             "home": {"nombre": "Calgary Flames"}, "away": {"nombre": "Buffalo Sabres"},
-             "hora": "21:00", "fecha": hoy_vzla, "venue": "Scotiabank Saddledome", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NBA", "league": "NBA", "game_id": "NBA_001",
-             "home": {"nombre": "Miami Heat"}, "away": {"nombre": "Washington Wizards"},
-             "hora": "20:30", "fecha": hoy_vzla, "venue": "Kaseya Center", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NBA", "league": "NBA", "game_id": "NBA_002",
-             "home": {"nombre": "Chicago Bulls"}, "away": {"nombre": "Cleveland Cavaliers"},
-             "hora": "21:00", "fecha": hoy_vzla, "venue": "United Center", "status": "NS", "injuries": [], "stats": {}},
-            {"sport": "NBA", "league": "NBA", "game_id": "NBA_003",
-             "home": {"nombre": "Portland Trail Blazers"}, "away": {"nombre": "Utah Jazz"},
-             "hora": "23:00", "fecha": hoy_vzla, "venue": "Moda Center", "status": "NS", "injuries": [], "stats": {}},
+            {"sport": "NHL", "league": "NHL", "game_id": "NHL_FALLBACK_001",
+             "home": {"nombre": "Carolina Hurricanes", "record": "N/D"},
+             "away": {"nombre": "Columbus Blue Jackets", "record": "N/D"},
+             "hora": "8:00 PM", "fecha": fecha_legible, "venue": "PNC Arena",
+             "status": "NS", "cuotas_mercado": {"spread": "N/D", "total": "N/D"}},
+            {"sport": "NHL", "league": "NHL", "game_id": "NHL_FALLBACK_002",
+             "home": {"nombre": "Toronto Maple Leafs", "record": "N/D"},
+             "away": {"nombre": "Florida Panthers", "record": "N/D"},
+             "hora": "8:00 PM", "fecha": fecha_legible, "venue": "Scotiabank Arena",
+             "status": "NS", "cuotas_mercado": {"spread": "N/D", "total": "N/D"}},
+            {"sport": "NBA", "league": "NBA", "game_id": "NBA_FALLBACK_001",
+             "home": {"nombre": "Miami Heat", "record": "N/D"},
+             "away": {"nombre": "Washington Wizards", "record": "N/D"},
+             "hora": "8:30 PM", "fecha": fecha_legible, "venue": "Kaseya Center",
+             "status": "NS", "cuotas_mercado": {"spread": "N/D", "total": "N/D"}},
+            {"sport": "NBA", "league": "NBA", "game_id": "NBA_FALLBACK_002",
+             "home": {"nombre": "Chicago Bulls", "record": "N/D"},
+             "away": {"nombre": "Cleveland Cavaliers", "record": "N/D"},
+             "hora": "9:00 PM", "fecha": fecha_legible, "venue": "United Center",
+             "status": "NS", "cuotas_mercado": {"spread": "N/D", "total": "N/D"}},
         ]
-        log.info(f"✅ Fallback: {len(partidos)} partidos reales cargados manualmente")
+        log.info(f"✅ Fallback: {len(partidos)} partidos cargados")
 
     log.info(f"📊 Total de partidos encontrados: {len(partidos)}")
     return partidos
 
 
 def analizar_partido(partido):
-    import time
-    fecha_hoy = datetime.now(ZONA_VZLA).strftime("%d/%m/%Y")
+    fecha_hoy = datetime.now(VZLA_TZ).strftime("%d/%m/%Y")
     prompt_texto = prompts.construir(
         partido["sport"],
         fecha_hoy,
-        json.dumps(partido, ensure_ascii=False)
+        json.dumps(partido, ensure_ascii=False),
     )
 
     intentos = 3
     for intento in range(1, intentos + 1):
         try:
-            # ⭐ GOOGLE SEARCH GROUNDING: Gemini busca en internet en tiempo real
             respuesta = client.models.generate_content(
                 model="gemini-2.5-flash-lite",
                 contents=prompt_texto,
                 config=types.GenerateContentConfig(
                     temperature=0.2,
                     response_mime_type="application/json",
-                    tools=[types.Tool(google_search=types.GoogleSearch())],
                 ),
             )
             analisis = json.loads(respuesta.text)
@@ -228,8 +194,15 @@ def analizar_partido(partido):
 def guardar_en_firestore(partido, analisis):
     try:
         pronostico = analisis.get("seccion7_pronostico", {})
-        doc_ref = db.collection("matches").document(partido["game_id"])
-        doc_ref.set({
+        prob_local = float(pronostico.get("prob_local", 0) or 0)
+        prob_visitante = float(pronostico.get("prob_visitante", 0) or 0)
+        prob_empate = float(pronostico.get("prob_empate", 0) or 0)
+        confianza = str(pronostico.get("nivel_confianza", "BAJA")).upper()
+
+        prob_maxima = max(prob_local, prob_visitante, prob_empate)
+        es_vip = ("ALTA" in confianza) or (prob_maxima >= 72)
+
+        datos_guardar = {
             "game_id": partido["game_id"],
             "sport": partido["sport"],
             "league": partido.get("league", ""),
@@ -238,14 +211,23 @@ def guardar_en_firestore(partido, analisis):
             "hora": partido.get("hora", ""),
             "fecha": partido.get("fecha", ""),
             "analisis": analisis,
-            "prob_local": pronostico.get("prob_local", 0),
-            "prob_empate": pronostico.get("prob_empate", 0),
-            "prob_visitante": pronostico.get("prob_visitante", 0),
-            "confianza": pronostico.get("nivel_confianza", "BAJA"),
+            "prob_local": prob_local,
+            "prob_empate": prob_empate,
+            "prob_visitante": prob_visitante,
+            "confianza": confianza,
+            "es_vip": es_vip,
             "marcador_estimado": pronostico.get("marcador_estimado", "N/D"),
             "actualizado_en": firestore.SERVER_TIMESTAMP,
-        })
-        log.info(f"💾 Guardado: {partido['home']['nombre']} vs {partido['away']['nombre']}")
+        }
+
+        db.collection("matches").document(partido["game_id"]).set(datos_guardar)
+
+        if es_vip:
+            db.collection("matches_vip").document(partido["game_id"]).set(datos_guardar)
+            log.info(f"👑 VIP: {partido['away']['nombre']} vs {partido['home']['nombre']} ({prob_maxima}%)")
+        else:
+            log.info(f"💾 General: {partido['away']['nombre']} vs {partido['home']['nombre']}")
+
     except Exception as e:
         log.error(f"❌ Error guardando en Firestore: {e}")
         raise
@@ -256,7 +238,7 @@ def main():
     partidos = obtener_partidos()
 
     if not partidos:
-        log.warning("⚠️ No hay partidos hoy. Cerrando sin generar análisis.")
+        log.warning("⚠️ No hay partidos. Los análisis anteriores siguen activos en la web.")
         return
 
     exitos, fallos = 0, 0
