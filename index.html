@@ -73,6 +73,10 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
 .odd-box{background:var(--bg);padding:8px;border-radius:6px;text-align:center;border:1px solid var(--border)}
 .odd-val{font-size:1.1em;font-weight:800;color:var(--gold)}
 .odd-lbl{font-size:.75em;color:var(--muted);margin-top:2px}
+.market-box{background:linear-gradient(135deg,rgba(245,184,0,.1),rgba(255,153,0,.05));border:1px solid var(--gold);border-radius:8px;padding:10px;margin-bottom:8px}
+.market-title{font-size:.75em;color:var(--gold);font-weight:800;text-transform:uppercase;margin-bottom:4px}
+.market-value{font-size:.95em;font-weight:700;color:var(--text)}
+.market-reason{font-size:.78em;color:var(--muted);margin-top:4px;font-style:italic}
 .analysis-footer{background:rgba(15,23,42,.85);padding:8px 12px;border-radius:6px;font-size:.84em;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .loading{text-align:center;padding:40px;color:var(--muted)}
 .footer{text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
@@ -112,6 +116,7 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
   <div class="sport-pill active" data-filter="TODOS">🌐 Todos <span class="cnt" id="cntTodos">0</span></div>
   <div class="sport-pill" data-filter="NBA">🏀 NBA <span class="cnt" id="cntNBA">0</span></div>
   <div class="sport-pill" data-filter="NHL">🏒 NHL <span class="cnt" id="cntNHL">0</span></div>
+  <div class="sport-pill" data-filter="MLB">⚾ MLB <span class="cnt" id="cntMLB">0</span></div>
   <div class="sport-pill" data-filter="NFL">🏈 NFL <span class="cnt" id="cntNFL">0</span></div>
   <div class="sport-pill" data-filter="FÚTBOL">⚽ Fútbol <span class="cnt" id="cntFUTBOL">0</span></div>
 </div>
@@ -211,8 +216,8 @@ body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--t
     <button class="close-modal" onclick="cerrarModal('soporteModal')">✕</button>
     <h2 style="color:var(--gold);margin-bottom:16px">🎧 Atención al Cliente</h2>
     <p style="color:var(--muted);margin-bottom:16px">¿Dudas sobre el VIP o los análisis? Contáctanos:</p>
-    <a id="waLink" href="https://wa.me/584241283942?text=Hola,%20necesito%20ayuda%20con%20KromoScore" target="_blank" class="btn-gold" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp Directo</a>
-    <a id="tgLink" href="https://t.me/KromoScoreBot" target="_blank" class="btn-outline" style="display:block;text-align:center;text-decoration:none;width:100%">📨 Telegram Directo</a>
+    <a href="https://wa.me/584241283942?text=Hola,%20necesito%20ayuda%20con%20KromoScore" target="_blank" class="btn-gold" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp Directo</a>
+    <a href="https://t.me/KromoScoreBot" target="_blank" class="btn-outline" style="display:block;text-align:center;text-decoration:none;width:100%">📨 Telegram Directo</a>
   </div>
 </div>
 
@@ -271,6 +276,7 @@ function actualizarContadores() {
   document.getElementById("cntTodos").textContent = deFecha.length;
   document.getElementById("cntNBA").textContent = deFecha.filter(p => p.sport === "NBA").length;
   document.getElementById("cntNHL").textContent = deFecha.filter(p => p.sport === "NHL").length;
+  document.getElementById("cntMLB").textContent = deFecha.filter(p => p.sport === "MLB").length;
   document.getElementById("cntNFL").textContent = deFecha.filter(p => p.sport === "NFL").length;
   document.getElementById("cntFUTBOL").textContent = deFecha.filter(p => p.sport === "FÚTBOL").length;
 }
@@ -304,6 +310,18 @@ function actualizarEfectividad() {
   document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: " + pct + "% (" + aciertos + "/" + finalizados.length + ")";
 }
 
+function parsearHora(hora) {
+  if (!hora || hora === "TBD") return 0;
+  const match = hora.match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!match) return 0;
+  let h = parseInt(match[1]);
+  const m = parseInt(match[2]);
+  const ampm = match[3].toUpperCase();
+  if (ampm === "PM" && h !== 12) h += 12;
+  if (ampm === "AM" && h === 12) h = 0;
+  return h * 60 + m;
+}
+
 function renderizar() {
   const cont = document.getElementById("matchList");
   const fecha = getFechaFiltrada();
@@ -316,6 +334,9 @@ function renderizar() {
     if (!vipDesbloqueado && p.es_vip) return false;
     return true;
   });
+
+  // Ordenar cronológicamente
+  lista.sort((a, b) => parsearHora(a.hora) - parsearHora(b.hora));
 
   if (!lista.length) {
     cont.innerHTML = '<div class="loading">🔒 No hay partidos visibles con estos filtros.</div>';
@@ -369,6 +390,19 @@ function tarjetaHTML(p) {
   const probEmp = p.sport === "FÚTBOL" ? '<div class="odd-box"><div class="odd-val">' + (p.prob_empate || 0) + '%</div><div class="odd-lbl">Empate</div></div>' : "";
   const pick = (p.analisis && p.analisis.seccion7_pronostico && p.analisis.seccion7_pronostico.pick_recomendado) || p.marcador_estimado || "N/D";
 
+  // Mercados adicionales (OVER/UNDER, RUNLINE) si existen
+  const mercados = (p.analisis && p.analisis.seccion6_mercados) || {};
+  const handicap = mercados.handicap || "";
+  const totales = mercados.totales || "";
+
+  let mercadosHtml = "";
+  if (handicap || totales) {
+    mercadosHtml = '<div class="market-box"><div class="market-title">📊 Mercados Adicionales</div>';
+    if (handicap) mercadosHtml += '<div class="market-value">🎯 Run Line/Spread: <strong style="color:var(--gold)">' + handicap + '</strong></div>';
+    if (totales) mercadosHtml += '<div class="market-value" style="margin-top:4px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
+    mercadosHtml += '</div>';
+  }
+
   return '<div class="fs-match ' + vipClass + '">' +
     '<div class="fs-main-grid">' +
       estadoHtml +
@@ -385,6 +419,7 @@ function tarjetaHTML(p) {
         probEmp +
         '<div class="odd-box"><div class="odd-val">' + (p.prob_local || 0) + '%</div><div class="odd-lbl">' + (p.home || "") + '</div></div>' +
       '</div>' +
+      mercadosHtml +
       '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>' +
     '</div>' +
   '</div>';
@@ -497,7 +532,6 @@ window.enviarPago = async function() {
 
 window.cambiarFecha = function(offset) {
   fechaOffset = offset;
-  const labels = ["Ayer", "Hoy", "Mañana"];
   const btns = document.querySelectorAll(".date-btn");
   btns.forEach(b => b.classList.remove("active"));
   btns[offset + 1].classList.add("active");
