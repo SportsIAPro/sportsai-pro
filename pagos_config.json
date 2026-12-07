@@ -1,0 +1,14 @@
+{
+  "monto_usdt": 5,
+  "dias_vip": 30,
+  "binance_id": "310543318",
+  "binance_email": "georgefernando25102016@gmail.com",
+  "bep20_address": "0xa680e4a068ced31beb3a684a8db6dcd223d4064a",
+  "pago_movil_banco": "0102 - Banco de Venezuela",
+  "pago_movil_cedula": "V-19.302.733",
+  "pago_movil_telefono": "0424-1283942",
+  "whatsapp_soporte": "584241283942",
+  "telegram_bot": "KromoScoreBot",
+  "telegram_canal": "KromoScoreOficial",
+  "url_web": "https://kromoscore.vercel.app"
+}

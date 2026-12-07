@@ -1,8 +1,40 @@
 {
+  "version": 2,
   "builds": [
-    { "src": "index.html", "use": "@vercel/static" }
+    { "src": "index.html", "use": "@vercel/static" },
+    { "src": "admin.html", "use": "@vercel/static" },
+    { "src": "robots.txt", "use": "@vercel/static" },
+    { "src": "api/vip.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/pago.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/admin.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/telegram.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/whatsapp.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/partidos.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/partido.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
+    { "src": "api/sitemap.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } }
   ],
   "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Strict-Transport-Security": "max-age=63072000; includeSubDomains"
+      },
+      "continue": true
+    },
+    { "src": "/admin(?:\\.html)?", "headers": { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" }, "dest": "/admin.html" },
+    { "src": "/api/vip", "dest": "/api/vip.py" },
+    { "src": "/api/pago", "dest": "/api/pago.py" },
+    { "src": "/api/admin", "dest": "/api/admin.py" },
+    { "src": "/api/telegram", "dest": "/api/telegram.py" },
+    { "src": "/api/whatsapp", "dest": "/api/whatsapp.py" },
+    { "src": "/api/partidos", "dest": "/api/partidos.py" },
+    { "src": "/sitemap.xml", "dest": "/api/sitemap.py" },
+    { "src": "/partido/(.*)", "dest": "/api/partido.py" },
+    { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
   ]
 }

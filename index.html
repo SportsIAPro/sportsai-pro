@@ -3,628 +3,434 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KromoScore | Análisis Deportivo con IA</title>
+<title>KromoScore | Pronósticos y Análisis Deportivo con IA</title>
+<meta name="description" content="Marcadores en vivo y pronósticos deportivos con IA: NBA, MLB, NHL, NFL y fútbol. Probabilidades, semáforo de confianza y historial de aciertos por fecha.">
+<link rel="canonical" href="https://kromoscore.vercel.app/">
+<meta property="og:title" content="KromoScore · Análisis deportivo con IA"><meta property="og:type" content="website"><meta property="og:url" content="https://kromoscore.vercel.app/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E⚡%3C/text%3E%3C/svg%3E">
 <style>
 :root{--bg:#090D16;--panel:#111827;--card:#161F33;--gold:#F5B800;--green:#00E676;--red:#FF0046;--text:#F8FAFC;--muted:#94A3B8;--border:#1E293B}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
-.navbar{background:#05080F;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--gold);position:sticky;top:0;z-index:100;flex-wrap:wrap;gap:12px}
-.brand{display:flex;align-items:center;gap:10px}
-.brand h1{color:var(--gold);font-size:1.45em;font-weight:900}
-.badge-ia{background:var(--green);color:#000;font-size:.7em;font-weight:800;padding:3px 8px;border-radius:4px}
-.live-pill{display:flex;align-items:center;gap:6px;font-size:.72em;background:rgba(255,0,70,.15);color:var(--red);padding:4px 10px;border-radius:20px;font-weight:800;border:1px solid rgba(255,0,70,.35)}
+.hidden{display:none!important}
+.nav{background:#05080F;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--gold);position:sticky;top:0;z-index:100;gap:8px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px}.brand h1{color:var(--gold);font-size:1.35em;font-weight:900}
+.ia{background:var(--green);color:#000;font-size:.68em;font-weight:800;padding:3px 7px;border-radius:4px}
+.live{display:flex;align-items:center;gap:5px;font-size:.7em;background:rgba(255,0,70,.15);color:var(--red);padding:3px 9px;border-radius:20px;font-weight:800;border:1px solid rgba(255,0,70,.35)}
 .dot{width:7px;height:7px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite}
-@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(1.3)}}
-.nav-actions{display:flex;gap:10px;align-items:center}
-.btn-gold{background:linear-gradient(135deg,var(--gold),#FF9900);color:#000;border:none;padding:9px 16px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.88em;transition:.2s}
-.btn-gold:hover{transform:translateY(-1px);box-shadow:0 4px 15px rgba(245,184,0,.4)}
-.btn-outline{background:transparent;color:var(--text);border:1px solid var(--gold);padding:8px 14px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.88em}
-.sport-bar{background:#0D1322;padding:10px 20px;display:flex;gap:8px;overflow-x:auto;border-bottom:1px solid var(--border);justify-content:center;flex-wrap:wrap}
-.sport-pill{background:var(--card);color:var(--muted);border:1px solid var(--border);padding:7px 14px;border-radius:20px;font-weight:700;font-size:.83em;cursor:pointer;white-space:nowrap;transition:.2s;display:flex;align-items:center;gap:6px}
-.sport-pill .cnt{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:10px;font-size:.85em}
-.sport-pill.active,.sport-pill:hover{background:var(--gold);color:#000;border-color:var(--gold)}
-.sport-pill.active .cnt{background:rgba(0,0,0,.2);color:#000}
-.fs-layout{max-width:1200px;margin:20px auto;padding:0 16px;display:grid;grid-template-columns:230px 1fr;gap:18px}
-.leagues-sidebar{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;height:fit-content;position:sticky;top:75px}
-.leagues-sidebar h3{font-size:.78em;text-transform:uppercase;color:var(--gold);letter-spacing:.8px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
-.league-side-item{padding:8px 10px;border-radius:6px;font-size:.84em;color:var(--muted);cursor:pointer;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;transition:.15s;font-weight:600}
-.league-side-item:hover,.league-side-item.active{background:var(--card);color:var(--text);border-left:3px solid var(--gold)}
-.vip-banner{background:linear-gradient(135deg,#1E293B,#0F172A);border:1px solid var(--gold);border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
-.vip-banner h2{color:var(--gold);font-size:1.1em;margin-bottom:2px}
-.vip-banner p{color:var(--muted);font-size:.84em}
-.date-accuracy-bar{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.date-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.date-btn{background:var(--card);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:.8em;font-weight:700;cursor:pointer}
-.date-btn:hover,.date-btn.active{border-color:var(--gold);color:var(--gold)}
-.accuracy-pill{background:rgba(0,230,118,.12);border:1px solid var(--green);color:var(--green);padding:6px 12px;border-radius:8px;font-size:.82em;font-weight:800}
-.fs-toolbar{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.fs-tabs{display:flex;gap:6px;flex-wrap:wrap}
-.fs-tab{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:6px 12px;border-radius:6px;font-size:.8em;font-weight:700;cursor:pointer;transition:.2s}
-.fs-tab.active{background:var(--red);color:#fff;border-color:var(--red)}
-.search-input{background:var(--bg);border:1px solid var(--border);color:#fff;padding:7px 12px;border-radius:6px;font-size:.84em;outline:none;min-width:210px}
-.search-input:focus{border-color:var(--gold)}
-.league-group{margin-bottom:16px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
-.league-header{background:#182338;padding:9px 14px;font-size:.82em;font-weight:800;color:var(--gold);display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)}
-.fs-match{padding:12px 14px;border-bottom:1px solid var(--border);transition:background .15s;cursor:pointer}
-.fs-match:last-child{border-bottom:none}
-.fs-match:hover{background:var(--card)}
-.fs-match.vip-row{border-left:4px solid var(--gold);background:linear-gradient(90deg,rgba(245,184,0,.07) 0%,transparent 100%)}
-.fs-main-grid{display:grid;grid-template-columns:78px 1fr auto 30px;align-items:center;gap:12px}
-.fs-time{font-size:.78em;font-weight:700;color:var(--muted);text-align:center;border-right:1px solid var(--border);padding-right:8px;line-height:1.3}
-.fs-time.live{color:var(--red);font-weight:900;animation:pulse 1.5s infinite}
-.fs-time.fin{color:#CBD5E1;font-weight:800}
-.fs-teams{display:flex;flex-direction:column;gap:5px}
-.fs-team-line{display:flex;justify-content:space-between;align-items:center;font-size:.94em;font-weight:700}
-.fs-score{font-weight:900;font-size:1.08em;color:var(--text);min-width:26px;text-align:right}
-.fs-score.live{color:var(--red)}
-.fs-badges{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-.badge-vip{background:var(--gold);color:#000;padding:2px 7px;border-radius:4px;font-weight:800;font-size:.72em}
-.badge-conf{padding:3px 9px;border-radius:10px;font-weight:800;font-size:.72em}
-.alta{background:var(--green);color:#000}
-.media{background:#FBBF24;color:#000}
-.baja{background:#334155;color:#FFF}
-.badge-hit{background:rgba(0,230,118,.2);color:var(--green);border:1px solid var(--green);padding:2px 8px;border-radius:5px;font-weight:900;font-size:.72em}
-.badge-miss{background:rgba(255,0,70,.2);color:#FF6B8B;border:1px solid var(--red);padding:2px 8px;border-radius:5px;font-weight:900;font-size:.72em}
-.fav-star{font-size:1.2em;color:var(--muted);text-align:center;user-select:none;transition:.2s}
-.fav-star.active{color:var(--gold);transform:scale(1.15)}
-.ai-drawer{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:none}
-.ai-drawer.open{display:block}
-.odds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px}
-.odd-box{background:var(--bg);padding:10px;border-radius:6px;text-align:center;border:1px solid var(--border)}
-.odd-val{font-size:1.2em;font-weight:800;color:var(--gold)}
-.odd-lbl{font-size:.75em;color:var(--muted);margin-top:2px}
-.market-box{background:linear-gradient(135deg,rgba(245,184,0,.1),rgba(255,153,0,.05));border:1px solid var(--gold);border-radius:8px;padding:12px;margin-bottom:10px}
-.market-title{font-size:.75em;color:var(--gold);font-weight:800;text-transform:uppercase;margin-bottom:6px;letter-spacing:.5px}
-.market-value{font-size:.92em;font-weight:700;color:var(--text);margin-bottom:4px}
-.market-reason{font-size:.78em;color:var(--muted);font-style:italic;padding-left:8px;border-left:2px solid var(--gold);margin-top:4px}
-.lesiones-box{background:rgba(255,0,70,.08);border:1px solid rgba(255,0,70,.3);border-radius:8px;padding:10px;margin-bottom:10px}
-.lesiones-title{font-size:.75em;color:var(--red);font-weight:800;text-transform:uppercase;margin-bottom:6px}
-.lesion-item{font-size:.82em;color:var(--text);padding:3px 0;border-bottom:1px solid rgba(255,255,255,.05)}
-.lesion-item:last-child{border-bottom:none}
-.cadena-box{background:rgba(0,230,118,.08);border:1px solid rgba(0,230,118,.3);border-radius:8px;padding:10px;margin-bottom:10px}
-.cadena-title{font-size:.75em;color:var(--green);font-weight:800;text-transform:uppercase;margin-bottom:6px}
-.cadena-text{font-size:.82em;color:var(--text);line-height:1.5}
-.como-jugar-box{background:linear-gradient(135deg,rgba(0,230,118,.15),rgba(0,200,83,.05));border:1px solid var(--green);border-radius:8px;padding:12px;margin-bottom:10px}
-.como-jugar-title{font-size:.75em;color:var(--green);font-weight:800;text-transform:uppercase;margin-bottom:6px}
-.como-jugar-text{font-size:.88em;color:var(--text);line-height:1.6;font-weight:600}
-.analysis-footer{background:rgba(15,23,42,.85);padding:8px 12px;border-radius:6px;font-size:.84em;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
-.loading{text-align:center;padding:40px;color:var(--muted)}
-.footer{text-align:center;padding:24px;color:var(--muted);font-size:.82em;border-top:1px solid var(--border);margin-top:40px}
-.hidden{display:none}
-.support-fab{position:fixed;bottom:22px;right:22px;background:linear-gradient(135deg,#00C853,#009624);color:#FFF;border:none;padding:14px 20px;border-radius:50px;font-weight:800;font-size:.95em;cursor:pointer;box-shadow:0 6px 20px rgba(0,200,83,.4);z-index:500;display:flex;align-items:center;gap:8px}
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:center;padding:16px}
-.modal-overlay.show{display:flex}
-.modal-box{background:var(--panel);border:1px solid var(--gold);border-radius:16px;max-width:500px;width:100%;padding:24px;position:relative;max-height:90vh;overflow-y:auto}
-.close-modal{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--muted);font-size:1.5em;cursor:pointer}
-.pay-method-tabs{display:flex;gap:10px;margin:16px 0}
-.pay-tab{flex:1;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:#FFF;font-weight:bold;cursor:pointer;text-align:center}
-.pay-tab.active{border-color:var(--gold);background:rgba(245,184,0,.15);color:var(--gold)}
-.pay-data-box{background:var(--bg);padding:14px;border-radius:10px;border:1px dashed var(--gold);margin-bottom:14px;font-size:.92em;line-height:1.8}
-.form-input{width:100%;padding:11px;margin-bottom:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#FFF}
-.copy-btn{background:var(--card);color:var(--gold);border:1px solid var(--gold);padding:3px 8px;border-radius:5px;cursor:pointer;font-size:.8em;margin-left:6px}
-.lock-screen{background:var(--panel);border:2px solid var(--gold);border-radius:16px;padding:35px 24px;text-align:center;max-width:480px;margin:20px auto}
-.lock-icon{font-size:3.2em;margin-bottom:10px}
-.lock-input{width:100%;padding:14px;margin:16px 0;border-radius:8px;border:1px solid var(--gold);background:var(--bg);color:#FFF;font-size:1.1em;text-align:center;letter-spacing:2px;text-transform:uppercase}
-@media(max-width:768px){.fs-layout{grid-template-columns:1fr}.leagues-sidebar{position:static}.fs-main-grid{grid-template-columns:60px 1fr auto 24px}.fs-time{font-size:.7em}.brand h1{font-size:1.1em}.support-fab{bottom:12px;right:12px;padding:10px 14px;font-size:.85em}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.btn{background:linear-gradient(135deg,var(--gold),#FF9900);color:#000;border:none;padding:9px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.86em}
+.btn:disabled{opacity:.6;cursor:wait}
+.btn2{background:transparent;color:var(--text);border:1px solid var(--gold);padding:8px 13px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.86em;text-decoration:none;display:inline-block;text-align:center}
+.wrap{max-width:900px;margin:0 auto;padding:12px 12px 90px}
+.pills{display:flex;gap:7px;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}
+.pill{background:var(--card);color:var(--muted);border:1px solid var(--border);padding:7px 13px;border-radius:20px;font-weight:700;font-size:.82em;cursor:pointer;white-space:nowrap}
+.pill b{background:rgba(255,255,255,.1);padding:1px 6px;border-radius:10px;font-size:.85em;margin-left:4px}
+.pill.on{background:var(--gold);color:#000;border-color:var(--gold)}
+.bar{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.fecha{display:flex;align-items:center;gap:6px}
+.fecha button,.fecha input{background:var(--card);border:1px solid var(--border);color:var(--text);padding:7px 11px;border-radius:7px;font-size:.84em;font-weight:700;cursor:pointer;color-scheme:dark}
+.fecha button:hover{border-color:var(--gold);color:var(--gold)}
+.acc{background:rgba(0,230,118,.12);border:1px solid var(--green);color:var(--green);padding:6px 11px;border-radius:8px;font-size:.8em;font-weight:800}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:6px 11px;border-radius:6px;font-size:.8em;font-weight:700;cursor:pointer}
+.tab.on{background:var(--red);color:#fff;border-color:var(--red)}
+.q{background:var(--bg);border:1px solid var(--border);color:#fff;padding:7px 11px;border-radius:6px;font-size:.84em;outline:none;min-width:170px;flex:1}
+.vipb{background:linear-gradient(135deg,#1E293B,#0F172A);border:1px solid var(--gold);border-radius:12px;padding:12px 16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.vipb h2{color:var(--gold);font-size:1.02em}.vipb p{color:var(--muted);font-size:.8em}.ok{color:var(--green)!important;font-weight:700}
+.parlay{background:linear-gradient(135deg,rgba(0,230,118,.12),rgba(245,184,0,.08));border:1px solid var(--green);border-radius:12px;padding:12px 16px;margin-bottom:10px}
+.parlay h3{color:var(--green);margin-bottom:6px}.leg{font-size:.86em;padding:4px 0;border-bottom:1px dashed var(--border)}
+.lg{margin-bottom:12px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
+.lh{background:#182338;padding:9px 13px;font-size:.82em;font-weight:800;color:var(--gold);display:flex;justify-content:space-between;cursor:pointer;position:sticky;top:52px;z-index:5}
+.lg.pl .m{display:none}
+.m{padding:11px 13px;border-top:1px solid var(--border);cursor:pointer}
+.m:hover{background:var(--card)}
+.m.vip{border-left:4px solid var(--gold)}.m.gr{border-left:4px solid var(--green)}
+.g{display:grid;grid-template-columns:58px 1fr auto 26px;align-items:center;gap:10px}
+.t{font-size:.76em;font-weight:700;color:var(--muted);text-align:center;border-right:1px solid var(--border);padding-right:7px}
+.t.l{color:var(--red);font-weight:900;animation:pulse 1.5s infinite}.t.f{color:#CBD5E1}
+.tm{display:flex;flex-direction:column;gap:5px}
+.tl{display:flex;justify-content:space-between;align-items:center;font-size:.92em;font-weight:700;gap:6px}
+.tl span:first-child{display:flex;align-items:center;gap:7px;min-width:0}
+.esc{width:20px;height:20px;object-fit:contain;flex:none}
+.sc{font-weight:900;min-width:22px;text-align:right}.sc.l{color:var(--red)}
+.pb{display:flex;height:5px;border-radius:3px;overflow:hidden;margin-top:5px;background:var(--border)}
+.pb .a{background:var(--green)}.pb .e{background:#FBBF24}.pb .v{background:var(--red)}
+.bd{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.b{padding:2px 7px;border-radius:5px;font-weight:800;font-size:.7em;white-space:nowrap}
+.bv{background:var(--gold);color:#000}.bg{background:var(--green);color:#000}
+.VERDE{background:var(--green);color:#000}.AMBAR{background:#FBBF24;color:#000}.GRIS{background:#334155;color:#CBD5E1}
+.hit{background:rgba(0,230,118,.2);color:var(--green);border:1px solid var(--green)}.miss{background:rgba(255,0,70,.2);color:#FF6B8B;border:1px solid var(--red)}
+.star{font-size:1.3em;color:var(--muted);text-align:center;user-select:none}.star.on{color:var(--gold)}
+.dr{display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);cursor:default}.dr.open{display:block}
+.pg{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin-bottom:10px}
+.pbx{background:var(--bg);padding:9px;border-radius:6px;text-align:center;border:1px solid var(--border)}
+.pbx b{display:block;font-size:1.15em;color:var(--gold)}.pbx span{font-size:.74em;color:var(--muted)}
+.bx{border-radius:8px;padding:10px;margin-bottom:9px;font-size:.84em;line-height:1.5;border:1px solid}
+.bx h4{font-size:.74em;text-transform:uppercase;margin-bottom:5px}
+.bx.g1{background:rgba(0,230,118,.08);border-color:rgba(0,230,118,.3)}.bx.g1 h4{color:var(--green)}
+.bx.r1{background:rgba(255,0,70,.08);border-color:rgba(255,0,70,.3)}.bx.r1 h4{color:var(--red)}
+.bx.y1{background:rgba(245,184,0,.1);border-color:var(--gold)}.bx.y1 h4{color:var(--gold)}
+.teaser{background:rgba(245,184,0,.08);border:1px dashed var(--gold);border-radius:8px;padding:14px;text-align:center;font-size:.86em;color:var(--muted);line-height:1.6}
+.teaser strong{color:var(--gold)}
+.foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;background:rgba(15,23,42,.85);padding:8px 11px;border-radius:6px;font-size:.84em;color:var(--muted)}
+.loading{text-align:center;padding:36px;color:var(--muted)}
+.rr{display:flex;justify-content:space-between;align-items:center;padding:10px 13px;border-top:1px solid var(--border);font-size:.86em;gap:8px}
+.lock{background:var(--panel);border:2px solid var(--gold);border-radius:16px;padding:30px 20px;text-align:center;max-width:460px;margin:16px auto}
+.inp{width:100%;padding:11px;margin-bottom:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#FFF;font-size:.95em}
+.kin{border-color:var(--gold);text-align:center;letter-spacing:2px;text-transform:uppercase;font-size:1.05em}
+.fab{position:fixed;bottom:18px;right:18px;background:linear-gradient(135deg,#00C853,#009624);color:#FFF;border:none;padding:13px 18px;border-radius:50px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(0,200,83,.4);z-index:90}
+.ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:center;padding:14px}.ov.show{display:flex}
+.mb{background:var(--panel);border:1px solid var(--gold);border-radius:16px;max-width:500px;width:100%;padding:22px;position:relative;max-height:92vh;overflow-y:auto}
+.x{position:absolute;top:12px;right:16px;background:none;border:none;color:var(--muted);font-size:1.5em;cursor:pointer}
+.pt{display:flex;gap:8px;margin:12px 0}.ptb{flex:1;padding:9px 4px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:#FFF;font-weight:700;cursor:pointer;text-align:center;font-size:.82em}
+.ptb.on{border-color:var(--gold);background:rgba(245,184,0,.15);color:var(--gold)}
+.pd{background:var(--bg);padding:12px;border-radius:10px;border:1px dashed var(--gold);margin-bottom:12px;font-size:.88em;line-height:1.9;word-break:break-all}
+.cp{background:var(--card);color:var(--gold);border:1px solid var(--gold);padding:2px 7px;border-radius:5px;cursor:pointer;font-size:.8em;margin-left:5px}
+.ft{text-align:center;padding:20px;color:var(--muted);font-size:.8em;border-top:1px solid var(--border)}
+.toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#0b1220;border:1px solid var(--gold);color:var(--text);padding:10px 16px;border-radius:10px;z-index:2000;font-size:.88em;max-width:90vw}
+@media(max-width:600px){.g{grid-template-columns:50px 1fr auto 22px;gap:8px}.brand h1{font-size:1.1em}.lh{top:46px}}
 </style>
 </head>
 <body>
-
-<nav class="navbar">
-  <div class="brand">
-    <h1>⚡ KromoScore</h1>
-    <span class="badge-ia">IA ACTIVA</span>
-    <div class="live-pill"><span class="dot"></span>EN VIVO</div>
-  </div>
-  <div class="nav-actions">
-    <button class="btn-outline" onclick="mostrarTodos()">📊 Todos</button>
-    <button class="btn-gold" onclick="abrirVIP()">👑 Zona VIP</button>
-  </div>
+<nav class="nav">
+  <div class="brand"><h1>⚡ KromoScore</h1><span class="ia">IA</span><div class="live"><span class="dot"></span>EN VIVO</div></div>
+  <div><button class="btn2" id="bRes">📜 Resultados</button> <button class="btn" id="bVip">👑 Zona VIP</button></div>
 </nav>
-
-<div class="sport-bar" id="sportBar">
-  <div class="sport-pill active" data-filter="TODOS">🌐 Todos <span class="cnt" id="cntTodos">0</span></div>
-  <div class="sport-pill" data-filter="NBA">🏀 NBA <span class="cnt" id="cntNBA">0</span></div>
-  <div class="sport-pill" data-filter="NHL">🏒 NHL <span class="cnt" id="cntNHL">0</span></div>
-  <div class="sport-pill" data-filter="MLB">⚾ MLB <span class="cnt" id="cntMLB">0</span></div>
-  <div class="sport-pill" data-filter="NFL">🏈 NFL <span class="cnt" id="cntNFL">0</span></div>
-  <div class="sport-pill" data-filter="FÚTBOL">⚽ Fútbol <span class="cnt" id="cntFUTBOL">0</span></div>
-</div>
-
-<div class="fs-layout">
-
-  <aside class="leagues-sidebar" id="leaguesSidebar">
-    <h3>🏆 Deportes</h3>
-    <div id="leaguesList"></div>
-  </aside>
-
-  <main>
-    <div class="vip-banner" id="vipBanner">
-      <div>
-        <h2>👑 Zona VIP - Picks de Alta Probabilidad</h2>
-        <p>Solo selecciones con confianza ALTA y probabilidad ≥ 72%</p>
-      </div>
-      <button class="btn-gold" onclick="abrirVIP()">🔓 Desbloquear</button>
-    </div>
-
-    <div class="date-accuracy-bar">
-      <div class="date-controls">
-        <button class="date-btn" onclick="cambiarFecha(-1)">◀️ Ayer</button>
-        <button class="date-btn active" onclick="cambiarFecha(0)">Hoy</button>
-        <button class="date-btn" onclick="cambiarFecha(1)">Mañana ▶️</button>
-      </div>
-      <div class="accuracy-pill" id="accuracyPill">🔥 Efectividad IA: --</div>
-    </div>
-
-    <div class="fs-toolbar">
-      <div class="fs-tabs">
-        <div class="fs-tab active" data-status="TODOS">Todos</div>
-        <div class="fs-tab" data-status="EN VIVO">🔴 En Vivo</div>
-        <div class="fs-tab" data-status="PROGRAMADO">Programados</div>
-        <div class="fs-tab" data-status="FINALIZADO">Finalizados</div>
-      </div>
-      <input type="text" class="search-input" id="searchInput" placeholder="🔍 Buscar equipo o liga...">
-    </div>
-
-    <div id="matchList">
-      <div class="loading">🤖 Cargando análisis en tiempo real...</div>
-    </div>
-
-    <div id="vipLock" class="lock-screen hidden">
-      <div class="lock-icon">🔐</div>
-      <h2 style="color:var(--gold);margin-bottom:8px">ZONA VIP PROTEGIDA</h2>
-      <p style="color:var(--muted);margin-bottom:16px">Ingresa tu clave de acceso para ver los picks de alta probabilidad</p>
-      <input type="text" id="vipKeyInput" class="lock-input" placeholder="KROMO-XXXXXX" maxlength="20">
-      <button class="btn-gold" style="width:100%;margin-top:10px" onclick="verificarClaveVIP()">✅ Verificar Clave</button>
-      <p style="color:var(--muted);margin-top:16px;font-size:.85em">¿No tienes clave? <a href="#" onclick="abrirPagos();return false" style="color:var(--gold)">Adquirir Pase VIP - $5 USDT</a></p>
-    </div>
-  </main>
-
-</div>
-
-<div class="modal-overlay" id="pagosModal">
-  <div class="modal-box">
-    <button class="close-modal" onclick="cerrarModal('pagosModal')">✕</button>
-    <h2 style="color:var(--gold);margin-bottom:8px">💳 Adquirir Pase VIP - $5 USDT</h2>
-    <p style="color:var(--muted);margin-bottom:16px">Elige tu método de pago. Recibirás tu clave por WhatsApp en menos de 1 hora.</p>
-
-    <div class="pay-method-tabs">
-      <div class="pay-tab active" onclick="cambiarTab(this,'pmTab')">📱 Pago Móvil</div>
-      <div class="pay-tab" onclick="cambiarTab(this,'bnTab')">🟡 Binance</div>
-    </div>
-
-    <div id="pmTab">
-      <div class="pay-data-box">
-        <strong>Banco:</strong> <span id="bancoVal">0102 - Venezuela</span>
-        <button class="copy-btn" onclick="copiar('bancoVal')">📋</button><br>
-        <strong>Teléfono:</strong> <span id="telVal">0424-1283942</span>
-        <button class="copy-btn" onclick="copiar('telVal')">📋</button><br>
-        <strong>Cédula:</strong> <span id="cedVal">V-19.302.733</span>
-        <button class="copy-btn" onclick="copiar('cedVal')">📋</button><br>
-        <strong>Monto:</strong> $5 (Bs. equivalente)
-      </div>
-    </div>
-
-    <div id="bnTab" class="hidden">
-      <div class="pay-data-box">
-        <strong>Binance ID:</strong> <span id="bidVal">310543318</span>
-        <button class="copy-btn" onclick="copiar('bidVal')">📋</button><br>
-        <strong>Correo:</strong> <span id="mailVal">georgefernando25102016@gmail.com</span>
-        <button class="copy-btn" onclick="copiar('mailVal')">📋</button><br>
-        <strong>Red:</strong> BEP-20 (USDT)<br>
-        <strong>Monto:</strong> 5 USDT
-      </div>
-    </div>
-
-    <input type="text" id="refInput" class="form-input" placeholder="Nº de referencia o captura">
-    <button class="btn-gold" style="width:100%" onclick="enviarPago()">📤 Enviar Comprobante por WhatsApp</button>
+<div class="wrap">
+  <div class="pills" id="pills"></div>
+  <div class="bar">
+    <div class="fecha"><button id="fPrev" aria-label="Día anterior">◀</button><input type="date" id="fIn"><button id="fNext" aria-label="Día siguiente">▶</button><button id="fHoy">Hoy</button></div>
+    <div class="acc" id="acc">🎯 Acierto de ganador: --</div>
+  </div>
+  <div class="bar">
+    <div class="tabs" id="tabs"><div class="tab on" data-e="TODOS">Todos</div><div class="tab" data-e="EN VIVO">🔴 En vivo</div><div class="tab" data-e="PROGRAMADO">Programados</div><div class="tab" data-e="FINALIZADO">Finalizados</div></div>
+    <input class="q" id="q" placeholder="🔍 Buscar equipo o liga...">
+  </div>
+  <div class="vipb" id="vipb"><div><h2>👑 Zona VIP</h2><p>Los porcentajes son públicos. Mercados exactos, justificación IA y Combinada del Día en VIP.</p></div><button class="btn" id="bVip2">🔓 Desbloquear</button></div>
+  <div class="parlay hidden" id="parlay"></div>
+  <div id="list"><div class="loading">🤖 Cargando partidos...</div></div>
+  <div class="lock hidden" id="lock">
+    <div style="font-size:3em">🔐</div><h2 style="color:var(--gold);margin:6px 0">ZONA VIP</h2>
+    <p style="color:var(--muted);margin-bottom:12px;font-size:.9em">Ingresa tu clave para ver mercados exactos, justificación y la Combinada del Día</p>
+    <input class="inp kin" id="kIn" placeholder="KROMO-XXXXXXXXXX" maxlength="20" autocomplete="off">
+    <button class="btn" style="width:100%" id="kBtn">✅ Verificar clave</button>
+    <p style="margin-top:12px;font-size:.85em;color:var(--muted)">¿No tienes clave? <a href="#" id="kBuy" style="color:var(--gold)">Adquirir Pase VIP</a> · <a href="#" id="kBack" style="color:var(--gold)">Volver</a></p>
   </div>
 </div>
+<div class="ft">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18 · Juega con responsabilidad.<br>El "acierto" mide únicamente si la IA acertó el ganador del partido.</div>
+<button class="fab" id="bSop">🎧 Soporte</button>
 
-<div class="modal-overlay" id="soporteModal">
-  <div class="modal-box">
-    <button class="close-modal" onclick="cerrarModal('soporteModal')">✕</button>
-    <h2 style="color:var(--gold);margin-bottom:16px">🎧 Atención al Cliente</h2>
-    <p style="color:var(--muted);margin-bottom:16px">¿Dudas sobre el VIP o los análisis? Contáctanos:</p>
-    <a href="https://wa.me/584241283942?text=Hola,%20necesito%20ayuda%20con%20KromoScore" target="_blank" class="btn-gold" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp Directo</a>
-    <a href="https://t.me/KromoScoreBot" target="_blank" class="btn-outline" style="display:block;text-align:center;text-decoration:none;width:100%">📨 Telegram Directo</a>
-  </div>
-</div>
+<div class="ov" id="mPago"><div class="mb">
+  <button class="x" data-close="mPago">✕</button>
+  <h2 style="color:var(--gold)">💳 Pase VIP · <span class="monto">5 USDT</span></h2>
+  <p style="color:var(--muted);font-size:.85em;margin-top:6px">Paga, reporta tu pago aquí y recibirás tu clave. Usa tu correo o WhatsApp: los necesitas para recuperarla.</p>
+  <div class="pt"><div class="ptb on" data-p="pU">🟢 USDT BEP20</div><div class="ptb" data-p="pM">📱 Pago Móvil</div><div class="ptb" data-p="pB">🟡 Binance</div></div>
+  <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button class="cp" data-cp="aU">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:8px 0 0"></div>
+  <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button class="cp" data-cp="aBa">📋</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button class="cp" data-cp="aTe">📋</button><br><b>Cédula:</b> <span id="aCe">...</span> <button class="cp" data-cp="aCe">📋</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
+  <div id="pB" class="pd hidden"><b>Binance ID:</b> <span id="aBi">...</span> <button class="cp" data-cp="aBi">📋</button><br><b>Correo:</b> <span id="aMa">...</span> <button class="cp" data-cp="aMa">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span></div>
+  <input class="inp" id="nom" maxlength="60" placeholder="Tu nombre">
+  <input class="inp" id="mail" type="email" maxlength="80" placeholder="Tu correo">
+  <input class="inp" id="tel" maxlength="20" placeholder="Tu WhatsApp con código de país (ej. 58424...)">
+  <input class="inp" id="ref" maxlength="60" placeholder="Nº de referencia de la operación">
+  <input class="inp" id="cap" type="file" accept="image/*">
+  <img id="prev" class="hidden" alt="" style="max-width:100%;border-radius:8px;border:1px solid var(--gold);margin-bottom:10px">
+  <button class="btn" style="width:100%" id="bPay">📤 Reportar pago</button>
+  <div style="display:flex;gap:8px;margin-top:10px"><button class="btn2" style="flex:1" id="bWa">💬 WhatsApp</button><button class="btn2" style="flex:1" id="bTg">📨 Telegram</button></div>
+</div></div>
 
-<button class="support-fab" onclick="document.getElementById('soporteModal').classList.add('show')">🎧 Soporte</button>
+<div class="ov" id="mSop"><div class="mb">
+  <button class="x" data-close="mSop">✕</button>
+  <h2 style="color:var(--gold);margin-bottom:12px">🎧 Atención al cliente</h2>
+  <p style="color:var(--muted);margin-bottom:14px;font-size:.9em">¿Dudas sobre el VIP o los análisis? Elige por dónde:</p>
+  <a class="btn" id="sWa" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp</a>
+  <a class="btn2" id="sTg" target="_blank" rel="noopener" style="display:block;margin-bottom:10px">📨 Bot de Telegram</a>
+  <a class="btn2" id="sCa" target="_blank" rel="noopener" style="display:block">📢 Canal de Telegram</a>
+</div></div>
 
-<div class="footer">
-  © 2026 KromoScore · Análisis informativo. No garantiza resultados. Juega con responsabilidad. +18
-</div>
+<script>
+(function () {
+"use strict";
+var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function limpio(v) { var s = String(v == null ? "" : v).trim(), t = s.toLowerCase(); return (!s || ["datos insuficientes", "n/d", "no disponible", "sin datos"].indexOf(t) >= 0) ? "" : s; }
+function arr(a) { return (Array.isArray(a) ? a : []).map(limpio).filter(Boolean); }
+function num(v) { return Number(v) || 0; }
+function fechaDe(o) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + o * 864e5)); }
+function sumar(f, n) { var d = new Date(f + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function hora(h) { var m = String(h || "").match(/(\d+):(\d+)\s*(AM|PM)/i); if (!m) return 0; var x = parseInt(m[1], 10), y = parseInt(m[2], 10), ap = m[3].toUpperCase(); if (ap === "PM" && x !== 12) x += 12; if (ap === "AM" && x === 12) x = 0; return x * 60 + y; }
+function toast(t) { var e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.appendChild(e); setTimeout(function () { e.remove(); }, 3500); }
 
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, onSnapshot, query, orderBy, where, getDoc, addDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+var S = { fecha: fechaDe(0), dep: "TODOS", est: "TODOS", q: "", res: false, vip: {}, vence: "", parlay: null, data: {}, open: {}, plegadas: {}, favs: {} };
+try { (JSON.parse(localStorage.getItem("kromo_favs") || "[]")).forEach(function (i) { S.favs[i] = 1; }); } catch (e) {}
+function guardarFavs() { try { localStorage.setItem("kromo_favs", JSON.stringify(Object.keys(S.favs))); } catch (e) {} }
 
-const firebaseConfig = {
-  apiKey: "AIzaSyC3M80sr_9OsURmY7q66-I4i0vD8_mCpPw",
-  authDomain: "sportsai-pro-82698.firebaseapp.com",
-  projectId: "sportsai-pro-82698",
-  storageBucket: "sportsai-pro-82698.firebasestorage.app",
-  messagingSenderId: "997898266032",
-  appId: "1:997898266032:web:1125763ef441f64a822275"
-};
-
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-
-let todosPartidos = [];
-let filtroDeporte = "TODOS";
-let filtroEstado = "TODOS";
-let filtroLiga = "TODAS";
-let busqueda = "";
-let vipDesbloqueado = false;
-let fechaOffset = 0;
-
-const q = query(collection(db, "matches"), orderBy("actualizado_en", "desc"));
-
-onSnapshot(q, (snap) => {
-  todosPartidos = [];
-  snap.forEach(d => todosPartidos.push({ id: d.id, ...d.data() }));
-  actualizarContadores();
-  actualizarLigas();
-  actualizarEfectividad();
-  renderizar();
-}, (err) => {
-  document.getElementById("matchList").innerHTML = '<div class="loading">❌ Error: ' + err.message + '</div>';
-});
-
-function getFechaFiltrada() {
-  const hoy = new Date();
-  hoy.setDate(hoy.getDate() + fechaOffset);
-  return hoy.toISOString().split('T')[0];
+function cargar(f) {
+  return fetch("/api/partidos?fecha=" + encodeURIComponent(f)).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Error del servidor"); return j; }); })
+    .then(function (j) { S.data[f] = (j.partidos || []).map(function (x) { return Object.assign({}, x, { id: x.game_id || x.id }); }); });
 }
+function todos() { return Object.keys(S.data).reduce(function (a, k) { return a.concat(S.data[k]); }, []); }
+function dia() { return S.data[S.fecha] || []; }
 
-function actualizarContadores() {
-  const fecha = getFechaFiltrada();
-  const deFecha = todosPartidos.filter(p => p.fecha === fecha);
-  document.getElementById("cntTodos").textContent = deFecha.length;
-  document.getElementById("cntNBA").textContent = deFecha.filter(p => p.sport === "NBA").length;
-  document.getElementById("cntNHL").textContent = deFecha.filter(p => p.sport === "NHL").length;
-  document.getElementById("cntMLB").textContent = deFecha.filter(p => p.sport === "MLB").length;
-  document.getElementById("cntNFL").textContent = deFecha.filter(p => p.sport === "NFL").length;
-  document.getElementById("cntFUTBOL").textContent = deFecha.filter(p => p.sport === "FÚTBOL").length;
+var DEPS = [["TODOS", "🌐 Todos"], ["NBA", "🏀 NBA"], ["NHL", "🏒 NHL"], ["MLB", "⚾ MLB"], ["NFL", "🏈 NFL"], ["FÚTBOL", "⚽ Fútbol"], ["FAV", "⭐ Favoritos"]];
+function pintarPills() {
+  var d = dia();
+  $("#pills").innerHTML = DEPS.map(function (x) {
+    var n = x[0] === "TODOS" ? d.length : x[0] === "FAV" ? d.filter(function (p) { return S.favs[p.id]; }).length : d.filter(function (p) { return p.sport === x[0]; }).length;
+    return '<div class="pill' + (S.dep === x[0] ? " on" : "") + '" data-d="' + esc(x[0]) + '">' + x[1] + '<b>' + n + '</b></div>';
+  }).join("");
 }
-
-function actualizarLigas() {
-  const fecha = getFechaFiltrada();
-  const deFecha = todosPartidos.filter(p => p.fecha === fecha);
-  const ligas = [...new Set(deFecha.map(p => p.league).filter(Boolean))];
-  const cont = document.getElementById("leaguesList");
-  cont.innerHTML = '<div class="league-side-item active" data-liga="TODAS">🌐 Todas</div>' +
-    ligas.map(l => '<div class="league-side-item" data-liga="' + l + '">' + l + '</div>').join("");
-  cont.querySelectorAll(".league-side-item").forEach(item => {
-    item.addEventListener("click", () => {
-      cont.querySelectorAll(".league-side-item").forEach(i => i.classList.remove("active"));
-      item.classList.add("active");
-      filtroLiga = item.dataset.liga;
-      renderizar();
-    });
-  });
+function pintarAcc() {
+  var desde = fechaDe(-7), fin = todos().filter(function (p) { return p.fecha >= desde && p.estado === "FINALIZADO" && p.resultado_ia; });
+  if (!fin.length) { $("#acc").textContent = "🎯 Acierto de ganador: --"; return; }
+  var ok = fin.filter(function (p) { return p.resultado_ia === "ACIERTO"; }).length;
+  $("#acc").textContent = "🎯 Acierto de ganador (7 días): " + Math.round(100 * ok / fin.length) + "% (" + ok + "/" + fin.length + ")";
 }
-
-function actualizarEfectividad() {
-  const fecha = getFechaFiltrada();
-  const finalizados = todosPartidos.filter(p => p.fecha === fecha && p.estado === "FINALIZADO" && p.resultado_ia);
-  if (!finalizados.length) {
-    document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: --";
-    return;
-  }
-  const aciertos = finalizados.filter(p => p.resultado_ia === "ACIERTO").length;
-  const pct = Math.round((aciertos / finalizados.length) * 100);
-  document.getElementById("accuracyPill").textContent = "🔥 Efectividad IA: " + pct + "% (" + aciertos + "/" + finalizados.length + ")";
-}
-
-function parsearHora(hora) {
-  if (!hora || hora === "TBD") return 0;
-  const match = hora.match(/(\d+):(\d+)\s*(AM|PM)/i);
-  if (!match) return 0;
-  let h = parseInt(match[1]);
-  const m = parseInt(match[2]);
-  const ampm = match[3].toUpperCase();
-  if (ampm === "PM" && h !== 12) h += 12;
-  if (ampm === "AM" && h === 12) h = 0;
-  return h * 60 + m;
-}
-
-function renderizar() {
-  const cont = document.getElementById("matchList");
-  const fecha = getFechaFiltrada();
-  let lista = todosPartidos.filter(p => {
-    if (p.fecha !== fecha) return false;
-    if (filtroDeporte !== "TODOS" && p.sport !== filtroDeporte) return false;
-    if (filtroEstado !== "TODOS" && p.estado !== filtroEstado) return false;
-    if (filtroLiga !== "TODAS" && p.league !== filtroLiga) return false;
-    if (busqueda && !p.home.toLowerCase().includes(busqueda) && !p.away.toLowerCase().includes(busqueda) && !(p.league || "").toLowerCase().includes(busqueda)) return false;
-    if (!vipDesbloqueado && p.es_vip) return false;
+function lista() {
+  return dia().filter(function (p) {
+    if (S.dep === "FAV" ? !S.favs[p.id] : (S.dep !== "TODOS" && p.sport !== S.dep)) return false;
+    if (S.est !== "TODOS" && p.estado !== S.est) return false;
+    if (S.q && [p.home, p.away, p.league].every(function (x) { return String(x || "").toLowerCase().indexOf(S.q) < 0; })) return false;
     return true;
   });
+}
+function escudo(u) { return (typeof u === "string" && u.indexOf("https://") === 0) ? '<img class="esc" loading="lazy" referrerpolicy="no-referrer" alt="" src="' + esc(u) + '">' : ""; }
 
-  lista.sort((a, b) => parsearHora(a.hora) - parsearHora(b.hora));
+function tarjeta(p) {
+  var des = !!S.vip[p.id], lock = !!p.es_vip && !p.pick_gratis && !des, d = des ? Object.assign({}, p, S.vip[p.id]) : p;
+  var pub = d.analisis_publico || {}, ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
+  var baj = ana.seccion2_bajas || pub.seccion2_bajas || {}, st = ana.seccion1_estadisticas || pub.seccion1_estadisticas || {};
+  var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
+  var pl = num(d.prob_local), pe = num(d.prob_empate), pv = num(d.prob_visitante), pm = num(d.prob_max) || Math.max(pl, pe, pv);
+  var sem = d.semaforo || (pm >= 75 ? "VERDE" : pm >= 60 ? "AMBAR" : "GRIS"), fut = d.sport === "FÚTBOL", live = d.estado === "EN VIVO";
+  var h = '<div class="m ' + (p.pick_gratis ? "gr" : p.es_vip ? "vip" : "") + '" data-id="' + esc(p.id) + '"><div class="g">';
+  h += live ? '<div class="t l">' + esc(d.minuto || "LIVE") + '</div>' : d.estado === "FINALIZADO" ? '<div class="t f">FIN</div>' : '<div class="t">' + esc(d.hora || "TBD") + '</div>';
+  h += '<div class="tm"><div class="tl"><span>' + escudo(d.escudo_visitante) + '<span>' + esc(d.away) + '</span></span><span class="sc' + (live ? " l" : "") + '">' + esc(d.goles_visitante == null ? "-" : d.goles_visitante) + '</span></div>';
+  h += '<div class="tl"><span>' + escudo(d.escudo_local) + '<span>' + esc(d.home) + '</span></span><span class="sc' + (live ? " l" : "") + '">' + esc(d.goles_local == null ? "-" : d.goles_local) + '</span></div>';
+  if (pl || pe || pv) h += '<div class="pb"><span class="a" style="width:' + pl + '%"></span>' + (fut ? '<span class="e" style="width:' + pe + '%"></span>' : "") + '<span class="v" style="width:' + pv + '%"></span></div>';
+  h += '</div><div class="bd">';
+  if (p.pick_gratis) h += '<span class="b bg">🎁 GRATIS</span>';
+  if (p.es_vip) h += '<span class="b bv">👑 VIP</span>';
+  if (pm) h += '<span class="b ' + sem + '">' + (sem === "VERDE" ? "🟢" : sem === "AMBAR" ? "🟡" : "⚪") + " " + pm + '%</span>';
+  if (d.resultado_ia === "ACIERTO") h += '<span class="b hit">✅</span>'; else if (d.resultado_ia === "FALLO") h += '<span class="b miss">❌</span>';
+  h += '</div><div class="star' + (S.favs[p.id] ? " on" : "") + '" data-fav="' + esc(p.id) + '">' + (S.favs[p.id] ? "★" : "☆") + '</div></div>';
 
-  if (!lista.length) {
-    cont.innerHTML = '<div class="loading">🔒 No hay partidos visibles con estos filtros.</div>';
-    return;
+  h += '<div class="dr' + (S.open[p.id] ? " open" : "") + '">';
+  if (pl || pe || pv) h += '<div class="pg"><div class="pbx"><b>' + pv + '%</b><span>' + esc(d.away) + '</span></div>' + (fut ? '<div class="pbx"><b>' + pe + '%</b><span>Empate</span></div>' : "") + '<div class="pbx"><b>' + pl + '%</b><span>' + esc(d.home) + '</span></div></div>';
+  var loc = st.local || {}, vis = st.visitante || {};
+  if (limpio(loc.forma_reciente) || limpio(vis.forma_reciente) || tend.length) {
+    h += '<div class="bx g1"><h4>📈 Estadísticas y tendencias</h4>';
+    if (limpio(loc.forma_reciente)) h += '<b>' + esc(d.home) + ':</b> ' + esc(limpio(loc.forma_reciente)) + '<br>';
+    if (limpio(vis.forma_reciente)) h += '<b>' + esc(d.away) + ':</b> ' + esc(limpio(vis.forma_reciente)) + '<br>';
+    tend.slice(0, 3).forEach(function (t) { h += "• " + esc(t) + "<br>"; });
+    h += '</div>';
   }
+  var aus = arr(baj.ausencias);
+  if (aus.length) h += '<div class="bx r1"><h4>🏥 Bajas reportadas</h4>' + aus.map(function (a) { return "⚠️ " + esc(a); }).join("<br>") + '</div>';
+  if (lock) {
+    h += '<div class="teaser">🔒 <strong>Mercado exacto + justificación IA bajo llave</strong><br>El porcentaje es público. La jugada exacta, el porqué de la IA y la Combinada del Día son VIP.<br><br><button class="btn" data-act="vip">🔓 Desbloquear Zona VIP</button></div>';
+  } else if (!p.solo_marcador) {
+    var cad = limpio(ana.cadena_razonamiento_quant);
+    if (cad) h += '<div class="bx g1"><h4>🧠 Por qué la IA eligió esto</h4>' + esc(cad) + '</div>';
+    var m1 = [["🏆", mer.ganador_directo], ["🎯", mer.handicap], ["📈", mer.totales], ["🌟", mer.player_prop]].filter(function (x) { return limpio(x[1]); });
+    if (m1.length) h += '<div class="bx y1"><h4>📊 Mercados IA</h4>' + m1.map(function (x) { return x[0] + " " + esc(limpio(x[1])); }).join("<br>") + '</div>';
+    var cj = limpio(mer.como_jugar_el_partido);
+    if (cj) h += '<div class="bx g1"><h4>🎯 Cómo jugar este partido</h4>' + esc(cj) + '</div>';
+    var pick = limpio(pron.pick_recomendado) || limpio(d.marcador_estimado);
+    if (pick) h += '<div class="foot"><span>🎯 Pick: <strong style="color:var(--gold)">' + esc(pick) + '</strong></span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
+  }
+  if (d.analisis_error) h += '<div class="teaser" style="margin-top:8px">⏳ Análisis en proceso: se reintenta automáticamente.</div>';
+  return h + '</div></div>';
+}
 
-  const grupos = {};
-  lista.forEach(p => {
-    const liga = p.league || "Otros";
-    if (!grupos[liga]) grupos[liga] = [];
-    grupos[liga].push(p);
-  });
-
-  cont.innerHTML = Object.keys(grupos).map(liga => {
-    const partidos = grupos[liga];
-    return '<div class="league-group"><div class="league-header"><span>🏆 ' + liga + '</span><span>' + partidos.length + ' partidos</span></div>' +
-      partidos.map(p => tarjetaHTML(p)).join("") + '</div>';
+function render() {
+  pintarPills(); pintarAcc();
+  var c = $("#list");
+  if (S.res) return renderRes(c);
+  var l = lista().sort(function (a, b) { return hora(a.hora) - hora(b.hora); });
+  if (!l.length) { c.innerHTML = '<div class="loading">📭 No hay partidos para esta fecha/filtro.</div>'; return; }
+  var g = {}; l.forEach(function (p) { var k = p.league || "Otros"; (g[k] = g[k] || []).push(p); });
+  c.innerHTML = Object.keys(g).map(function (n) {
+    return '<div class="lg' + (S.plegadas[n] ? " pl" : "") + '"><div class="lh" data-liga="' + esc(n) + '"><span>🏆 ' + esc(n) + '</span><span>' + g[n].length + ' ▾</span></div>' + g[n].map(tarjeta).join("") + '</div>';
   }).join("");
-
-  cont.querySelectorAll(".fs-match").forEach(row => {
-    row.addEventListener("click", (e) => {
-      if (e.target.classList.contains("fav-star")) return;
-      const drawer = row.querySelector(".ai-drawer");
-      if (drawer) drawer.classList.toggle("open");
-    });
-  });
+}
+function renderRes(c) {
+  var desde = fechaDe(-7), fin = todos().filter(function (p) { return p.fecha >= desde && p.estado === "FINALIZADO" && p.resultado_ia; }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+  if (!fin.length) { c.innerHTML = '<div class="loading">📜 Aún no hay resultados finalizados en los últimos 7 días.</div>'; return; }
+  c.innerHTML = '<div class="lg"><div class="lh" style="cursor:default"><span>📜 Resultados verificables (7 días)</span><span>' + fin.length + '</span></div>' + fin.map(function (p) {
+    var lock = p.es_vip && !p.pick_gratis && !S.vip[p.id];
+    var pick = lock ? "Pick VIP (oculto)" : (limpio(p.pick) || limpio(((p.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "—");
+    return '<div class="rr"><span>' + esc(p.fecha) + ' · ' + esc(p.away) + ' ' + esc(p.goles_visitante) + ' - ' + esc(p.goles_local) + ' ' + esc(p.home) + '<br><span style="color:var(--muted);font-size:.85em">' + esc(pick) + ' · ' + num(p.prob_max) + '%</span></span><span class="b ' + (p.resultado_ia === "ACIERTO" ? "hit" : "miss") + '">' + (p.resultado_ia === "ACIERTO" ? "✅ GANADOR" : "❌ FALLÓ") + '</span></div>';
+  }).join("") + '</div>';
 }
 
-function tarjetaHTML(p) {
-  const conf = (p.confianza || "BAJA").toUpperCase();
-  const clase = conf === "ALTA" ? "alta" : conf === "MEDIA" ? "media" : "baja";
-  const vipClass = p.es_vip ? "vip-row" : "";
-  const vipBadge = p.es_vip ? '<span class="badge-vip">👑 VIP</span>' : "";
-  const confBadge = '<span class="badge-conf ' + clase + '">' + conf + '</span>';
-
-  let estadoHtml = "";
-  if (p.estado === "EN VIVO") {
-    estadoHtml = '<div class="fs-time live">' + (p.minuto || "LIVE") + '</div>';
-  } else if (p.estado === "FINALIZADO") {
-    estadoHtml = '<div class="fs-time fin">FIN</div>';
-  } else {
-    estadoHtml = '<div class="fs-time">' + (p.hora || "TBD") + '</div>';
-  }
-
-  let resultadoBadge = "";
-  if (p.resultado_ia === "ACIERTO") {
-    resultadoBadge = '<span class="badge-hit">✅ ACIERTO</span>';
-  } else if (p.resultado_ia === "FALLO") {
-    resultadoBadge = '<span class="badge-miss">❌ FALLO</span>';
-  }
-
-  const analisis = p.analisis || {};
-  const pronostico = analisis.seccion7_pronostico || {};
-  const mercados = analisis.seccion6_mercados || {};
-  const bajas = analisis.seccion2_bajas || {};
-  const cadena = analisis.cadena_razonamiento_quant || "";
-  const jugadoresClave = analisis.jugadores_clave_evaluacion || [];
-  const ausencias = bajas.ausencias || [];
-  const analisisBanca = bajas.analisis_banca_y_rotacion || "";
-  const confirmadosLocal = bajas.confirmados_local || [];
-  const confirmadosVisitante = bajas.confirmados_visitante || [];
-
-  const pick = pronostico.pick_recomendado || p.marcador_estimado || "N/D";
-  const handicap = mercados.handicap || "";
-  const totales = mercados.totales || "";
-  const handicapRazon = mercados.handicap_razon || "";
-  const totalesRazon = mercados.totales_razon || "";
-  const comoJugar = mercados.como_jugar_el_partido || "";
-  const ganadorDirecto = mercados.ganador_directo || "";
-  const playerProp = mercados.player_prop || "";
-
-  const probL = p.prob_local || 0;
-  const probV = p.prob_visitante || 0;
-  const probE = p.prob_empate || 0;
-
-  let drawerHtml = '<div class="ai-drawer">';
-
-  // CADENA DE RAZONAMIENTO
-  if (cadena) {
-    drawerHtml += '<div class="cadena-box"><div class="cadena-title">🧠 Cadena de Razonamiento Quant</div><div class="cadena-text">' + cadena + '</div></div>';
-  }
-
-  // BAJAS Y ROTACIONES
-  if (ausencias.length || confirmadosLocal.length || confirmadosVisitante.length || analisisBanca) {
-    drawerHtml += '<div class="lesiones-box"><div class="lesiones-title">🏥 Bajas, Lesionados y Rotaciones</div>';
-    if (confirmadosLocal.length) {
-      drawerHtml += '<div style="font-size:.78em;color:var(--gold);margin-top:6px;font-weight:700">⚠️ Bajas Local:</div>';
-      confirmadosLocal.forEach(b => { drawerHtml += '<div class="lesion-item">• ' + b + '</div>'; });
-    }
-    if (confirmadosVisitante.length) {
-      drawerHtml += '<div style="font-size:.78em;color:var(--gold);margin-top:6px;font-weight:700">⚠️ Bajas Visitante:</div>';
-      confirmadosVisitante.forEach(b => { drawerHtml += '<div class="lesion-item">• ' + b + '</div>'; });
-    }
-    if (ausencias.length) {
-      drawerHtml += '<div style="font-size:.78em;color:var(--red);margin-top:6px;font-weight:700">🚫 Ausencias Confirmadas:</div>';
-      ausencias.forEach(a => { drawerHtml += '<div class="lesion-item">⚠️ ' + a + '</div>'; });
-    }
-    if (analisisBanca) {
-      drawerHtml += '<div class="lesion-item" style="margin-top:6px;font-style:italic">📊 Banca/Rotación: ' + analisisBanca + '</div>';
-    }
-    drawerHtml += '</div>';
-  }
-
-  // JUGADORES CLAVE
-  if (jugadoresClave.length) {
-    drawerHtml += '<div class="cadena-box" style="background:rgba(245,184,0,.08);border-color:rgba(245,184,0,.3)"><div class="cadena-title" style="color:var(--gold)">⭐ Jugadores Clave Evaluados</div>';
-    jugadoresClave.forEach(j => {
-      const estadoColor = j.estado_fisico === "ACTIVO" ? "var(--green)" : j.estado_fisico === "GTD" ? "#FBBF24" : "var(--red)";
-      drawerHtml += '<div class="lesion-item"><strong style="color:var(--gold)">' + (j.nombre || "N/D") + '</strong> (' + (j.equipo || "") + ') - <span style="color:' + estadoColor + ';font-weight:700">' + (j.estado_fisico || "N/D") + '</span><br><span style="font-size:.78em;color:var(--muted)">' + (j.rendimiento_ultimos_juegos || "") + '</span></div>';
-    });
-    drawerHtml += '</div>';
-  }
-
-  // MERCADOS
-  if (ganadorDirecto || handicap || totales || playerProp) {
-    drawerHtml += '<div class="market-box"><div class="market-title">📊 Mercados IA</div>';
-    if (ganadorDirecto) drawerHtml += '<div class="market-value">🏆 Ganador Directo: <strong style="color:var(--gold)">' + ganadorDirecto + '</strong></div>';
-    if (handicap) {
-      drawerHtml += '<div class="market-value" style="margin-top:6px">🎯 Run Line/Spread: <strong style="color:var(--gold)">' + handicap + '</strong></div>';
-      if (handicapRazon) drawerHtml += '<div class="market-reason">💡 ' + handicapRazon + '</div>';
-    }
-    if (totales) {
-      drawerHtml += '<div class="market-value" style="margin-top:6px">📈 Total (Over/Under): <strong style="color:var(--gold)">' + totales + '</strong></div>';
-      if (totalesRazon) drawerHtml += '<div class="market-reason">💡 ' + totalesRazon + '</div>';
-    }
-    if (playerProp) {
-      drawerHtml += '<div class="market-value" style="margin-top:6px">🌟 Player Prop: <strong style="color:var(--gold)">' + playerProp + '</strong></div>';
-    }
-    drawerHtml += '</div>';
-  }
-
-  // CÓMO JUGAR
-  if (comoJugar) {
-    drawerHtml += '<div class="como-jugar-box"><div class="como-jugar-title">🎯 Cómo Jugar Este Partido</div><div class="como-jugar-text">' + comoJugar + '</div></div>';
-  }
-
-  // PROBABILIDADES CON %
-  drawerHtml += '<div class="odds-grid">';
-  drawerHtml += '<div class="odd-box"><div class="odd-val">' + probV + '%</div><div class="odd-lbl">' + (p.away || "Visitante") + '</div></div>';
-  if (p.sport === "FÚTBOL") {
-    drawerHtml += '<div class="odd-box"><div class="odd-val">' + probE + '%</div><div class="odd-lbl">Empate</div></div>';
-  }
-  drawerHtml += '<div class="odd-box"><div class="odd-val">' + probL + '%</div><div class="odd-lbl">' + (p.home || "Local") + '</div></div>';
-  drawerHtml += '</div>';
-
-  drawerHtml += '<div class="analysis-footer"><span>🎯 Pick: <strong style="color:var(--gold)">' + pick + '</strong></span><span>Estado: ' + (p.estado || "N/D") + '</span></div>';
-  drawerHtml += '</div>';
-
-  return '<div class="fs-match ' + vipClass + '">' +
-    '<div class="fs-main-grid">' +
-      estadoHtml +
-      '<div class="fs-teams">' +
-        '<div class="fs-team-line"><span>' + (p.away || "Visitante") + '</span><span class="fs-score ' + (p.estado === "EN VIVO" ? "live" : "") + '">' + (p.goles_visitante !== undefined ? p.goles_visitante : "-") + '</span></div>' +
-        '<div class="fs-team-line"><span>' + (p.home || "Local") + '</span><span class="fs-score ' + (p.estado === "EN VIVO" ? "live" : "") + '">' + (p.goles_local !== undefined ? p.goles_local : "-") + '</span></div>' +
-      '</div>' +
-      '<div class="fs-badges">' + vipBadge + confBadge + resultadoBadge + '</div>' +
-      '<div class="fav-star">☆</div>' +
-    '</div>' +
-    drawerHtml +
-  '</div>';
+function irFecha(f) {
+  S.fecha = f; S.res = false; $("#fIn").value = f;
+  var listo = S.data[f] ? Promise.resolve() : (($("#list").innerHTML = '<div class="loading">⏳ Cargando ' + esc(f) + '...</div>'), cargar(f));
+  listo.then(render).catch(function (e) { $("#list").innerHTML = '<div class="loading">❌ No se pudo cargar: ' + esc(e.message) + '</div>'; });
 }
 
-document.querySelectorAll(".sport-pill").forEach(pill => {
-  pill.addEventListener("click", () => {
-    document.querySelectorAll(".sport-pill").forEach(p => p.classList.remove("active"));
-    pill.classList.add("active");
-    filtroDeporte = pill.dataset.filter;
-    renderizar();
-  });
+$("#list").addEventListener("click", function (e) {
+  var t = e.target, el;
+  if ((el = t.closest("[data-act='vip']"))) { abrirVIP(); return; }
+  if ((el = t.closest("[data-share]"))) { compartir(el.getAttribute("data-share")); return; }
+  if ((el = t.closest("[data-fav]"))) { var id = el.getAttribute("data-fav"); if (S.favs[id]) delete S.favs[id]; else S.favs[id] = 1; guardarFavs(); render(); return; }
+  if ((el = t.closest("[data-liga]"))) { var n = el.getAttribute("data-liga"); S.plegadas[n] = !S.plegadas[n]; el.parentElement.classList.toggle("pl"); return; }
+  if (t.closest(".dr")) return;
+  if ((el = t.closest(".m"))) { var i = el.getAttribute("data-id"); S.open[i] = !S.open[i]; el.querySelector(".dr").classList.toggle("open"); }
 });
-
-document.querySelectorAll(".fs-tab").forEach(tab => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".fs-tab").forEach(t => t.classList.remove("active"));
-    tab.classList.add("active");
-    filtroEstado = tab.dataset.status;
-    renderizar();
-  });
-});
-
-document.getElementById("searchInput").addEventListener("input", (e) => {
-  busqueda = e.target.value.toLowerCase();
-  renderizar();
-});
-
-window.mostrarTodos = function() {
-  vipDesbloqueado = false;
-  filtroDeporte = "TODOS";
-  filtroEstado = "TODOS";
-  filtroLiga = "TODAS";
-  fechaOffset = 0;
-  document.querySelectorAll(".sport-pill").forEach(p => p.classList.remove("active"));
-  document.querySelector('.sport-pill[data-filter="TODOS"]').classList.add("active");
-  document.querySelectorAll(".fs-tab").forEach(t => t.classList.remove("active"));
-  document.querySelector('.fs-tab[data-status="TODOS"]').classList.add("active");
-  document.querySelectorAll(".date-btn").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".date-btn")[1].classList.add("active");
-  document.getElementById("vipLock").classList.add("hidden");
-  document.getElementById("matchList").classList.remove("hidden");
-  renderizar();
+$("#pills").addEventListener("click", function (e) { var p = e.target.closest(".pill"); if (!p) return; S.dep = p.getAttribute("data-d"); S.res = false; render(); });
+$("#tabs").addEventListener("click", function (e) { var t = e.target.closest(".tab"); if (!t) return; $$(".tab").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); S.est = t.getAttribute("data-e"); S.res = false; render(); });
+$("#q").addEventListener("input", function (e) { S.q = e.target.value.toLowerCase(); render(); });
+$("#fPrev").onclick = function () { irFecha(sumar(S.fecha, -1)); };
+$("#fNext").onclick = function () { irFecha(sumar(S.fecha, 1)); };
+$("#fHoy").onclick = function () { irFecha(fechaDe(0)); };
+$("#fIn").onchange = function (e) { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) irFecha(e.target.value); };
+$("#bRes").onclick = function () {
+  S.res = !S.res;
+  if (!S.res) return render();
+  $("#list").innerHTML = '<div class="loading">⏳ Cargando resultados...</div>';
+  var f = []; for (var o = 0; o >= -7; o--) if (!S.data[fechaDe(o)]) f.push(fechaDe(o));
+  Promise.all(f.map(function (x) { return cargar(x).catch(function () {}); })).then(render);
 };
 
-window.abrirVIP = function() {
-  if (vipDesbloqueado) { alert("👑 Ya tienes acceso VIP"); return; }
-  document.getElementById("matchList").classList.add("hidden");
-  document.getElementById("vipLock").classList.remove("hidden");
+/* VIP */
+function abrirVIP() {
+  if (Object.keys(S.vip).length) { toast("👑 VIP activo hasta " + S.vence); return; }
+  $("#list").classList.add("hidden"); $("#lock").classList.remove("hidden");
+}
+function cerrarLock() { $("#lock").classList.add("hidden"); $("#list").classList.remove("hidden"); }
+function aplicarVIP(clave, j) {
+  S.vip = {}; (j.picks || []).forEach(function (p) { if (p.game_id) S.vip[p.game_id] = p; });
+  S.vence = j.vence || ""; S.parlay = j.parlay || null;
+  try { sessionStorage.setItem("kromo_vip", clave); } catch (e) {}
+  cerrarLock();
+  $("#vipb").innerHTML = '<div><h2>👑 Zona VIP activa</h2><p class="ok">Válida hasta ' + esc(S.vence) + ' · ' + Object.keys(S.vip).length + ' picks</p></div><button class="btn2" id="bOut">🚪 Salir</button>';
+  $("#bOut").onclick = function () { try { sessionStorage.removeItem("kromo_vip"); } catch (e) {} location.reload(); };
+  var b = $("#parlay");
+  if (S.parlay && S.parlay.patas) {
+    b.classList.remove("hidden");
+    b.innerHTML = '<h3>🎰 Combinada del Día · ' + num(S.parlay.prob_combinada) + '%</h3>' + S.parlay.patas.map(function (l) { return '<div class="leg">🔥 ' + esc(l.away) + ' vs ' + esc(l.home) + ' → <b>' + esc(l.pick) + '</b> (' + num(l.prob) + '%)</div>'; }).join("") + '<p style="font-size:.76em;color:var(--muted);margin-top:6px">Combinada de riesgo: la probabilidad conjunta es menor que cada pata. Juega con responsabilidad.</p>';
+  } else b.classList.add("hidden");
+  render();
+}
+function pedirVIP(clave, silencioso) {
+  return fetch("/api/vip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave: clave }) })
+    .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+    .then(function (x) {
+      if (!x.r.ok || !x.j.ok) { if (!silencioso) toast("❌ " + (x.j.error || "Clave inválida")); else { try { sessionStorage.removeItem("kromo_vip"); } catch (e) {} } return; }
+      aplicarVIP(clave, x.j); if (!silencioso) toast("👑 ¡Bienvenido! Válida hasta " + x.j.vence);
+    }).catch(function () { if (!silencioso) toast("❌ Error de conexión con el servidor VIP"); });
+}
+$("#kBtn").onclick = function () {
+  var c = $("#kIn").value.trim().toUpperCase(); if (!c) return toast("⚠️ Ingresa tu clave");
+  var b = $("#kBtn"); b.disabled = true; b.textContent = "⏳ Verificando...";
+  pedirVIP(c, false).then(function () { b.disabled = false; b.textContent = "✅ Verificar clave"; });
 };
+$("#bVip").onclick = abrirVIP; $("#bVip2").onclick = abrirVIP; $("#kBack").onclick = function (e) { e.preventDefault(); cerrarLock(); };
+$("#kBuy").onclick = function (e) { e.preventDefault(); abrirPagos(); };
 
-window.verificarClaveVIP = async function() {
-  const clave = document.getElementById("vipKeyInput").value.trim().toUpperCase();
-  if (!clave) return alert("⚠️ Ingresa tu clave");
-  try {
-    const docRef = doc(db, "suscriptores_vip", clave);
-    const snap = await getDoc(docRef);
-    if (!snap.exists() || snap.data().activo !== true) {
-      alert("❌ Clave inválida o vencida. Adquiere tu pase VIP por $5 USDT.");
-      return;
-    }
-    vipDesbloqueado = true;
-    document.getElementById("vipLock").classList.add("hidden");
-    document.getElementById("matchList").classList.remove("hidden");
-    renderizar();
-    alert("👑 ¡Bienvenido a la Zona VIP de KromoScore!");
-  } catch (e) {
-    alert("❌ Error: " + e.message);
-  }
+/* Pagos */
+var CFG = null;
+function setT(id, v) { var e = document.getElementById(id); if (e) e.textContent = v || ""; }
+function abrirPagos() {
+  $("#mPago").classList.add("show");
+  if (CFG) return;
+  fetch("/api/pago").then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.ok) throw new Error("config");
+    CFG = j.config;
+    setT("aU", CFG.bep20_address); setT("aBa", CFG.pago_movil_banco); setT("aTe", CFG.pago_movil_telefono); setT("aCe", CFG.pago_movil_cedula); setT("aBi", CFG.binance_id); setT("aMa", CFG.binance_email);
+    $$(".monto").forEach(function (e) { e.textContent = CFG.monto_usdt + " USDT"; });
+  }).catch(function () { toast("⚠️ No se pudieron cargar los datos de pago. Recarga o escribe a soporte."); });
+}
+$("#bSop").onclick = function () {
+  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
+  $("#sWa").href = "https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, necesito ayuda con KromoScore");
+  $("#sTg").href = "https://t.me/KromoScoreBot"; $("#sCa").href = "https://t.me/KromoScoreOficial";
+  $("#mSop").classList.add("show");
 };
+$$("[data-close]").forEach(function (b) { b.onclick = function () { document.getElementById(b.getAttribute("data-close")).classList.remove("show"); }; });
+$$(".ptb").forEach(function (t) { t.onclick = function () { $$(".ptb").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); }); document.getElementById(t.getAttribute("data-p")).classList.remove("hidden"); }; });
+$$("[data-cp]").forEach(function (b) { b.onclick = function () { var t = document.getElementById(b.getAttribute("data-cp")).textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); toast("📋 Copiado: " + t); }; });
+function metodo() { return !$("#pU").classList.contains("hidden") ? "usdt_bep20" : !$("#pM").classList.contains("hidden") ? "pago_movil" : "binance"; }
+var CAP = "";
+$("#cap").onchange = function (e) {
+  var f = e.target.files && e.target.files[0]; if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    var im = new Image();
+    im.onload = function () {
+      var c = document.createElement("canvas"), k = Math.min(1, 900 / Math.max(im.width, im.height));
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      CAP = c.toDataURL("image/jpeg", 0.7); if (CAP.length > 390000) CAP = c.toDataURL("image/jpeg", 0.4);
+      var p = $("#prev"); p.src = CAP; p.classList.remove("hidden");
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+};
+$("#bPay").onclick = function () {
+  var ref = $("#ref").value.trim(), m = metodo(), tx = $("#txid").value.trim();
+  if (ref.length < 4) return toast("⚠️ Referencia inválida (mínimo 4 caracteres)");
+  if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
+  if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
+  var b = $("#bPay"); b.disabled = true;
+  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP }) })
+    .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+    .then(function (x) {
+      if (!x.r.ok || !x.j.ok) return toast("❌ " + (x.j.error || "Error al reportar"));
+      alert(x.j.estado === "APROBADO" ? "✅ ¡Verificado! Tu clave VIP: " + x.j.clave + "\nGuárdala." : "✅ Pago reportado.\nGuarda tu referencia: " + ref + "\nTe avisaremos cuando se apruebe. Para recuperar tu clave escribe al bot de Telegram: /clave " + ref + " TU_CORREO");
+      $("#mPago").classList.remove("show");
+    }).catch(function () { toast("❌ Error de conexión."); }).then(function () { b.disabled = false; });
+};
+$("#bWa").onclick = function () {
+  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
+  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola KromoScore! Reporté un pago VIP. Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
+};
+$("#bTg").onclick = function () { window.open("https://t.me/KromoScoreBot?start=pago", "_blank"); };
 
-window.abrirPagos = function() {
-  document.getElementById("pagosModal").classList.add("show");
-};
+/* Compartir */
+function compartir(id) {
+  var p = todos().filter(function (x) { return x.id === id; })[0]; if (!p) return;
+  var d = S.vip[id] ? Object.assign({}, p, S.vip[id]) : p;
+  var pick = limpio(((d.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "";
+  var c = document.createElement("canvas"); c.width = 1200; c.height = 630; var x = c.getContext("2d");
+  x.fillStyle = "#090D16"; x.fillRect(0, 0, 1200, 630); x.fillStyle = "#F5B800"; x.fillRect(0, 0, 1200, 10);
+  x.font = "bold 52px Segoe UI, sans-serif"; x.fillText("⚡ KromoScore", 60, 100);
+  x.font = "bold 44px Segoe UI, sans-serif"; x.fillStyle = "#F8FAFC"; x.fillText(String(d.away || "") + "  vs  " + String(d.home || ""), 60, 220);
+  x.font = "bold 90px Segoe UI, sans-serif"; x.fillStyle = "#00E676"; x.fillText(num(d.prob_max) + "% probabilidad IA", 60, 350);
+  x.font = "36px Segoe UI, sans-serif"; x.fillStyle = "#F8FAFC"; if (pick) x.fillText("🎯 " + pick.slice(0, 60), 60, 440);
+  x.font = "30px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText("kromoscore.vercel.app · +18 · Juega con responsabilidad", 60, 560);
+  var link = location.origin + "/partido/" + encodeURIComponent(id), txt = "🎯 " + d.away + " vs " + d.home + " · " + num(d.prob_max) + "% IA " + (pick ? "· " + pick + " " : "") + "→ " + link;
+  c.toBlob(function (blob) {
+    var file = new File([blob], "kromoscore-pick.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], text: txt }).catch(function () {}); return; }
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "kromoscore-pick.png"; a.click();
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+  }, "image/png");
+}
 
-window.cerrarModal = function(id) {
-  document.getElementById(id).classList.remove("show");
-};
-
-window.cambiarTab = function(el, tabId) {
-  document.querySelectorAll(".pay-tab").forEach(t => t.classList.remove("active"));
-  el.classList.add("active");
-  document.getElementById("pmTab").classList.add("hidden");
-  document.getElementById("bnTab").classList.add("hidden");
-  document.getElementById(tabId).classList.remove("hidden");
-};
-
-window.copiar = function(id) {
-  const txt = document.getElementById(id).innerText;
-  navigator.clipboard.writeText(txt);
-  alert("📋 Copiado: " + txt);
-};
-
-window.enviarPago = async function() {
-  const ref = document.getElementById("refInput").value.trim();
-  if (!ref) return alert("⚠️ Ingresa tu referencia de pago");
-  try {
-    await addDoc(collection(db, "pagos_pendientes"), {
-      referencia: ref,
-      fecha: new Date().toISOString(),
-      estado: "PENDIENTE"
-    });
-    const msg = encodeURIComponent("Hola KromoScore! Acabo de enviar el pago VIP de $5 USDT. Referencia: " + ref);
-    window.open("https://wa.me/584241283942?text=" + msg, "_blank");
-    cerrarModal("pagosModal");
-    alert("✅ Pago registrado. Te contactaremos por WhatsApp en breve con tu clave VIP.");
-  } catch (e) {
-    alert("❌ Error: " + e.message);
-  }
-};
-
-window.cambiarFecha = function(offset) {
-  fechaOffset = offset;
-  const btns = document.querySelectorAll(".date-btn");
-  btns.forEach(b => b.classList.remove("active"));
-  btns[offset + 1].classList.add("active");
-  actualizarContadores();
-  actualizarLigas();
-  actualizarEfectividad();
-  renderizar();
-};
+/* Arranque + actualización cada 60 s (los datos vienen de /api/partidos con caché: no gasta cuota de Firestore) */
+function abrirDesdeURL() {
+  var id = new URLSearchParams(location.search).get("partido"); if (!id) return;
+  S.open[id] = true; render();
+  setTimeout(function () { var el = document.querySelector('.m[data-id="' + id.replace(/"/g, "") + '"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 300);
+}
+$("#fIn").value = S.fecha;
+Promise.all([-1, 0, 1].map(function (o) { return cargar(fechaDe(o)); })).then(function () {
+  render(); abrirDesdeURL();
+  var seq = Promise.resolve();
+  for (var o = -2; o >= -7; o--) (function (f) { seq = seq.then(function () { return cargar(f).catch(function () {}); }); })(fechaDe(o));
+  seq.then(function () { pintarAcc(); if (S.res) render(); });
+}).catch(function (e) { $("#list").innerHTML = '<div class="loading">❌ No se pudieron cargar los partidos: ' + esc(e.message) + '<br>Recarga la página.</div>'; });
+setInterval(function () {
+  if (document.visibilityState !== "visible" || S.res) return;
+  var f = S.fecha, antes = JSON.stringify(S.data[f] || []);
+  cargar(f).then(function () { if (JSON.stringify(S.data[f] || []) !== antes && S.fecha === f) render(); }).catch(function () {});
+}, 60000);
+var g = sessionStorage.getItem("kromo_vip"); if (g) pedirVIP(g, true);
+})();
 </script>
-
 </body>
 </html>

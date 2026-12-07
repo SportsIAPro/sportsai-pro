@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>KromoScore · Panel Admin</title>
+<style>
+:root{--bg:#090D16;--panel:#111827;--card:#161F33;--gold:#F5B800;--green:#00E676;--red:#FF0046;--text:#F8FAFC;--muted:#94A3B8;--border:#1E293B}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);padding:16px}
+h1{color:var(--gold);margin-bottom:12px;font-size:1.3em}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+button{background:var(--card);color:var(--text);border:1px solid var(--border);padding:8px 13px;border-radius:8px;cursor:pointer;font-weight:700}
+button.gold{background:var(--gold);color:#000;border-color:var(--gold)}button.green{background:var(--green);color:#000;border-color:var(--green)}button.red{background:var(--red);color:#fff;border-color:var(--red)}
+input{background:var(--card);border:1px solid var(--border);color:#fff;padding:9px;border-radius:8px}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);min-width:640px}
+th,td{padding:8px 10px;font-size:.84em;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}th{color:var(--gold);background:#182338}
+.tag{padding:2px 8px;border-radius:6px;font-weight:800;font-size:.75em}
+.PENDIENTE{background:#FBBF24;color:#000}.APROBADO{background:var(--green);color:#000}.RECHAZADO{background:var(--red);color:#fff}
+img.cap{max-width:240px;max-height:180px;border-radius:8px;border:1px solid var(--gold);display:block;margin-top:6px}
+.hidden{display:none}#login{max-width:400px;margin:60px auto;background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:24px;text-align:center}
+.muted{color:var(--muted);font-size:.82em}code{color:var(--gold)}.box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div id="login">
+  <h1>🔐 Panel Admin</h1>
+  <p class="muted" style="margin-bottom:10px">Ingresa tu ADMIN_KEY (no se guarda: si recargas, la pides de nuevo)</p>
+  <input id="key" type="password" style="width:100%;margin-bottom:10px" autocomplete="off">
+  <button class="gold" style="width:100%" id="go">Entrar</button>
+</div>
+<div id="app" class="hidden">
+  <h1>⚡ KromoScore · Administración</h1>
+  <div class="bar">
+    <button class="gold" id="tPagos">💰 Pagos</button><button id="tClaves">👑 Claves VIP</button><button id="tNueva">➕ Crear clave</button><button id="tOut">🚪 Salir</button>
+    <span class="muted" id="stats"></span>
+  </div>
+  <div id="vPagos" class="tw"><table><thead><tr><th>Fecha</th><th>Método</th><th>Referencia</th><th>Cliente</th><th>Estado</th><th>Comprobante</th><th>Acciones</th></tr></thead><tbody id="bPagos"></tbody></table></div>
+  <div id="vClaves" class="tw hidden"><table><thead><tr><th>Clave</th><th>Activa</th><th>Vence</th><th>Email</th><th>Origen</th><th></th></tr></thead><tbody id="bClaves"></tbody></table></div>
+  <div id="vNueva" class="box hidden">
+    <p class="muted" style="margin-bottom:8px">Crear una clave VIP manual</p>
+    <input id="nDias" type="number" min="1" max="365" value="30" style="width:90px"> <input id="nMail" placeholder="correo del cliente (opcional)" style="width:240px;max-width:100%"> <button class="green" id="nGo">Crear</button>
+    <p id="nOut" style="margin-top:10px"></p>
+  </div>
+</div>
+<script>
+(function () {
+"use strict";
+var KEY = "";
+var $ = function (s) { return document.querySelector(s); };
+function call(accion, extra) {
+  return fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Key": KEY }, body: JSON.stringify(Object.assign({ accion: accion }, extra || {})) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, error: "Respuesta inválida del servidor" }; }); })
+    .catch(function () { return { ok: false, error: "Error de red" }; });
+}
+function td(tr, txt, cls) { var c = document.createElement("td"); if (txt != null) c.textContent = txt; if (cls) c.className = cls; tr.appendChild(c); return c; }
+function btn(txt, cls, fn) { var b = document.createElement("button"); b.textContent = txt; if (cls) b.className = cls; b.onclick = fn; return b; }
+function vista(v) { ["vPagos", "vClaves", "vNueva"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); }); document.getElementById(v).classList.remove("hidden"); }
+
+function entrar() {
+  KEY = $("#key").value.trim(); if (!KEY) return;
+  call("ping").then(function (j) {
+    if (!j.ok) { KEY = ""; alert("❌ " + (j.error || "Clave incorrecta")); return; }
+    $("#login").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#key").value = ""; pagos();
+  });
+}
+function pagos() {
+  vista("vPagos");
+  call("listar").then(function (j) {
+    if (!j.ok) return alert(j.error || "Error");
+    $("#stats").textContent = j.pagos.length + " pagos · " + j.pagos.filter(function (p) { return p.estado === "PENDIENTE"; }).length + " pendientes";
+    var body = $("#bPagos"); body.textContent = "";
+    j.pagos.forEach(function (p) {
+      var tr = document.createElement("tr");
+      td(tr, String(p.fecha || "").slice(0, 16).replace("T", " "));
+      td(tr, p.metodo);
+      var c = td(tr, p.referencia);
+      if (p.txid) { var s = document.createElement("div"); s.className = "muted"; s.textContent = p.txid.slice(0, 18) + "…"; c.appendChild(s); }
+      if (p.verificacion_chain) { var v = document.createElement("div"); v.className = "muted"; v.textContent = (p.chain_ok ? "✅ " : "⚠️ ") + p.verificacion_chain; c.appendChild(v); }
+      var cl = td(tr, p.nombre || ""); var m = document.createElement("div"); m.className = "muted"; m.textContent = (p.email || "") + " " + (p.telefono || ""); cl.appendChild(m);
+      var e = td(tr); var tag = document.createElement("span"); tag.className = "tag " + (["PENDIENTE", "APROBADO", "RECHAZADO"].indexOf(p.estado) >= 0 ? p.estado : ""); tag.textContent = p.estado; e.appendChild(tag);
+      var cp = td(tr);
+      if (p.tiene_capture) {
+        var holder = document.createElement("span");
+        cp.appendChild(btn("🖼 Ver", "", function () {
+          call("capture", { id: p.id }).then(function (r) {
+            holder.textContent = "";
+            if (r.ok && r.capture) { var im = document.createElement("img"); im.className = "cap"; im.src = r.capture; holder.appendChild(im); } else holder.textContent = "sin comprobante válido";
+          });
+        })); cp.appendChild(holder);
+      } else cp.textContent = "—";
+      var ac = td(tr);
+      if (p.estado === "PENDIENTE") {
+        ac.appendChild(btn("✅", "green", function () { if (!confirm("¿Aprobar este pago y emitir clave VIP?")) return; call("aprobar", { id: p.id }).then(function (r) { if (r.ok) { alert("✅ Aprobado. Clave: " + r.clave); pagos(); } else alert("❌ " + r.error); }); }));
+        ac.appendChild(document.createTextNode(" "));
+        ac.appendChild(btn("❌", "red", function () { var mo = prompt("Motivo del rechazo:", "Comprobante no verificado"); if (mo === null) return; call("rechazar", { id: p.id, motivo: mo }).then(function (r) { if (r.ok) pagos(); else alert("❌ " + r.error); }); }));
+      } else if (p.clave) { var k = document.createElement("code"); k.textContent = p.clave; ac.appendChild(k); } else ac.textContent = p.motivo || "";
+      body.appendChild(tr);
+    });
+  });
+}
+function claves() {
+  vista("vClaves");
+  call("claves").then(function (j) {
+    if (!j.ok) return alert(j.error || "Error");
+    var body = $("#bClaves"); body.textContent = "";
+    j.claves.forEach(function (c) {
+      var tr = document.createElement("tr"); var k = td(tr); var cd = document.createElement("code"); cd.textContent = c.clave; k.appendChild(cd);
+      td(tr, c.activo ? "✅" : "❌"); td(tr, c.vence); td(tr, c.email); td(tr, c.origen || "");
+      var a = td(tr);
+      if (c.activo) a.appendChild(btn("Desactivar", "red", function () { if (!confirm("¿Desactivar " + c.clave + "?")) return; call("desactivar", { clave: c.clave }).then(function (r) { if (r.ok) claves(); else alert("❌ " + r.error); }); }));
+      body.appendChild(tr);
+    });
+  });
+}
+$("#go").onclick = entrar; $("#key").onkeydown = function (e) { if (e.key === "Enter") entrar(); };
+$("#tPagos").onclick = pagos; $("#tClaves").onclick = claves; $("#tNueva").onclick = function () { vista("vNueva"); };
+$("#tOut").onclick = function () { KEY = ""; location.reload(); };
+$("#nGo").onclick = function () {
+  call("crear_clave", { dias: parseInt($("#nDias").value, 10) || 30, email: $("#nMail").value.trim() || "sin-email" }).then(function (r) {
+    $("#nOut").textContent = r.ok ? "✅ Clave: " + r.clave + " · vence " + r.vence : "❌ " + r.error;
+  });
+};
+})();
+</script>
+</body>
+</html>

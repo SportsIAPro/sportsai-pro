@@ -1,0 +1,91 @@
+"""KromoScore · /api/telegram — webhook del bot (botones aprobar/rechazar + consulta de clave)."""
+import json
+import os
+import sys
+import traceback
+from http.server import BaseHTTPRequestHandler
+
+from comun import (get_db, aprobar_pago, rechazar_pago, tg_answer, tg_edit, tg_send, config, h,
+                   buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual)
+
+
+class handler(BaseHTTPRequestHandler):
+    def _json(self, code, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._json(405, {"ok": False})
+
+    def do_POST(self):
+        secreto = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+        if not secreto or not seguro_igual(self.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), secreto):
+            return self._json(403, {"ok": False})
+        try:
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if n > 20000:
+                return self._json(200, {"ok": True})
+            upd = json.loads(self.rfile.read(n) or b"{}")
+            db = get_db()
+            admin_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
+
+            cq = upd.get("callback_query")
+            if cq:
+                msg = cq.get("message") or {}
+                chat_id = (msg.get("chat") or {}).get("id")
+                mid = msg.get("message_id")
+                if not admin_id or str((cq.get("from") or {}).get("id", "")) != str(admin_id):
+                    tg_answer(cq.get("id"), "No autorizado")
+                    return self._json(200, {"ok": True})
+                data = str(cq.get("data", ""))
+                base = h(msg.get("text") or "")
+                if data.startswith("ap:"):
+                    clave, err = aprobar_pago(db, data[3:], por="telegram")
+                    tg_answer(cq["id"], "Aprobado" if clave else err)
+                    tg_edit(chat_id, mid, base + (f"\n\n✅ APROBADO · Clave: <code>{h(clave)}</code>" if clave else f"\n\n⚠️ {h(err)}"))
+                elif data.startswith("re:"):
+                    err = rechazar_pago(db, data[3:], "Rechazado desde Telegram", por="telegram")
+                    tg_answer(cq["id"], "Rechazado" if not err else err)
+                    tg_edit(chat_id, mid, base + ("\n\n❌ RECHAZADO" if not err else f"\n\n⚠️ {h(err)}"))
+                return self._json(200, {"ok": True})
+
+            m = upd.get("message") or {}
+            chat_id = (m.get("chat") or {}).get("id")
+            texto = (m.get("text") or "").strip()[:200]
+            if not chat_id or not texto:
+                return self._json(200, {"ok": True})
+            if exceso_limite(db, "tg", str(chat_id), 15, 600):
+                return self._json(200, {"ok": True})
+
+            web = config().get("url_web", "")
+            bajo = texto.lower()
+            if bajo.startswith("/start"):
+                tg_send(chat_id, "👋 <b>KromoScore Bot</b>\nPara recibir tu clave VIP escribe:\n"
+                                 "<code>/clave TU_REFERENCIA TU_CORREO_O_WHATSAPP</code>\n\n"
+                                 "Escribe <b>precio</b> para ver el plan VIP.")
+            elif bajo.startswith("/clave"):
+                partes = texto.split(None, 2)
+                if len(partes) < 3:
+                    tg_send(chat_id, "Escribe: <code>/clave REFERENCIA CORREO_O_WHATSAPP</code> (los mismos datos con los que reportaste el pago).")
+                else:
+                    ref, contacto = partes[1], partes[2]
+                    p = buscar_pago_por_referencia(db, ref)
+                    if not p or not contacto_coincide(p, contacto):
+                        tg_send(chat_id, "🔎 No encuentro un pago con esos datos. Revisa la referencia y el correo/WhatsApp.")
+                    elif p.get("estado") == "APROBADO" and p.get("clave"):
+                        tg_send(chat_id, f"👑 Tu clave VIP: <code>{h(p['clave'])}</code>\nVence: {h(p.get('clave_vence', 'ver web'))}\nIngresa en {h(web)}")
+                    else:
+                        tg_send(chat_id, f"⏳ Tu pago está {h(p.get('estado'))}. Te avisaremos al aprobarse.")
+            elif any(k in bajo for k in ("precio", "costo", "cuanto", "vip")):
+                cfg = config()
+                tg_send(chat_id, f"👑 VIP: {h(cfg.get('monto_usdt', 5))} USDT por {h(cfg.get('dias_vip', 30))} días. "
+                                 f"Paga por USDT BEP20, Binance o Pago Móvil en {h(web)}")
+            else:
+                tg_send(chat_id, f"🤖 Comandos: /clave REFERENCIA CORREO · Web: {h(web)}")
+            return self._json(200, {"ok": True})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            return self._json(200, {"ok": True})
