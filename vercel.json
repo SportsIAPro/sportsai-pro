@@ -4,14 +4,14 @@
     { "src": "index.html", "use": "@vercel/static" },
     { "src": "admin.html", "use": "@vercel/static" },
     { "src": "robots.txt", "use": "@vercel/static" },
-    { "src": "api/vip.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/pago.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/admin.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/telegram.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/whatsapp.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/partidos.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/partido.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } },
-    { "src": "api/sitemap.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "api/comun.py"] } }
+    { "src": "api/vip.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/pago.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/admin.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/telegram.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/whatsapp.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/partidos.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/partido.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } },
+    { "src": "api/sitemap.py", "use": "@vercel/python", "config": { "includeFiles": ["pagos_config.json", "comun.py"] } }
   ],
   "routes": [
     {
