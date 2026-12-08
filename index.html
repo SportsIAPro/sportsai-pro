@@ -380,14 +380,35 @@ $("#bPay").onclick = function () {
   if (ref.length < 4) return toast("⚠️ Referencia inválida (mínimo 4 caracteres)");
   if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
   if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
-  var b = $("#bPay"); b.disabled = true;
+  var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
   fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP }) })
     .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
     .then(function (x) {
-      if (!x.r.ok || !x.j.ok) return toast("❌ " + (x.j.error || "Error al reportar"));
-      alert(x.j.estado === "APROBADO" ? "✅ ¡Verificado! Tu clave VIP: " + x.j.clave + "\nGuárdala." : "✅ Pago reportado.\nGuarda tu referencia: " + ref + "\nTe avisaremos cuando se apruebe. Para recuperar tu clave escribe al bot de Telegram: /clave " + ref + " TU_CORREO");
-      $("#mPago").classList.remove("show");
-    }).catch(function () { toast("❌ Error de conexión."); }).then(function () { b.disabled = false; });
+      if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
+      var j = x.j;
+      var comando = "/clave " + (j.referencia || ref) + " " + ($("#mail").value.trim() || $("#tel").value.trim());
+      var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=" + encodeURIComponent("https://t.me/KromoScoreBot");
+      var html = '<div style="text-align:center;padding:24px 16px">'
+        + '<div style="font-size:3em;margin-bottom:8px">✅</div>'
+        + '<h2 style="color:var(--gold);margin-bottom:8px">¡Pago reportado!</h2>'
+        + '<p style="color:var(--muted);margin-bottom:16px;font-size:.9em">Referencia: <b style="color:var(--text)">' + (j.referencia || ref) + '</b></p>'
+        + '<p style="color:var(--muted);margin-bottom:14px;font-size:.88em;line-height:1.5">Escanea el QR para abrir el bot de Telegram, luego <b style="color:var(--gold)">pega el comando</b> y envía:</p>'
+        + '<div style="background:#fff;padding:12px;border-radius:14px;display:inline-block;margin-bottom:14px"><img src="' + qrUrl + '" alt="QR Telegram" style="width:220px;height:220px"></div>'
+        + '<div style="background:var(--bg);border:1px solid var(--gold);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-family:monospace;font-size:.88em;color:var(--gold);word-break:break-all;max-width:100%" id="cmdTexto">' + comando + '</div>'
+        + '<button class="btn" id="btnCopiar" style="margin-bottom:10px">📋 Copiar comando</button>'
+        + '<p style="color:var(--muted);font-size:.78em">Cuando el admin apruebe tu pago, recibirás tu clave VIP al instante.</p>'
+        + '<button class="btn2" style="margin-top:10px" id="btnCerrar">Cerrar</button>'
+        + '</div>';
+      $("#mPago").querySelector(".mb").innerHTML = html;
+      $("#mPago").classList.add("show");
+      document.getElementById("btnCopiar").onclick = function () {
+        var t = document.getElementById("cmdTexto").textContent;
+        if (navigator.clipboard) navigator.clipboard.writeText(t).then(function(){ toast("📋 Comando copiado","ok"); }).catch(function(){ fallbackCopy(t); });
+        else fallbackCopy(t);
+      };
+      function fallbackCopy(t){ var ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast("📋 Comando copiado","ok"); }
+      document.getElementById("btnCerrar").onclick = function () { $("#mPago").classList.remove("show"); location.reload(); };
+    }).catch(function () { b.disabled = false; b.textContent = "📤 Reportar pago"; toast("❌ Error de conexión."); });
 };
 $("#bWa").onclick = function () {
   var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
