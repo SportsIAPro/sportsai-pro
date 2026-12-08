@@ -1,3 +1,4 @@
+"""KromoScore · /api/pago — GET: datos de pago públicos · POST: reportar pago."""
 import json
 import os
 import secrets
