@@ -49,4 +49,3 @@ def handler(request):
         })
         return (json.dumps({"ok": True, "id": doc_ref.id, "token": token, "referencia": referencia, "mensaje": "Pago reportado"}), 200, {"Content-Type": "application/json"})
     return (json.dumps({"ok": False, "error": "Metodo no permitido"}), 405, {"Content-Type": "application/json"})
-    
