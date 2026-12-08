@@ -2,17 +2,22 @@ import json
 import os
 import secrets
 import re
-from comun import get_db, limpiar, ahora
+
 
 def handler(request):
     method = (request.method or "GET").upper()
+
     if method == "OPTIONS":
         return ("", 204, {"Content-Type": "application/json"})
+
     if method == "GET":
         with open("pagos_config.json", "r", encoding="utf-8") as f:
             cfg = json.load(f)
         return (json.dumps({"ok": True, "config": cfg}), 200, {"Content-Type": "application/json"})
+
     if method == "POST":
+        from comun import get_db, limpiar, ahora
+
         body = request.get_json(silent=True) or {}
         metodo = limpiar(body.get("metodo", ""))
         referencia = limpiar(body.get("referencia", ""))
@@ -21,6 +26,7 @@ def handler(request):
         email = limpiar(body.get("email", ""))
         telefono = limpiar(body.get("telefono", ""))
         capture = body.get("capture")
+
         if not metodo:
             return (json.dumps({"ok": False, "error": "Metodo requerido"}), 400, {"Content-Type": "application/json"})
         if len(referencia or "") < 4:
@@ -29,6 +35,7 @@ def handler(request):
             return (json.dumps({"ok": False, "error": "TXID invalido"}), 400, {"Content-Type": "application/json"})
         if not email and len(re.sub(r"\D", "", telefono or "")) < 7:
             return (json.dumps({"ok": False, "error": "Indica correo o WhatsApp"}), 400, {"Content-Type": "application/json"})
+
         token = "pago_" + secrets.token_urlsafe(12)
         db = get_db()
         doc_ref = db.collection("pagos").document()
@@ -47,5 +54,8 @@ def handler(request):
             "chat_id": None,
             "created_at": ahora(),
         })
+
         return (json.dumps({"ok": True, "id": doc_ref.id, "token": token, "referencia": referencia, "mensaje": "Pago reportado"}), 200, {"Content-Type": "application/json"})
+
     return (json.dumps({"ok": False, "error": "Metodo no permitido"}), 405, {"Content-Type": "application/json"})
+    
