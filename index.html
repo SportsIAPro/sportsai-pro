@@ -379,14 +379,29 @@ $("#bPay").onclick = function () {
   if (ref.length < 4) return toast("⚠️ Referencia inválida (mínimo 4 caracteres)");
   if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
   if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
-  var b = $("#bPay"); b.disabled = true;
+  var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
   fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP }) })
     .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
     .then(function (x) {
-      if (!x.r.ok || !x.j.ok) return toast("❌ " + (x.j.error || "Error al reportar"));
-      alert(x.j.estado === "APROBADO" ? "✅ ¡Verificado! Tu clave VIP: " + x.j.clave + "\nGuárdala." : "✅ Pago reportado.\nGuarda tu referencia: " + ref + "\nTe avisaremos cuando se apruebe. Para recuperar tu clave escribe al bot de Telegram: /clave " + ref + " TU_CORREO");
+      if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
+      var j = x.j;
       $("#mPago").classList.remove("show");
-    }).catch(function () { toast("❌ Error de conexión."); }).then(function () { b.disabled = false; });
+      // Mostrar pantalla de éxito con botón de Telegram
+      var token = j.token || "";
+      var tgLink = token ? ("https://t.me/KromoScoreBot?start=" + token) : "https://t.me/KromoScoreBot";
+      var html = '<div style="text-align:center;padding:20px 10px">'
+        + '<div style="font-size:3em;margin-bottom:10px">✅</div>'
+        + '<h2 style="color:var(--gold);margin-bottom:10px">¡Pago reportado!</h2>'
+        + '<p style="color:var(--muted);margin-bottom:16px;font-size:.9em">Referencia: <b style="color:var(--text)">' + (j.referencia || ref) + '</b></p>'
+        + '<p style="color:var(--muted);margin-bottom:20px;font-size:.88em;line-height:1.5">En cuanto el administrador apruebe tu pago, recibirás tu <b style="color:var(--gold)">clave VIP</b> directamente en Telegram.</p>'
+        + '<a class="btn" href="' + tgLink + '" target="_blank" rel="noopener" style="display:block;text-decoration:none;margin-bottom:10px">📲 Abrir Telegram para recibir la clave</a>'
+        + '<p style="color:var(--muted);font-size:.78em">Si no abres el enlace ahora, podrás recuperar tu clave después con el comando:<br><code style="background:var(--bg);padding:2px 6px;border-radius:4px">/clave ' + (j.referencia || ref) + ' TU_CORREO</code></p>'
+        + '<button class="btn2" style="margin-top:14px" id="cerrarExito">Cerrar</button>'
+        + '</div>';
+      $("#mPago").querySelector(".mb").innerHTML = html;
+      $("#mPago").classList.add("show");
+      document.getElementById("cerrarExito").onclick = function () { $("#mPago").classList.remove("show"); location.reload(); };
+    }).catch(function () { b.disabled = false; b.textContent = "📤 Reportar pago"; toast("❌ Error de conexión."); });
 };
 $("#bWa").onclick = function () {
   var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
