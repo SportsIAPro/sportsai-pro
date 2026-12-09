@@ -22,5 +22,5 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
-          MODELO_IA: gemini-3.5-flash-lite
+          MODELO_IA: gemini-1.5-flash-lite
         run: python backend/main.py --modo full
