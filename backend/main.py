@@ -31,7 +31,7 @@ log = logging.getLogger("main")
 SCHEMA_VERSION = 3
 MODELO_IA = os.environ.get("MODELO_IA", "gemini-3.5-flash-lite")
 VZLA = timezone(timedelta(hours=-4))
-MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "30"))
+MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "35"))
 MAX_REINTENTOS = 2
 PAUSA_ENTRE_IA = 10
 MAX_GRATIS_POR_DIA = 2
