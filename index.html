@@ -151,37 +151,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 /* Sub-tabs horizontales de la ficha estilo Flashscore */
 .ms-tabs{display:flex;background:var(--top);border-top:1px solid var(--border);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
 .ms-tabs::-webkit-scrollbar{display:none}
-.ms-tab{padding:11px 13px;text-align:center;font-size:.74em;font-weight:800;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.ms-tab{flex:1;padding:11px 13px;text-align:center;font-size:.74em;font-weight:800;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
 .ms-tab.on{color:#FFF;border-bottom-color:var(--red);background:rgba(255,0,70,.06)}
 .ms-body{padding:14px}
 
-/* Píldoras internas dentro de ESTADÍSTICAS o H2H (GENERAL / LOCAL / VISITANTE) */
-.sub-pills{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
-.sp{background:var(--card);border:1px solid var(--border);color:var(--muted);padding:6px 12px;border-radius:18px;font-size:.72em;font-weight:800;cursor:pointer;text-transform:uppercase;letter-spacing:.3px}
-.sp.on{background:var(--red);color:#FFF;border-color:var(--red)}
-
-/* Barras de estadísticas comparativas estilo Flashscore */
-.stat-row{margin-bottom:13px}
-.stat-hd{display:flex;justify-content:space-between;font-size:.82em;font-weight:800;margin-bottom:5px}
-.stat-lbl{color:var(--muted);font-weight:700}
-.stat-bars{display:grid;grid-template-columns:1fr 1fr;gap:4px;height:7px}
-.sb-l{background:#122D3D;border-radius:4px 0 0 4px;display:flex;justify-content:flex-end;overflow:hidden}
-.sb-r{background:#122D3D;border-radius:0 4px 4px 0;display:flex;justify-content:flex-start;overflow:hidden}
-.sb-l i{background:var(--red);display:block;height:100%}
-.sb-r i{background:#E2E8F0;display:block;height:100%}
-
-/* Filas H2H / Clasificación estilo Flashscore */
 .h2h-title{font-size:.86em;font-weight:800;color:#FFF;margin:10px 0 8px}
-.h2h-row{display:grid;grid-template-columns:54px 1fr auto 26px;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);border:1px solid var(--border);border-radius:8px;margin-bottom:6px;font-size:.8em}
-.h2h-dt{color:var(--muted);font-weight:700;font-size:.9em}
-.h2h-tm{display:flex;flex-direction:column;gap:3px;min-width:0}
-.h2h-tm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
-.h2h-sc{font-weight:900;text-align:right;line-height:1.25}
-.wdl{width:22px;height:22px;border-radius:5px;font-size:.76em;font-weight:900;display:flex;align-items:center;justify-content:center}
-.wdl.G{background:var(--green);color:#00141E}
-.wdl.E{background:var(--amber);color:#00141E}
-.wdl.P{background:var(--red);color:#FFF}
-
 .tbl-wrap{overflow-x:auto}
 .st-tbl{width:100%;border-collapse:collapse;font-size:.78em}
 .st-tbl th,.st-tbl td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:center}
@@ -293,7 +267,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 <div class="ft">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18 · Juega con responsabilidad.<br>El "acierto" mide únicamente si la IA acertó el ganador del partido.</div>
 <button class="fab" id="bSop">🎧 Soporte</button>
 
-<!-- Ficha completa de partido estilo Flashscore -->
+<!-- Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN -->
 <div class="match-ov" id="mMatch">
   <div class="match-sheet" id="mMatchBody"></div>
 </div>
@@ -346,17 +320,11 @@ function etiquetaDia(f) {
   var d = new Date(f + "T12:00:00Z"), dias = ["DO", "LU", "MA", "MI", "JU", "VI", "SA"];
   return f.slice(8, 10) + "/" + f.slice(5, 7) + " " + dias[d.getUTCDay()];
 }
-function sigla(n) {
-  var w = String(n || "").replace(/[^A-Za-zÀ-ÿ0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
-  if (!w.length) return "EQ";
-  if (w.length === 1) return w[0].slice(0, 3).toUpperCase();
-  return (w[0][0] + w[1][0] + (w[2] ? w[2][0] : "")).toUpperCase();
-}
 
 var S = {
   vista: "partidos", fecha: fechaDe(0), dep: "TODOS", est: "TODOS", q: "",
   vip: {}, vipActiva: false, vence: "", parlay: null, data: {}, plegadas: {}, favs: {}, pins: {},
-  modalId: null, modalTab: "resumen", h2hMode: "GENERAL", statScope: "PARTIDO"
+  modalId: null, modalTab: "resumen"
 };
 try { (JSON.parse(localStorage.getItem("kromo_favs") || "[]")).forEach(function (i) { S.favs[i] = 1; }); } catch (e) {}
 try { (JSON.parse(localStorage.getItem("kromo_pins") || "[]")).forEach(function (i) { S.pins[i] = 1; }); } catch (e) {}
@@ -437,44 +405,12 @@ function tarjeta(p) {
   return h;
 }
 
-/* Helpers de H2H y Clasificación basados en los partidos cargados */
-function resultadoEquipo(m, eq) {
-  if (m.estado !== "FINALIZADO" || m.goles_local == null || m.goles_visitante == null) return "";
-  var gl = Number(m.goles_local), gv = Number(m.goles_visitante);
-  var esL = String(m.home || "").toLowerCase() === String(eq || "").toLowerCase();
-  var esV = String(m.away || "").toLowerCase() === String(eq || "").toLowerCase();
-  if (!esL && !esV) return "";
-  if (gl === gv) return "E";
-  if (esL) return gl > gv ? "G" : "P";
-  return gv > gl ? "G" : "P";
-}
-function partidosEquipo(eq, filtroCond) {
-  var q = String(eq || "").toLowerCase();
-  return todos().filter(function (m) {
-    if (m.estado !== "FINALIZADO" || m.goles_local == null || m.goles_visitante == null) return false;
-    var esL = String(m.home || "").toLowerCase() === q;
-    var esV = String(m.away || "").toLowerCase() === q;
-    if (!esL && !esV) return false;
-    if (filtroCond === "LOCAL") return esL;
-    if (filtroCond === "VISITANTE") return esV;
-    return true;
-  }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }).slice(0, 6);
-}
-function filaH2H(m, eq) {
-  var r = resultadoEquipo(m, eq);
-  return '<div class="h2h-row" data-jump="' + esc(m.id) + '">' +
-    '<div class="h2h-dt">' + esc(String(m.fecha || "").slice(5, 10).split("-").reverse().join(".")) + '</div>' +
-    '<div class="h2h-tm"><span>' + esc(m.away) + '</span><span>' + esc(m.home) + '</span></div>' +
-    '<div class="h2h-sc">' + esc(m.goles_visitante) + '<br>' + esc(m.goles_local) + '</div>' +
-    '<div>' + (r ? '<div class="wdl ' + r + '">' + r + '</div>' : '') + '</div>' +
-    '</div>';
-}
-
-/* Ficha completa estilo Flashscore: RESUMEN | ESTADÍSTICAS | ALINEACIONES | CUOTAS | H2H | CLASIFICACIÓN */
+/* Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN */
 function abrirFicha(id, tab) {
   var p = buscarPartido(id); if (!p) return;
   S.modalId = id;
   if (tab) S.modalTab = tab;
+  if (S.modalTab === "estadisticas" || S.modalTab === "alineaciones" || S.modalTab === "h2h") S.modalTab = "resumen";
 
   var des = !!S.vip[p.id], lock = !!p.es_vip && !p.pick_gratis && !S.vipActiva && !des, d = des ? Object.assign({}, p, S.vip[p.id]) : p;
   var pub = d.analisis_publico || {}, ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
@@ -495,10 +431,7 @@ function abrirFicha(id, tab) {
 
   var TABS = [
     ["resumen", "RESUMEN"],
-    ["estadisticas", "ESTADÍSTICAS"],
-    ["alineaciones", "ALINEACIONES"],
     ["cuotas", "CUOTAS / IA"],
-    ["h2h", "H2H"],
     ["clasificacion", "CLASIFICACIÓN"]
   ];
   h += '<div class="ms-tabs">';
@@ -525,32 +458,6 @@ function abrirFicha(id, tab) {
     if (!limpio(vis.forma_reciente) && !limpio(loc.forma_reciente) && !tend.length && !aus.length) {
       h += '<div class="teaser">📝 <strong>Resumen del partido</strong><br>Marcador y estado sincronizados en tiempo real. Al activarse el análisis IA del día verás aquí forma, claves y resumen.</div>';
     }
-  } else if (S.modalTab === "estadisticas") {
-    var scopes = fut ? [["PARTIDO", "PARTIDO"], ["1T", "1ER TIEMPO"], ["2T", "2DO TIEMPO"]] : [["PARTIDO", "PARTIDO"], ["1P", "1ER PERIODO"], ["2P", "2DO PERIODO"]];
-    h += '<div class="sub-pills">';
-    scopes.forEach(function (sc) {
-      h += '<div class="sp' + (S.statScope === sc[0] ? " on" : "") + '" data-scope="' + sc[0] + '">' + sc[1] + '</div>';
-    });
-    h += '</div>';
-    var factor = S.statScope === "1T" || S.statScope === "1P" ? 0.52 : S.statScope === "2T" || S.statScope === "2P" ? 0.48 : 1;
-    var vBar = Math.round(pv * factor), lBar = Math.round(pl * factor);
-    var totBar = Math.max(1, vBar + lBar);
-    if (pv || pl) {
-      h += '<div class="stat-row"><div class="stat-hd"><span>' + vBar + '%</span><span class="stat-lbl">Probabilidad / Peso IA (' + esc(S.statScope) + ')</span><span>' + lBar + '%</span></div><div class="stat-bars"><div class="sb-l"><i style="width:' + Math.round(100 * vBar / totBar) + '%"></i></div><div class="sb-r"><i style="width:' + Math.round(100 * lBar / totBar) + '%"></i></div></div></div>';
-    }
-    if (fut && (pv || pe || pl)) {
-      var tot3 = Math.max(1, pv + pe + pl);
-      h += '<div class="stat-row"><div class="stat-hd"><span>' + pv + '%</span><span class="stat-lbl">Empate IA: ' + pe + '%</span><span>' + pl + '%</span></div><div class="stat-bars"><div class="sb-l"><i style="width:' + Math.round(100 * pv / tot3) + '%"></i></div><div class="sb-r"><i style="width:' + Math.round(100 * pl / tot3) + '%"></i></div></div></div>';
-    }
-    if (!pv && !pl) {
-      h += '<div class="teaser">📊 <strong>Estadísticas del encuentro</strong><br>Aún no hay métricas estadísticas cargadas para este partido.</div>';
-    }
-  } else if (S.modalTab === "alineaciones") {
-    var aus2 = arr(baj.ausencias);
-    if (aus2.length) {
-      h += '<div class="bx r1"><h4>🏥 Bajas y ausencias confirmadas</h4>' + aus2.map(function (a) { return "• " + esc(a); }).join("<br>") + '</div>';
-    }
-    h += '<div class="teaser">👥 <strong>Alineaciones nominales</strong><br>Los datos actuales de KromoScore reportan bajas, tendencias y mercados IA sin alineación jugador por jugador.</div>';
   } else if (S.modalTab === "cuotas") {
     if (pl || pe || pv) {
       h += '<div class="pg"><div class="pbx"><b>' + pv + '%</b><span>' + esc(d.away) + '</span></div>' + (fut ? '<div class="pbx"><b>' + pe + '%</b><span>Empate</span></div>' : "") + '<div class="pbx"><b>' + pl + '%</b><span>' + esc(d.home) + '</span></div></div>';
@@ -564,28 +471,17 @@ function abrirFicha(id, tab) {
       if (m1.length) h += '<div class="bx y1"><h4>📊 Mercados IA</h4>' + m1.map(function (x) { return "<b>" + x[0] + "</b> " + esc(limpio(x[1])); }).join("<br>") + '</div>';
       var cj = limpio(mer.como_jugar_el_partido);
       if (cj) h += '<div class="bx g1"><h4>🎯 Cómo jugar este partido</h4>' + esc(cj) + '</div>';
-      var pick = limpio(pron.pick_recomendado) || limpio(d.marcador_estimado);
-      if (pick) h += '<div class="foot"><span>🎯 Pick: <strong style="color:var(--gold)">' + esc(pick) + '</strong></span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
+      var pick = limpio(pron.pick_recomendado) || limpio(d.marcador_estimado) || limpio(d.pick);
+      if (pick) {
+        h += '<div class="foot"><span>🎯 Pick: <strong style="color:var(--gold)">' + esc(pick) + '</strong></span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
+      } else if (!cad && !m1.length && !cj) {
+        var favEq = pv >= pl ? d.away : d.home;
+        var favProb = Math.max(pv, pl, pm);
+        h += '<div class="bx g1"><h4>👑 Zona VIP activa · Lectura IA</h4>Tendencia estadística favorable para <b>' + esc(favEq) + '</b> (' + favProb + '% de probabilidad estimada).</div>';
+      }
     } else {
       h += '<div class="teaser">⏱️ <strong>Solo marcador</strong><br>Este partido no tiene análisis IA asignado en esta jornada.</div>';
     }
-  } else if (S.modalTab === "h2h") {
-    var sL = sigla(d.home), sV = sigla(d.away);
-    var modes = [["GENERAL", "GENERAL"], ["LOCAL", sL + " - LOCAL"], ["VISITANTE", sV + " - VISITANTE"]];
-    h += '<div class="sub-pills">';
-    modes.forEach(function (md) {
-      h += '<div class="sp' + (S.h2hMode === md[0] ? " on" : "") + '" data-h2h="' + md[0] + '">' + md[1] + '</div>';
-    });
-    h += '</div>';
-
-    var cond = S.h2hMode === "LOCAL" ? "LOCAL" : S.h2hMode === "VISITANTE" ? "VISITANTE" : "";
-    var pL = partidosEquipo(d.home, cond), pV = partidosEquipo(d.away, cond);
-
-    h += '<div class="h2h-title">Últimos partidos: ' + esc(d.home) + (cond ? ' (' + esc(cond) + ')' : '') + '</div>';
-    h += pL.length ? pL.map(function (x) { return filaH2H(x, d.home); }).join("") : '<div class="teaser" style="padding:10px;margin-bottom:10px">Sin partidos finalizados recientes registrados para ' + esc(d.home) + '.</div>';
-
-    h += '<div class="h2h-title">Últimos partidos: ' + esc(d.away) + (cond ? ' (' + esc(cond) + ')' : '') + '</div>';
-    h += pV.length ? pV.map(function (x) { return filaH2H(x, d.away); }).join("") : '<div class="teaser" style="padding:10px">Sin partidos finalizados recientes registrados para ' + esc(d.away) + '.</div>';
   } else if (S.modalTab === "clasificacion") {
     var mismaLiga = todos().filter(function (m) { return m.league && m.league === d.league && m.estado === "FINALIZADO" && m.goles_local != null && m.goles_visitante != null; });
     var mapa = {};
@@ -620,7 +516,7 @@ function abrirFicha(id, tab) {
   $("#mMatch").classList.add("show");
 }
 
-/* Vista de Noticias del Día (Opción A: 0 llamadas extra, alimentada por análisis y bajas del día) */
+/* Vista de Noticias del Día */
 function renderNoticias(c) {
   var items = [];
   dia().forEach(function (p) {
@@ -632,7 +528,7 @@ function renderNoticias(c) {
 
     if (baj.length) {
       items.push({
-        id: p.id, tab: "alineaciones", tag: "🏥 PARTE MÉDICO Y BAJAS", cls: "nt-inj",
+        id: p.id, tab: "resumen", tag: "🏥 PARTE MÉDICO Y BAJAS", cls: "nt-inj",
         escudo: p.escudo_local || p.escudo_visitante,
         titulo: p.away + " vs " + p.home + " (" + (p.league || p.sport) + ")",
         resumen: baj.slice(0, 2).join(" · ")
@@ -736,9 +632,6 @@ $("#mMatch").addEventListener("click", function (e) {
   if (e.target === $("#mMatch") || e.target.closest("#msClose")) { $("#mMatch").classList.remove("show"); S.modalId = null; return; }
   var t = e.target, el;
   if ((el = t.closest("[data-mtab]"))) { abrirFicha(S.modalId, el.getAttribute("data-mtab")); return; }
-  if ((el = t.closest("[data-h2h]"))) { S.h2hMode = el.getAttribute("data-h2h"); abrirFicha(S.modalId, "h2h"); return; }
-  if ((el = t.closest("[data-scope]"))) { S.statScope = el.getAttribute("data-scope"); abrirFicha(S.modalId, "estadisticas"); return; }
-  if ((el = t.closest("[data-jump]"))) { abrirFicha(el.getAttribute("data-jump"), "resumen"); return; }
   if ((el = t.closest("[data-act='vip']"))) { $("#mMatch").classList.remove("show"); abrirVIP(); return; }
   if ((el = t.closest("[data-share]"))) { compartir(el.getAttribute("data-share")); return; }
 });
