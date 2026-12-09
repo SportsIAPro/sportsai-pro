@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>KromoScore | Marcadores en Vivo, Noticias y Pronósticos IA</title>
-<meta name="description" content="Marcadores en vivo estilo Flashscore, reportes IA, bajas y pronósticos deportivos: NBA, NHL, MLB, NFL y fútbol.">
+<meta name="description" content="Marcadores en vivo estilo Flashscore, reportes IA, bajas y pronósticos deportivos: NBA, NHL, MLB, LVBP, NFL y fútbol.">
 <link rel="canonical" href="https://kromoscore.vercel.app/">
 <meta property="og:title" content="KromoScore · Marcadores en Vivo y Análisis IA">
 <meta property="og:type" content="website">
@@ -40,6 +40,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .live{display:flex;align-items:center;gap:5px;font-size:.68em;background:rgba(255,0,70,.16);color:var(--red);padding:3px 8px;border-radius:20px;font-weight:800;border:1px solid rgba(255,0,70,.35)}
 .dot{width:6px;height:6px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes goalBlink{
+  0%,100%{background:rgba(0,230,118,.08);color:var(--green)}
+  50%{background:rgba(0,230,118,.34);color:#FFF}
+}
+.goal-flash{animation:goalBlink .85s ease-in-out 5;border-radius:4px;padding:0 4px}
 
 .btn{background:linear-gradient(135deg,var(--gold),#FF9900);color:#00141E;border:none;padding:8px 14px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.82em}
 .btn:disabled{opacity:.6;cursor:wait}
@@ -63,6 +68,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
 .wrap{max-width:960px;margin:0 auto;padding:10px 10px 92px}
 
+/* Barra rápida de Favoritos */
+.fav-bar{background:var(--panel);border:1px solid rgba(245,184,0,.45);border-radius:10px;padding:8px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.8em}
+.fav-bar b{color:var(--gold)}
+.fav-live{background:rgba(255,0,70,.16);color:var(--red);border:1px solid rgba(255,0,70,.35);padding:2px 7px;border-radius:12px;font-size:.85em;font-weight:800}
+
 /* Filtros y fecha Flashscore */
 .filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;align-items:center}
 .filters::-webkit-scrollbar{display:none}
@@ -78,7 +88,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .q{background:var(--top);border:1px solid var(--border);color:#FFF;padding:7px 11px;border-radius:8px;font-size:.82em;outline:none;min-width:165px;flex:1}
 .q:focus{border-color:var(--gold)}
 
-/* Banner VIP y Parlay */
+/* Mejora 1: Banner Pick Gratis del Día + VIP */
+.free-box{background:linear-gradient(135deg,rgba(0,230,118,.12),rgba(11,39,54,.95));border:1px solid var(--green);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.free-box h3{color:var(--green);font-size:.92em;margin-bottom:3px}
+.free-box p{color:var(--text);font-size:.8em}
+.free-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+
 .vipb{background:linear-gradient(135deg,#0B2736,#04131C);border:1px solid var(--gold);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .vipb h2{color:var(--gold);font-size:.96em}.vipb p{color:var(--muted);font-size:.78em}.ok{color:var(--green)!important;font-weight:700}
 .parlay{background:linear-gradient(135deg,rgba(0,230,118,.1),rgba(245,184,0,.07));border:1px solid var(--green);border-radius:10px;padding:11px 14px;margin-bottom:10px}
@@ -148,14 +163,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .ms-status{font-size:.74em;font-weight:800;color:var(--muted);margin-top:3px;text-transform:uppercase}
 .ms-status.l{color:var(--red)}
 
-/* Sub-tabs horizontales de la ficha estilo Flashscore */
+/* Sub-tabs horizontales de la ficha: RESUMEN | CUOTAS / IA | CLASIFICACIÓN */
 .ms-tabs{display:flex;background:var(--top);border-top:1px solid var(--border);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
 .ms-tabs::-webkit-scrollbar{display:none}
 .ms-tab{flex:1;padding:11px 13px;text-align:center;font-size:.74em;font-weight:800;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
 .ms-tab.on{color:#FFF;border-bottom-color:var(--red);background:rgba(255,0,70,.06)}
 .ms-body{padding:14px}
 
-.h2h-title{font-size:.86em;font-weight:800;color:#FFF;margin:10px 0 8px}
+.sec-title{font-size:.86em;font-weight:800;color:#FFF;margin:12px 0 8px}
+.sec-title:first-child{margin-top:0}
+.form-row{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:.82em}
+.badges-row{display:flex;gap:4px;align-items:center}
+.wdl{width:22px;height:22px;border-radius:5px;font-size:.75em;font-weight:900;display:inline-flex;align-items:center;justify-content:center}
+.wdl.G{background:var(--green);color:#00141E}
+.wdl.E{background:var(--amber);color:#00141E}
+.wdl.P{background:var(--red);color:#FFF}
+
 .tbl-wrap{overflow-x:auto}
 .st-tbl{width:100%;border-collapse:collapse;font-size:.78em}
 .st-tbl th,.st-tbl td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:center}
@@ -175,17 +198,22 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .teaser strong{color:var(--gold)}
 .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--panel);border:1px solid var(--border);padding:9px 12px;border-radius:8px;font-size:.84em}
 
-/* Feed de Noticias estilo Flashscore */
-.news-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;display:flex;gap:12px;align-items:flex-start;cursor:pointer;transition:.15s}
+/* Mejora 4: Feed de Noticias con formato de portada deportiva */
+.news-sec-hdr{display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.news-sec-hdr:first-child{margin-top:0}
+.news-sec-hdr h3{font-size:.86em;font-weight:900;color:#FFF;letter-spacing:.3px}
+.news-sec-hdr span{font-size:.73em;color:var(--muted);font-weight:700}
+
+.news-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px;display:flex;gap:12px;align-items:flex-start;cursor:pointer;transition:.15s}
 .news-card:hover{border-color:var(--gold);background:var(--card)}
-.news-ico{width:54px;height:54px;border-radius:10px;background:var(--top);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
-.news-ico img{width:38px;height:38px;object-fit:contain}
+.news-ico{width:50px;height:50px;border-radius:10px;background:var(--top);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.news-ico img{width:36px;height:36px;object-fit:contain}
 .news-tag{display:inline-block;font-size:.66em;font-weight:900;padding:2px 6px;border-radius:4px;margin-bottom:4px;text-transform:uppercase}
 .nt-ia{background:rgba(0,230,118,.15);color:var(--green)}
 .nt-inj{background:rgba(255,0,70,.16);color:#FF6B8B}
 .nt-vip{background:rgba(245,184,0,.16);color:var(--gold)}
-.news-t{font-size:.92em;font-weight:800;color:#FFF;margin-bottom:4px;line-height:1.3}
-.news-p{font-size:.8em;color:var(--muted);line-height:1.4}
+.news-t{font-size:.9em;font-weight:800;color:#FFF;margin-bottom:3px;line-height:1.3}
+.news-p{font-size:.79em;color:var(--muted);line-height:1.4}
 
 .loading{text-align:center;padding:34px;color:var(--muted);font-size:.9em}
 .rr{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-top:1px solid var(--border);font-size:.84em;gap:8px}
@@ -223,6 +251,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 </header>
 
 <div class="wrap">
+  <div class="fav-bar hidden" id="favBar"></div>
+
   <div id="controls">
     <div class="filters" id="tabs">
       <div class="tab on" data-e="TODOS">TODOS</div>
@@ -246,6 +276,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     </div>
   </div>
 
+  <div class="free-box hidden" id="freeBox"></div>
   <div class="vipb" id="vipb">
     <div><h2>👑 Zona VIP</h2><p>Probabilidades públicas. Mercados exactos, análisis IA y Combinada del Día en VIP.</p></div>
     <button class="btn" id="bVip2">🔓 Desbloquear</button>
@@ -320,33 +351,122 @@ function etiquetaDia(f) {
   var d = new Date(f + "T12:00:00Z"), dias = ["DO", "LU", "MA", "MI", "JU", "VI", "SA"];
   return f.slice(8, 10) + "/" + f.slice(5, 7) + " " + dias[d.getUTCDay()];
 }
+function esBeisbol(p) {
+  var sp = String((p && p.sport) || "").toUpperCase();
+  var lg = String((p && p.league) || "").toUpperCase();
+  return sp === "MLB" || sp === "LVBP" || sp === "BASEBALL" || sp === "BÉISBOL" || lg === "MLB" || lg === "LVBP";
+}
 
 var S = {
   vista: "partidos", fecha: fechaDe(0), dep: "TODOS", est: "TODOS", q: "",
   vip: {}, vipActiva: false, vence: "", parlay: null, data: {}, plegadas: {}, favs: {}, pins: {},
-  modalId: null, modalTab: "resumen"
+  modalId: null, modalTab: "resumen", prevScores: {}, flashedAt: {}
 };
 try { (JSON.parse(localStorage.getItem("kromo_favs") || "[]")).forEach(function (i) { S.favs[i] = 1; }); } catch (e) {}
 try { (JSON.parse(localStorage.getItem("kromo_pins") || "[]")).forEach(function (i) { S.pins[i] = 1; }); } catch (e) {}
 function guardarFavs() { try { localStorage.setItem("kromo_favs", JSON.stringify(Object.keys(S.favs))); } catch (e) {} }
 function guardarPins() { try { localStorage.setItem("kromo_pins", JSON.stringify(Object.keys(S.pins))); } catch (e) {} }
 
+function detectarCambiosMarcador(listaPartidos) {
+  var ahoraMs = Date.now();
+  (listaPartidos || []).forEach(function (p) {
+    var id = p.id || p.game_id;
+    if (!id) return;
+    var keyH = id + "_h", keyA = id + "_a";
+    var nh = Number(p.goles_local), na = Number(p.goles_visitante);
+    var okNum = !isNaN(nh) && !isNaN(na) && p.goles_local !== "-" && p.goles_visitante !== "-";
+    if (okNum && p.estado === "EN VIVO") {
+      if (S.prevScores[keyH] !== undefined && S.prevScores[keyH] !== nh) S.flashedAt[keyH] = ahoraMs;
+      if (S.prevScores[keyA] !== undefined && S.prevScores[keyA] !== na) S.flashedAt[keyA] = ahoraMs;
+    }
+    if (okNum) {
+      S.prevScores[keyH] = nh;
+      S.prevScores[keyA] = na;
+    }
+  });
+}
+function estaParpadeando(id, lado) {
+  var t = S.flashedAt[id + "_" + lado];
+  return !!(t && (Date.now() - t) < 5000);
+}
+
 function cargar(f) {
   return fetch("/api/partidos?fecha=" + encodeURIComponent(f)).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Error del servidor"); return j; }); })
-    .then(function (j) { S.data[f] = (j.partidos || []).map(function (x) { return Object.assign({}, x, { id: x.game_id || x.id }); }); });
+    .then(function (j) {
+      var arrP = (j.partidos || []).map(function (x) { return Object.assign({}, x, { id: x.game_id || x.id }); });
+      detectarCambiosMarcador(arrP);
+      S.data[f] = arrP;
+    });
 }
 function todos() { return Object.keys(S.data).reduce(function (a, k) { return a.concat(S.data[k]); }, []); }
 function dia() { return S.data[S.fecha] || []; }
 function buscarPartido(id) { return todos().filter(function (x) { return x.id === id; })[0] || null; }
 
-var DEPS = [["FAV", "☆"], ["TODOS", "🌐 TODOS"], ["FÚTBOL", "⚽ FÚTBOL"], ["NBA", "🏀 BÁSQUET"], ["NHL", "🏒 HOCKEY"], ["MLB", "⚾ BÉISBOL"], ["NFL", "🏈 NFL"]];
+/* MLB + LVBP agrupados en BÉISBOL */
+var DEPS = [
+  ["FAV", "☆"],
+  ["TODOS", "🌐 TODOS"],
+  ["FÚTBOL", "⚽ FÚTBOL"],
+  ["NBA", "🏀 BÁSQUET"],
+  ["NHL", "🏒 HOCKEY"],
+  ["BEISBOL", "⚾ BÉISBOL"],
+  ["NFL", "🏈 NFL"]
+];
+function coincideDeporte(p, dep) {
+  if (dep === "TODOS") return true;
+  if (dep === "FAV") return !!S.favs[p.id];
+  if (dep === "BEISBOL") return esBeisbol(p);
+  return p.sport === dep;
+}
 function pintarPills() {
   var d = dia();
   $("#pills").innerHTML = DEPS.map(function (x) {
-    var n = x[0] === "TODOS" ? d.length : x[0] === "FAV" ? d.filter(function (p) { return S.favs[p.id]; }).length : d.filter(function (p) { return p.sport === x[0]; }).length;
+    var n = d.filter(function (p) { return coincideDeporte(p, x[0]); }).length;
     return '<div class="pill' + (S.dep === x[0] ? " on" : "") + '" data-d="' + esc(x[0]) + '">' + x[1] + '<b>' + n + '</b></div>';
   }).join("");
 }
+
+/* Mejora 3: Barra superior de Favoritos persistente */
+function pintarFavBar() {
+  var bar = $("#favBar");
+  var favIds = Object.keys(S.favs);
+  if (!favIds.length) { bar.classList.add("hidden"); return; }
+  var d = dia();
+  var favHoy = d.filter(function (p) { return S.favs[p.id]; });
+  var enVivoFav = favHoy.filter(function (p) { return p.estado === "EN VIVO"; }).length;
+  bar.classList.remove("hidden");
+  var activo = S.dep === "FAV";
+  bar.innerHTML = '<div>★ <b>Favoritos (' + favIds.length + ')</b>' +
+    (enVivoFav ? ' <span class="fav-live">🔴 ' + enVivoFav + ' EN VIVO</span>' : ' <span style="color:var(--muted)">· ' + favHoy.length + ' en esta fecha</span>') +
+    '</div><div style="display:flex;gap:6px">' +
+    '<button class="btn2" id="btnToggleFav">' + (activo ? "Ver todos" : "Solo favoritos") + '</button>' +
+    '<button class="btn2" id="btnClearFav">Limpiar</button></div>';
+  $("#btnToggleFav").onclick = function () {
+    S.dep = activo ? "TODOS" : "FAV";
+    render();
+  };
+  $("#btnClearFav").onclick = function () {
+    S.favs = {};
+    guardarFavs();
+    if (S.dep === "FAV") S.dep = "TODOS";
+    render();
+  };
+}
+
+/* Mejora 1: Banner Pick Gratis del Día */
+function pintarPickGratis() {
+  var box = $("#freeBox");
+  if (S.vista !== "partidos") { box.classList.add("hidden"); return; }
+  var gratis = dia().filter(function (p) { return !!p.pick_gratis; });
+  if (!gratis.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>Abre el análisis completo sin costo para probar la IA antes del VIP.</p></div>' +
+    '<div class="free-chips">' + gratis.map(function (p) {
+      var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
+      return '<button class="btn" data-open-free="' + esc(p.id) + '">⚡ ' + esc(p.away) + ' vs ' + esc(p.home) + (pm ? ' (' + pm + '%)' : '') + '</button>';
+    }).join("") + '</div>';
+}
+
 function pintarAcc() {
   var desde = fechaDe(-7), fin = todos().filter(function (p) { return p.fecha >= desde && p.estado === "FINALIZADO" && p.resultado_ia; });
   if (!fin.length) { $("#acc").textContent = "🎯 Acierto 7d: --"; return; }
@@ -355,10 +475,10 @@ function pintarAcc() {
 }
 function lista() {
   return dia().filter(function (p) {
-    if (S.dep === "FAV" ? !S.favs[p.id] : (S.dep !== "TODOS" && p.sport !== S.dep)) return false;
+    if (!coincideDeporte(p, S.dep)) return false;
     if (S.est === "IA") { if (p.solo_marcador || !(num(p.prob_max) || num(p.prob_local) || num(p.prob_visitante))) return false; }
     else if (S.est !== "TODOS" && p.estado !== S.est) return false;
-    if (S.q && [p.home, p.away, p.league].every(function (x) { return String(x || "").toLowerCase().indexOf(S.q) < 0; })) return false;
+    if (S.q && [p.home, p.away, p.league, p.sport].every(function (x) { return String(x || "").toLowerCase().indexOf(S.q) < 0; })) return false;
     return true;
   });
 }
@@ -368,19 +488,20 @@ function escudo(u, cls) {
     : '<span style="display:inline-block;width:18px;text-align:center">🛡️</span>';
 }
 
-/* Fila estilo Flashscore con probabilidades 1 | X | 2 */
+/* Fila estilo Flashscore con probabilidades 1 | X | 2 + parpadeo en vivo */
 function tarjeta(p) {
   var des = !!S.vip[p.id], d = des ? Object.assign({}, p, S.vip[p.id]) : p;
   var pl = num(d.prob_local), pe = num(d.prob_empate), pv = num(d.prob_visitante), pm = num(d.prob_max) || Math.max(pl, pe, pv);
   var sem = d.semaforo || (pm >= 75 ? "VERDE" : pm >= 60 ? "AMBAR" : "GRIS"), fut = d.sport === "FÚTBOL", live = d.estado === "EN VIVO";
   var tieneIA = !p.solo_marcador && (pl > 0 || pv > 0 || pm > 0);
   var maxP = Math.max(pl, pe, pv);
+  var fA = estaParpadeando(p.id, "a"), fH = estaParpadeando(p.id, "h");
 
   var h = '<div class="m ' + (p.pick_gratis ? "gr" : p.es_vip ? "vip" : "") + '" data-id="' + esc(p.id) + '"><div class="g">';
   h += live ? '<div class="t l">' + esc(d.minuto || "VIVO") + '</div>' : d.estado === "FINALIZADO" ? '<div class="t f">FIN</div>' : '<div class="t">' + esc(d.hora || "TBD") + '</div>';
   h += '<div class="tm">';
-  h += '<div class="tl"><span>' + escudo(d.escudo_visitante) + '<span>' + esc(d.away) + '</span></span><span class="sc' + (live ? " l" : "") + '">' + esc(d.goles_visitante == null ? "-" : d.goles_visitante) + '</span></div>';
-  h += '<div class="tl"><span>' + escudo(d.escudo_local) + '<span>' + esc(d.home) + '</span></span><span class="sc' + (live ? " l" : "") + '">' + esc(d.goles_local == null ? "-" : d.goles_local) + '</span></div>';
+  h += '<div class="tl"><span>' + escudo(d.escudo_visitante) + '<span>' + esc(d.away) + '</span></span><span class="sc' + (live ? " l" : "") + (fA ? " goal-flash" : "") + '">' + esc(d.goles_visitante == null ? "-" : d.goles_visitante) + '</span></div>';
+  h += '<div class="tl"><span>' + escudo(d.escudo_local) + '<span>' + esc(d.home) + '</span></span><span class="sc' + (live ? " l" : "") + (fH ? " goal-flash" : "") + '">' + esc(d.goles_local == null ? "-" : d.goles_local) + '</span></div>';
   h += '</div>';
 
   h += '<div class="rhs"><div class="bd">';
@@ -405,12 +526,34 @@ function tarjeta(p) {
   return h;
 }
 
+/* Helpers de forma y clasificación a partir de partidos cargados */
+function ultimosResultadosEquipo(eq, liga) {
+  var q = String(eq || "").toLowerCase();
+  var fin = todos().filter(function (m) {
+    if (m.estado !== "FINALIZADO" || m.goles_local == null || m.goles_visitante == null) return false;
+    var gl = Number(m.goles_local), gv = Number(m.goles_visitante);
+    if (isNaN(gl) || isNaN(gv)) return false;
+    var esL = String(m.home || "").toLowerCase() === q;
+    var esV = String(m.away || "").toLowerCase() === q;
+    return (esL || esV) && (!liga || m.league === liga);
+  }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }).slice(0, 5);
+
+  return fin.map(function (m) {
+    var gl = Number(m.goles_local), gv = Number(m.goles_visitante);
+    var esL = String(m.home || "").toLowerCase() === q;
+    var letra = gl === gv ? "E" : (esL ? (gl > gv ? "G" : "P") : (gv > gl ? "G" : "P"));
+    var rival = esL ? m.away : m.home;
+    var marcador = (esL ? (gl + "-" + gv) : (gv + "-" + gl));
+    return { letra: letra, rival: rival, marcador: marcador, fecha: m.fecha };
+  });
+}
+
 /* Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN */
 function abrirFicha(id, tab) {
   var p = buscarPartido(id); if (!p) return;
   S.modalId = id;
   if (tab) S.modalTab = tab;
-  if (S.modalTab === "estadisticas" || S.modalTab === "alineaciones" || S.modalTab === "h2h") S.modalTab = "resumen";
+  if (["estadisticas", "alineaciones", "h2h"].indexOf(S.modalTab) >= 0) S.modalTab = "resumen";
 
   var des = !!S.vip[p.id], lock = !!p.es_vip && !p.pick_gratis && !S.vipActiva && !des, d = des ? Object.assign({}, p, S.vip[p.id]) : p;
   var pub = d.analisis_publico || {}, ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
@@ -483,7 +626,35 @@ function abrirFicha(id, tab) {
       h += '<div class="teaser">⏱️ <strong>Solo marcador</strong><br>Este partido no tiene análisis IA asignado en esta jornada.</div>';
     }
   } else if (S.modalTab === "clasificacion") {
-    var mismaLiga = todos().filter(function (m) { return m.league && m.league === d.league && m.estado === "FINALIZADO" && m.goles_local != null && m.goles_visitante != null; });
+    var mismaLiga = todos().filter(function (m) {
+      return m.league && m.league === d.league && m.estado === "FINALIZADO" && m.goles_local != null && m.goles_visitante != null && m.goles_local !== "-" && m.goles_visitante !== "-";
+    });
+
+    /* Rendimiento IA en esta liga */
+    var evalLiga = mismaLiga.filter(function (m) { return m.resultado_ia === "ACIERTO" || m.resultado_ia === "FALLO"; });
+    var acLiga = evalLiga.filter(function (m) { return m.resultado_ia === "ACIERTO"; }).length;
+    if (evalLiga.length) {
+      var pctLiga = Math.round(100 * acLiga / evalLiga.length);
+      h += '<div class="bx g1"><h4>🎯 Rendimiento IA en ' + esc(d.league) + '</h4>Aciertos de ganador: <b>' + acLiga + '/' + evalLiga.length + ' (' + pctLiga + '%)</b> en los partidos finalizados cargados.</div>';
+    }
+
+    /* Últimos resultados de ambos equipos */
+    h += '<div class="sec-title">Últimos resultados registrados</div>';
+    [d.away, d.home].forEach(function (eq) {
+      var ult = ultimosResultadosEquipo(eq, d.league);
+      if (!ult.length) ult = ultimosResultadosEquipo(eq, "");
+      h += '<div class="form-row"><span><b>' + esc(eq) + '</b></span><div class="badges-row">';
+      if (!ult.length) {
+        h += '<span style="color:var(--muted);font-size:.88em">Sin cierres recientes</span>';
+      } else {
+        ult.forEach(function (u) {
+          h += '<span class="wdl ' + u.letra + '" title="' + esc(u.fecha + ' vs ' + u.rival + ' (' + u.marcador + ')') + '">' + u.letra + '</span>';
+        });
+      }
+      h += '</div></div>';
+    });
+
+    /* Tabla de partidos finalizados disponibles en la liga */
     var mapa = {};
     function touchEq(eq, gf, gc) {
       if (!eq) return;
@@ -495,19 +666,21 @@ function abrirFicha(id, tab) {
     }
     mismaLiga.forEach(function (m) {
       var gl = Number(m.goles_local), gv = Number(m.goles_visitante);
-      touchEq(m.home, gl, gv);
-      touchEq(m.away, gv, gl);
+      if (!isNaN(gl) && !isNaN(gv)) {
+        touchEq(m.home, gl, gv);
+        touchEq(m.away, gv, gl);
+      }
     });
     var filas = Object.keys(mapa).map(function (k) { return mapa[k]; }).sort(function (a, b) { return b.pts - a.pts || b.g - a.g; });
-    if (!filas.length) {
-      h += '<div class="teaser">🏆 <strong>Clasificación de la liga</strong><br>Aún no hay suficientes partidos finalizados de <b>' + esc(d.league || "esta liga") + '</b> en el historial reciente para armar la tabla.</div>';
-    } else {
-      h += '<div class="h2h-title">Tabla reciente · ' + esc(d.league) + '</div><div class="tbl-wrap"><table class="st-tbl"><thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>PTS</th></tr></thead><tbody>';
+    if (filas.length) {
+      h += '<div class="sec-title">Tabla según resultados cargados · ' + esc(d.league) + '</div><div class="tbl-wrap"><table class="st-tbl"><thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>PTS</th></tr></thead><tbody>';
       filas.forEach(function (r, idx) {
         var mark = (r.eq === d.home || r.eq === d.away) ? ' style="background:rgba(245,184,0,.1);font-weight:800"' : '';
         h += '<tr' + mark + '><td>' + (idx + 1) + '</td><td>' + esc(r.eq) + '</td><td>' + r.pj + '</td><td>' + r.g + '</td><td>' + r.e + '</td><td>' + r.p + '</td><td><b style="color:var(--gold)">' + r.pts + '</b></td></tr>';
       });
       h += '</tbody></table></div>';
+    } else {
+      h += '<div class="teaser" style="margin-top:8px">🏆 Aún no hay partidos finalizados de <b>' + esc(d.league || "esta liga") + '</b> en el historial reciente para armar tabla.</div>';
     }
   }
 
@@ -516,9 +689,10 @@ function abrirFicha(id, tab) {
   $("#mMatch").classList.add("show");
 }
 
-/* Vista de Noticias del Día */
+/* Mejora 4: Portada de Noticias con secciones claras */
 function renderNoticias(c) {
-  var items = [];
+  var gratisItems = [], alertasItems = [], bajasItems = [];
+
   dia().forEach(function (p) {
     if (p.solo_marcador) return;
     var pub = p.analisis_publico || {}, ana = p.analisis || {};
@@ -526,37 +700,55 @@ function renderNoticias(c) {
     var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
     var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
 
+    if (p.pick_gratis) {
+      gratisItems.push({
+        id: p.id, tab: "cuotas", tag: "🎁 PICK GRATIS DEL DÍA", cls: "nt-vip",
+        escudo: p.escudo_visitante || p.escudo_local,
+        titulo: p.away + " vs " + p.home + (pm ? " · " + pm + "% IA" : ""),
+        resumen: tend[0] || ("Análisis gratuito habilitado para " + (p.league || p.sport) + " (" + (p.hora || "Hoy") + ").")
+      });
+    }
+    if (pm >= 65 || tend.length) {
+      alertasItems.push({
+        id: p.id, tab: "resumen",
+        tag: pm >= 75 ? "🟢 ALTA CONFIANZA IA (" + pm + "%)" : "📊 REPORTE IA (" + pm + "%)",
+        cls: "nt-ia",
+        escudo: p.escudo_visitante || p.escudo_local,
+        titulo: p.away + " vs " + p.home + " (" + (p.league || p.sport) + ")",
+        resumen: tend[0] || ("Tendencia cuantitativa destacada en " + (p.league || p.sport) + " (" + (p.hora || "Hoy") + ").")
+      });
+    }
     if (baj.length) {
-      items.push({
+      bajasItems.push({
         id: p.id, tab: "resumen", tag: "🏥 PARTE MÉDICO Y BAJAS", cls: "nt-inj",
         escudo: p.escudo_local || p.escudo_visitante,
         titulo: p.away + " vs " + p.home + " (" + (p.league || p.sport) + ")",
         resumen: baj.slice(0, 2).join(" · ")
       });
     }
-    if (tend.length || pm >= 65) {
-      items.push({
-        id: p.id, tab: "resumen",
-        tag: p.pick_gratis ? "🎁 PICK GRATIS DEL DÍA" : (pm >= 75 ? "🟢 ALTA CONFIANZA IA (" + pm + "%)" : "📊 REPORTE IA (" + pm + "%)"),
-        cls: p.pick_gratis ? "nt-vip" : "nt-ia",
-        escudo: p.escudo_visitante || p.escudo_local,
-        titulo: p.away + " vs " + p.home + " — Claves y tendencias",
-        resumen: tend[0] || ("Análisis cuantitativo disponible para " + p.away + " vs " + p.home + " (" + (p.hora || "Hoy") + ").")
-      });
-    }
   });
 
-  if (!items.length) {
+  if (!gratisItems.length && !alertasItems.length && !bajasItems.length) {
     c.innerHTML = '<div class="loading">📰 Aún no hay reportes IA o partes de bajas publicados para esta fecha. Prueba cambiar de día arriba.</div>';
     return;
   }
-  c.innerHTML = items.map(function (n) {
-    return '<div class="news-card" data-news-id="' + esc(n.id) + '" data-news-tab="' + esc(n.tab) + '">' +
-      '<div class="news-ico">' + escudo(n.escudo, "") + '</div>' +
-      '<div><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
-      '<div class="news-t">' + esc(n.titulo) + '</div>' +
-      '<div class="news-p">' + esc(n.resumen) + '</div></div></div>';
-  }).join("");
+
+  function pintarBloque(titulo, sub, arrN) {
+    if (!arrN.length) return "";
+    return '<div class="news-sec-hdr"><h3>' + esc(titulo) + '</h3><span>' + arrN.length + ' ' + esc(sub) + '</span></div>' +
+      arrN.map(function (n) {
+        return '<div class="news-card" data-news-id="' + esc(n.id) + '" data-news-tab="' + esc(n.tab) + '">' +
+          '<div class="news-ico">' + escudo(n.escudo, "") + '</div>' +
+          '<div><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
+          '<div class="news-t">' + esc(n.titulo) + '</div>' +
+          '<div class="news-p">' + esc(n.resumen) + '</div></div></div>';
+      }).join("");
+  }
+
+  c.innerHTML =
+    pintarBloque("🎁 Pick Gratis del Día", "abiertos", gratisItems) +
+    pintarBloque("📊 Alertas y Tendencias IA", "reportes", alertasItems) +
+    pintarBloque("🏥 Partes Médicos y Bajas", "partidos", bajasItems);
 }
 
 function renderRes(c) {
@@ -570,7 +762,7 @@ function renderRes(c) {
 }
 
 function render() {
-  pintarPills(); pintarAcc();
+  pintarPills(); pintarFavBar(); pintarPickGratis(); pintarAcc();
   $("#fLbl").textContent = etiquetaDia(S.fecha);
   $("#controls").classList.toggle("hidden", S.vista === "historial");
   $("#sportsBar").classList.toggle("hidden", S.vista !== "partidos");
@@ -617,6 +809,11 @@ $("#mainTabs").addEventListener("click", function (e) {
   } else {
     render();
   }
+});
+
+$("#freeBox").addEventListener("click", function (e) {
+  var btn = e.target.closest("[data-open-free]");
+  if (btn) abrirFicha(btn.getAttribute("data-open-free"), "cuotas");
 });
 
 $("#list").addEventListener("click", function (e) {
