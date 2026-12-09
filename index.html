@@ -88,7 +88,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .q{background:var(--top);border:1px solid var(--border);color:#FFF;padding:7px 11px;border-radius:8px;font-size:.82em;outline:none;min-width:165px;flex:1}
 .q:focus{border-color:var(--gold)}
 
-/* Mejora 1: Banner Pick Gratis del Día + VIP */
+/* Mejora 1: Banner Pick Gratis del Día + VIP (siempre visible en portada) */
 .free-box{background:linear-gradient(135deg,rgba(0,230,118,.12),rgba(11,39,54,.95));border:1px solid var(--green);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .free-box h3{color:var(--green);font-size:.92em;margin-bottom:3px}
 .free-box p{color:var(--text);font-size:.8em}
@@ -276,7 +276,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     </div>
   </div>
 
-  <div class="free-box hidden" id="freeBox"></div>
+  <div class="free-box" id="freeBox">
+    <div><h3>🎁 Pick Gratis del Día · IA KromoScore</h3><p>Probabilidades abiertas en cada jornada y análisis IA completos en Zona VIP.</p></div>
+    <div class="free-chips"><button class="btn2" data-filter-ia="1">📊 Ver partidos con IA</button></div>
+  </div>
   <div class="vipb" id="vipb">
     <div><h2>👑 Zona VIP</h2><p>Probabilidades públicas. Mercados exactos, análisis IA y Combinada del Día en VIP.</p></div>
     <button class="btn" id="bVip2">🔓 Desbloquear</button>
@@ -453,18 +456,31 @@ function pintarFavBar() {
   };
 }
 
-/* Mejora 1: Banner Pick Gratis del Día */
+/* Mejora 1: Banner Pick Gratis del Día siempre visible en portada */
 function pintarPickGratis() {
   var box = $("#freeBox");
   if (S.vista !== "partidos") { box.classList.add("hidden"); return; }
-  var gratis = dia().filter(function (p) { return !!p.pick_gratis; });
-  if (!gratis.length) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
-  box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>Abre el análisis completo sin costo para probar la IA antes del VIP.</p></div>' +
-    '<div class="free-chips">' + gratis.map(function (p) {
-      var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
-      return '<button class="btn" data-open-free="' + esc(p.id) + '">⚡ ' + esc(p.away) + ' vs ' + esc(p.home) + (pm ? ' (' + pm + '%)' : '') + '</button>';
-    }).join("") + '</div>';
+  var d = dia();
+  var gratis = d.filter(function (p) { return !!p.pick_gratis; });
+  if (gratis.length) {
+    box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>Abre el análisis completo sin costo para probar la IA antes del VIP.</p></div>' +
+      '<div class="free-chips">' + gratis.map(function (p) {
+        var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
+        return '<button class="btn" data-open-free="' + esc(p.id) + '">⚡ ' + esc(p.away) + ' vs ' + esc(p.home) + (pm ? ' (' + pm + '%)' : '') + '</button>';
+      }).join("") + '</div>';
+    return;
+  }
+  var conIA = d.filter(function (p) { return !p.solo_marcador && (num(p.prob_max) || num(p.prob_local) || num(p.prob_visitante)); });
+  if (conIA.length) {
+    var top = conIA.slice().sort(function (a, b) { return num(b.prob_max) - num(a.prob_max); })[0];
+    var pmTop = num(top.prob_max) || Math.max(num(top.prob_local), num(top.prob_visitante));
+    box.innerHTML = '<div><h3>🎁 Pick Gratis y Radar IA del Día</h3><p>Hoy hay ' + conIA.length + ' partidos analizados con probabilidades abiertas (' + esc(top.away) + ' vs ' + esc(top.home) + ' · ' + pmTop + '%).</p></div>' +
+      '<div class="free-chips"><button class="btn" data-open-free="' + esc(top.id) + '">⚡ Ver análisis destacado</button><button class="btn2" data-filter-ia="1">📊 Todos con IA</button></div>';
+  } else {
+    box.innerHTML = '<div><h3>🎁 Pick Gratis del Día · IA KromoScore</h3><p>Los picks gratuitos se habilitan con el reporte diario de IA. Revisa los aciertos verificados o activa tu Pase VIP.</p></div>' +
+      '<div class="free-chips"><button class="btn2" data-go-hist="1">📜 Ver Historial 7D</button><button class="btn" data-open-vip="1">👑 Zona VIP</button></div>';
+  }
 }
 
 function pintarAcc() {
@@ -813,7 +829,21 @@ $("#mainTabs").addEventListener("click", function (e) {
 
 $("#freeBox").addEventListener("click", function (e) {
   var btn = e.target.closest("[data-open-free]");
-  if (btn) abrirFicha(btn.getAttribute("data-open-free"), "cuotas");
+  if (btn) { abrirFicha(btn.getAttribute("data-open-free"), "cuotas"); return; }
+  if (e.target.closest("[data-filter-ia]")) {
+    $$(".tab").forEach(function (x) { x.classList.toggle("on", x.getAttribute("data-e") === "IA"); });
+    S.est = "IA";
+    render();
+    return;
+  }
+  if (e.target.closest("[data-go-hist]")) {
+    var hTab = document.querySelector(".mtab[data-v='historial']");
+    if (hTab) hTab.click();
+    return;
+  }
+  if (e.target.closest("[data-open-vip]")) {
+    abrirVIP();
+  }
 });
 
 $("#list").addEventListener("click", function (e) {
