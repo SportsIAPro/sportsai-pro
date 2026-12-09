@@ -29,9 +29,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("main")
 
 SCHEMA_VERSION = 3
-MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
+MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.1-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
-MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "10"))
+MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "25"))
 MAX_REINTENTOS = int(os.environ.get("MAX_REINTENTOS", "1"))
 PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "25"))
 MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "2"))
