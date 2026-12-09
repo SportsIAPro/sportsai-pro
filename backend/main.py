@@ -1,9 +1,9 @@
 """
-KromoScore · backend/main.py · v5.1
-- full : ESPN ayer/hoy/mañana + datos reales + Gemini (TOP 50 ligas top) + LVBP + lecciones por liga.
+KromoScore · backend/main.py · v5.2
+- full : ESPN ayer/hoy/mañana + datos reales + Gemini (TOP 20 ligas top) + LVBP + lecciones por liga.
 - vivo : solo marcadores (0 llamadas IA).
 - Embudo: probs y semáforo públicos; mercados solo VIP o Pick Gratis (máx 2/día).
-- Ahorros: reintentos=2; top 50 partidos priorizados en ligas top; resto solo marcador.
+- Protección cuota: reintentos=2, pausa=10s, top 20 priorizados y freno automático ante 429.
 """
 import os
 import sys
@@ -31,8 +31,9 @@ log = logging.getLogger("main")
 SCHEMA_VERSION = 3
 MODELO_IA = os.environ.get("MODELO_IA", "gemini-3.5-flash-lite")
 VZLA = timezone(timedelta(hours=-4))
-MAX_PARTIDOS_IA = 50
+MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "20"))
 MAX_REINTENTOS = 2
+PAUSA_ENTRE_IA = 10
 MAX_GRATIS_POR_DIA = 2
 UMBRAL_GRATIS = 75
 UMBRAL_VIP = 72
@@ -81,11 +82,22 @@ db = firestore.client()
 log.info("✅ Conectado a Firebase")
 
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA})")
+log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA}, max_ia={MAX_PARTIDOS_IA})")
 
 LESIONES_CACHE = {}
 PREV = {}
 LECC = {}
+CUOTA_AGOTADA = False
+ERRORES_429_SEGUIDOS = 0
+
+
+class CuotaGeminiAgotada(Exception):
+    pass
+
+
+def _es_error_429(err):
+    txt = str(err).upper()
+    return "429" in txt or "RESOURCE_EXHAUSTED" in txt or "QUOTA" in txt
 
 
 def _es_futbol(deporte, liga=""):
@@ -199,7 +211,7 @@ def lesiones_liga(ruta):
     return mapa
 
 
-def priorizar_top_50(partidos):
+def priorizar_top_ia(partidos):
     candidatos_ia = [p for p in partidos if not p.get("solo_marcador") and p.get("estado") != "FINALIZADO"]
     if len(candidatos_ia) <= MAX_PARTIDOS_IA:
         return partidos
@@ -294,7 +306,7 @@ def obtener_partidos():
                 partidos.append(lv)
         except Exception as ex:
             log.warning(f"⚠️ LVBP no disponible: {ex}")
-    partidos = priorizar_top_50(partidos)
+    partidos = priorizar_top_ia(partidos)
     log.info(f"📊 Total eventos procesados: {len(partidos)}")
     return partidos
 
@@ -432,6 +444,10 @@ def texto_lecciones(liga):
 
 
 def analizar_partido(partido):
+    global CUOTA_AGOTADA, ERRORES_429_SEGUIDOS
+    if CUOTA_AGOTADA:
+        raise CuotaGeminiAgotada("Freno automático activo por cuota 429")
+
     fecha_hoy = datetime.now(VZLA).strftime("%d/%m/%Y")
     datos = {k: v for k, v in partido.items() if k not in ("solo_marcador",)}
     datos["home"] = {"nombre": partido["home"]["nombre"]}
@@ -443,12 +459,24 @@ def analizar_partido(partido):
             resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
             analisis = validar_y_normalizar(extraer_json(resp.text), partido["sport"], partido.get("league", ""))
             analisis["fuentes_grounding"] = fuentes_grounding(resp)
+            ERRORES_429_SEGUIDOS = 0
             log.info(f"✅ IA OK {partido['game_id']} (intento {intento}/{MAX_REINTENTOS})")
             return analisis
         except Exception as e:
-            log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {e}")
-            if intento < MAX_REINTENTOS:
-                time.sleep(8 * intento)
+            if _es_error_429(e):
+                ERRORES_429_SEGUIDOS += 1
+                log.warning(f"⚠️ Cuota 429 ({ERRORES_429_SEGUIDOS}) en {partido['game_id']} (intento {intento}/{MAX_REINTENTOS})")
+                if ERRORES_429_SEGUIDOS >= 2:
+                    CUOTA_AGOTADA = True
+                    log.error("🛑 Cuota Gemini agotada (429): activando freno automático; el resto se guarda como marcador.")
+                    raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
+                if intento < MAX_REINTENTOS:
+                    time.sleep(25)
+            else:
+                ERRORES_429_SEGUIDOS = 0
+                log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {e}")
+                if intento < MAX_REINTENTOS:
+                    time.sleep(8 * intento)
     raise Exception(f"Falló IA {partido['game_id']} tras {MAX_REINTENTOS} intentos")
 
 
@@ -564,6 +592,11 @@ def procesar_y_guardar(partido, modo):
         if modo == "vivo":
             guardar_minimo(partido, schema=0)
             return False
+
+    if CUOTA_AGOTADA:
+        if not existe:
+            guardar_minimo(partido, schema=0, con_error=True)
+        return False
 
     analisis = analizar_partido(partido)
     p = analisis["seccion7_pronostico"]
@@ -746,7 +779,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v5.1 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v5.2 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.warning("⚠️ Sin eventos.")
@@ -757,7 +790,13 @@ def main():
         try:
             uso_ia = procesar_y_guardar(p, args.modo)
             exitos += 1
-            time.sleep(4 if uso_ia else 0.05)
+            time.sleep(PAUSA_ENTRE_IA if uso_ia else 0.05)
+        except CuotaGeminiAgotada:
+            fallos += 1
+            try:
+                guardar_minimo(p, schema=0, con_error=True)
+            except Exception:
+                pass
         except Exception as e:
             log.error(f"❌ Falló {p['game_id']}: {e}")
             fallos += 1
