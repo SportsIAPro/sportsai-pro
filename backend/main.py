@@ -1,9 +1,9 @@
 """
-KromoScore · backend/main.py · v5.2
-- full : ESPN ayer/hoy/mañana + datos reales + Gemini (TOP 20 ligas top) + LVBP + lecciones por liga.
+KromoScore · backend/main.py · v5.3
+- full : ESPN ayer/hoy/mañana + datos reales + Gemini (TOP ligas) + LVBP + lecciones por liga.
 - vivo : solo marcadores (0 llamadas IA).
 - Embudo: probs y semáforo públicos; mercados solo VIP o Pick Gratis (máx 2/día).
-- Protección cuota: reintentos=2, pausa=10s, top 20 priorizados y freno automático ante 429.
+- Protección cuota: reintentos, pausa, prioridad y freno automático ante 429.
 """
 import os
 import sys
@@ -29,15 +29,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("main")
 
 SCHEMA_VERSION = 3
-MODELO_IA = os.environ.get("MODELO_IA", "gemini-3.5-flash-lite")
+MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
 MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "25"))
-MAX_REINTENTOS = 1
-PAUSA_ENTRE_IA = 25
-MAX_GRATIS_POR_DIA = 2
-UMBRAL_GRATIS = 75
-UMBRAL_VIP = 72
-UMBRAL_PARLAY = 72
+MAX_REINTENTOS = int(os.environ.get("MAX_REINTENTOS", "1"))
+PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "25"))
+MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "2"))
+UMBRAL_GRATIS = float(os.environ.get("UMBRAL_GRATIS", "70"))
+UMBRAL_VIP = float(os.environ.get("UMBRAL_VIP", "68"))
+UMBRAL_PARLAY = float(os.environ.get("UMBRAL_PARLAY", "68"))
 
 PRIORIDAD_LIGAS = {
     "NBA": 1,
@@ -74,14 +74,23 @@ ESPN_SOLO_MARCADOR = {
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-info = json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"])
+raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
+if not raw_creds:
+    raise RuntimeError("Falta FIREBASE_CREDENTIALS_JSON en variables de entorno")
+
+info = json.loads(raw_creds)
 if isinstance(info.get("private_key"), str):
     info["private_key"] = info["private_key"].replace("\\n", "\n")
-firebase_admin.initialize_app(credentials.Certificate(info))
+if not firebase_admin._apps:
+    firebase_admin.initialize_app(credentials.Certificate(info))
 db = firestore.client()
 log.info("✅ Conectado a Firebase")
 
-client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+if not api_key:
+    raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno")
+
+client = genai.Client(api_key=api_key)
 log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA}, max_ia={MAX_PARTIDOS_IA})")
 
 LESIONES_CACHE = {}
@@ -191,20 +200,22 @@ def lesiones_liga(ruta):
         return LESIONES_CACHE[ruta]
     mapa = {}
     try:
-        data = requests.get(f"{ESPN_BASE}{ruta}/injuries", timeout=15, headers=HEADERS).json()
-        for team in data.get("injuries", []):
-            items = []
-            for inj in team.get("injuries", [])[:8]:
-                ath = inj.get("athlete", {}) or {}
-                det = inj.get("details", {}) or {}
-                fantasy = (det.get("fantasyStatus") or {}).get("abbreviation", "")
-                txt = f'{ath.get("displayName", "?")} ({(ath.get("position") or {}).get("abbreviation", "")}) — {fantasy or inj.get("status", "")}'
-                if det.get("detail"):
-                    txt += f' — {det.get("type", "")} {det.get("detail", "")}'.strip()
-                if det.get("returnDate"):
-                    txt += f' — regreso estimado {det["returnDate"]}'
-                items.append(txt)
-            mapa[team.get("displayName", "")] = items
+        resp = requests.get(f"{ESPN_BASE}{ruta}/injuries", timeout=15, headers=HEADERS)
+        if resp.ok:
+            data = resp.json()
+            for team in data.get("injuries", []):
+                items = []
+                for inj in team.get("injuries", [])[:8]:
+                    ath = inj.get("athlete", {}) or {}
+                    det = inj.get("details", {}) or {}
+                    fantasy = (det.get("fantasyStatus") or {}).get("abbreviation", "")
+                    txt = f'{ath.get("displayName", "?")} ({(ath.get("position") or {}).get("abbreviation", "")}) — {fantasy or inj.get("status", "")}'
+                    if det.get("detail"):
+                        txt += f' — {det.get("type", "")} {det.get("detail", "")}'.strip()
+                    if det.get("returnDate"):
+                        txt += f' — regreso estimado {det["returnDate"]}'
+                    items.append(txt)
+                mapa[team.get("displayName", "")] = items
     except Exception as ex:
         log.warning(f"⚠️ Lesiones no disponibles {ruta}: {ex}")
     LESIONES_CACHE[ruta] = mapa
@@ -246,7 +257,11 @@ def obtener_partidos():
         log.info(f"📅 Consultando fecha Venezuela: {fecha_consulta}")
         for nombre_liga, ruta, analizar in ligas:
             try:
-                data = requests.get(f"{ESPN_BASE}{ruta}/scoreboard?dates={fecha_espn}", timeout=15, headers=HEADERS).json()
+                resp = requests.get(f"{ESPN_BASE}{ruta}/scoreboard?dates={fecha_espn}", timeout=15, headers=HEADERS)
+                if not resp.ok:
+                    log.warning(f"⚠️ HTTP {resp.status_code} en {nombre_liga} ({fecha_consulta})")
+                    continue
+                data = resp.json()
                 lesiones = lesiones_liga(ruta) if analizar else {}
                 for e in data.get("events", []):
                     try:
@@ -421,7 +436,7 @@ def validar_y_normalizar(a, deporte, liga=""):
 def fuentes_grounding(resp):
     try:
         chunks = getattr(resp.candidates[0].grounding_metadata, "grounding_chunks", None) or []
-        return [c.web.uri for c in chunks if getattr(c, "web", None) and getattr(c.web, "uri", None)][:6]
+        return [c.web.uri for c in chunks if getattr(c, "web", None) and getattr(c, "web", None).uri][:6]
     except Exception:
         return []
 
@@ -449,7 +464,11 @@ def analizar_partido(partido):
         raise CuotaGeminiAgotada("Freno automático activo por cuota 429")
 
     fecha_hoy = datetime.now(VZLA).strftime("%d/%m/%Y")
-    datos = {k: v for k, v in partido.items() if k not in ("solo_marcador",)}
+    datos = {
+        k: v
+        for k, v in partido.items()
+        if k not in ("solo_marcador", "escudo_local", "escudo_visitante")
+    }
     datos["home"] = {"nombre": partido["home"]["nombre"]}
     datos["away"] = {"nombre": partido["away"]["nombre"]}
     prompt = prompts.construir(partido["sport"], fecha_hoy, json.dumps(datos, ensure_ascii=False)) + texto_lecciones(partido["league"])
@@ -466,7 +485,7 @@ def analizar_partido(partido):
             if _es_error_429(e):
                 ERRORES_429_SEGUIDOS += 1
                 log.warning(f"⚠️ Cuota 429 ({ERRORES_429_SEGUIDOS}) en {partido['game_id']} (intento {intento}/{MAX_REINTENTOS})")
-                if ERRORES_429_SEGUIDOS >= 2:
+                if ERRORES_429_SEGUIDOS >= 3:
                     CUOTA_AGOTADA = True
                     log.error("🛑 Cuota Gemini agotada (429): activando freno automático; el resto se guarda como marcador.")
                     raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
@@ -486,7 +505,11 @@ def analisis_publico_de(analisis):
 
 def guardar_minimo(partido, schema=0, con_error=False):
     ref = db.collection("matches").document(partido["game_id"])
-    if ref.get().exists:
+    snap = ref.get()
+    if snap.exists:
+        if con_error:
+            ref.set({"analisis_error": True, "actualizado_en": firestore.SERVER_TIMESTAMP}, merge=True)
+            PREV.setdefault(partido["game_id"], {})["analisis_error"] = True
         return
     doc = {
         "game_id": partido["game_id"],
@@ -685,7 +708,7 @@ def construir_parlay(fecha):
         return
     patas, prod = [], 1.0
     for d in legs:
-        pick = d["analisis"].get("seccion7_pronostico", {}).get("pick_recomendado", "")
+        pick = (d.get("analisis") or {}).get("seccion7_pronostico", {}).get("pick_recomendado", "")
         patas.append({
             "game_id": d["game_id"],
             "home": d.get("home", ""),
@@ -779,7 +802,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v5.2 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v5.3 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.warning("⚠️ Sin eventos.")
