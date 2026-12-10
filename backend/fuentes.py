@@ -1,4 +1,4 @@
-"""KromoScore · backend/fuentes.py · v1.3 · LVBP con racha real, promedios y H2H."""
+"""KromoScore · backend/fuentes.py · v1.4 · LVBP con últimos 5 reales, promedios y H2H."""
 import json
 import urllib.request
 from datetime import datetime, timezone, timedelta
@@ -41,7 +41,6 @@ def _estado_lvbp(ev):
 
 
 def _resumen_historico(eventos, fecha_limite):
-    """Calcula forma reciente (últimos 5), récords local/visita y promedios de carreras."""
     finalizados = []
     for item in eventos:
         f = item.get("dateEvent") or ""
@@ -63,7 +62,7 @@ def _resumen_historico(eventos, fecha_limite):
     def _init(eq):
         if eq not in stats:
             stats[eq] = {
-                "ultimos": [],
+                "ultimos_5": [],
                 "loc_g": 0, "loc_p": 0,
                 "vis_g": 0, "vis_p": 0,
                 "cf": 0, "cc": 0, "jj": 0,
@@ -84,13 +83,13 @@ def _resumen_historico(eventos, fecha_limite):
         if hs > aws:
             stats[h]["loc_g"] += 1
             stats[a]["vis_p"] += 1
-            stats[h]["ultimos"].append(f"G({hs}-{aws} vs {a})")
-            stats[a]["ultimos"].append(f"P({aws}-{hs} @ {h})")
+            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "W", "anot": hs, "rec": aws})
+            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "L", "anot": aws, "rec": hs})
         elif aws > hs:
             stats[a]["vis_g"] += 1
             stats[h]["loc_p"] += 1
-            stats[h]["ultimos"].append(f"P({hs}-{aws} vs {a})")
-            stats[a]["ultimos"].append(f"G({aws}-{hs} @ {h})")
+            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "L", "anot": hs, "rec": aws})
+            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "W", "anot": aws, "rec": hs})
 
     return stats, finalizados
 
@@ -118,6 +117,7 @@ def lvbp(fecha, temporada=None):
         g = t.get("intWin", "")
         p = t.get("intLoss", "")
         rec = f"{g}-{p}" if (g != "" or p != "") else ""
+        u5 = st.get("ultimos_5", [])[-5:]
         jj = st.get("jj", 0)
         prom_cf = round(st["cf"] / jj, 2) if jj else None
         prom_cc = round(st["cc"] / jj, 2) if jj else None
@@ -126,13 +126,14 @@ def lvbp(fecha, temporada=None):
             "record_total": rec,
             "record_local": f"{st.get('loc_g', 0)}-{st.get('loc_p', 0)}" if jj else "",
             "record_visitante": f"{st.get('vis_g', 0)}-{st.get('vis_p', 0)}" if jj else "",
-            "forma_reciente": " | ".join(st.get("ultimos", [])[-5:]),
-            "estadisticas_equipo": {
-                "tabla": t,
-                "carreras_favor_prom": prom_cf,
-                "carreras_contra_prom": prom_cc,
-                "juegos_registrados": jj,
+            "forma_reciente": "".join(x["res"] for x in u5),
+            "ultimos_5_juegos": u5,
+            "promedios_reales": {
+                "a_favor_por_juego": prom_cf,
+                "en_contra_por_juego": prom_cc,
+                "juegos_base": jj,
             },
+            "estadisticas_equipo": {"tabla": t},
             "lideres": [],
             "titulares_probables": [],
         }
@@ -148,7 +149,7 @@ def lvbp(fecha, temporada=None):
         ga = item.get("intAwayScore") if estado != "PROGRAMADO" else "-"
 
         h2h = [
-            f"{f}: {eq_h} {hs}-{aws} {eq_a}"
+            {"fecha": f, "local": eq_h, "visitante": eq_a, "marcador": f"{hs}-{aws}"}
             for f, eq_h, eq_a, hs, aws in finalizados
             if {eq_h, eq_a} == {h, a}
         ][-5:]
