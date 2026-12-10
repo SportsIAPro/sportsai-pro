@@ -1,11 +1,14 @@
 """
-KromoScore · backend/main.py · v5.6
+KromoScore · backend/main.py · v5.7 (Súper Versión Fusionada)
+- Conserva 100% de la arquitectura v5.5 (ESPN, H2H, lesiones, TheOddsAPI, snapshots, VIP/Gratis).
 - Sesión HTTP global (SESSION) + caché API-Sports por fecha (APISPORTS_CACHE).
-- JSON estricto en Gemini (response_mime_type="application/json") + freno rápido (2x 429) + tope intentos_ia.
-- Combinada IA de 5 jugadas mixtas con mercado y promedio de probabilidad.
+- JSON estricto en Gemini (response_mime_type="application/json") + freno rápido (2x 429).
+- Control inteligente de intentos_ia (no penaliza errores 429 de cuota).
+- Evaluación de aciertos 1X2 + Totales (Over/Under) y Combinada IA de 5 jugadas mixtas.
 - Historial público con pick VIP recuperado y poda nocturna (2-4 AM VZLA).
 """
 import os
+import re
 import sys
 import json
 import time
@@ -151,23 +154,47 @@ def mapear_estado(status_obj):
     return "PROGRAMADO", ""
 
 
-def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado):
+def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="", mercado=""):
+    """Evalúa acierto en Ganador (1X2) y también en Totales (Over/Under) o Ambos Anotan."""
     if estado != "FINALIZADO":
-        return ""
+        return "", "GANADOR"
     try:
         gl, gv = int(goles_l), int(goles_v)
     except (ValueError, TypeError):
-        return ""
+        return "", "GANADOR"
+
+    m_up = (mercado or "").upper()
+    p_low = (pick_txt or "").lower()
+    total_real = gl + gv
+
+    # Evaluación específica si el pick es de Totales (Over/Under)
+    if "TOTAL" in m_up or any(k in p_low for k in ("más de", "mas de", "menos de", "over ", "under ")):
+        num_m = re.search(r"(\d+(?:\.\d+)?)", p_low)
+        if num_m:
+            linea = float(num_m.group(1))
+            if any(k in p_low for k in ("más de", "mas de", "over")):
+                return ("ACIERTO" if total_real > linea else "FALLO"), "TOTALES"
+            if any(k in p_low for k in ("menos de", "under")):
+                return ("ACIERTO" if total_real < linea else "FALLO"), "TOTALES"
+
+    # Evaluación específica si el pick es Ambos Anotan (BTTS)
+    if "AMBOS" in m_up or "ambos anotan" in p_low or "btts" in p_low:
+        ambos = gl > 0 and gv > 0
+        if "no" in p_low:
+            return ("ACIERTO" if not ambos else "FALLO"), "AMBOS_ANOTAN"
+        return ("ACIERTO" if ambos else "FALLO"), "AMBOS_ANOTAN"
+
+    # Evaluación estándar Ganador 1X2
     pm = max(prob_l, prob_v, prob_e)
     if pm <= 0:
-        return ""
+        return "", "GANADOR"
     if prob_l == pm and gl > gv:
-        return "ACIERTO"
+        return "ACIERTO", "GANADOR"
     if prob_v == pm and gv > gl:
-        return "ACIERTO"
+        return "ACIERTO", "GANADOR"
     if prob_e == pm and gl == gv:
-        return "ACIERTO"
-    return "FALLO"
+        return "ACIERTO", "GANADOR"
+    return "FALLO", "GANADOR"
 
 
 def semaforo(pm):
@@ -469,7 +496,18 @@ def _enriquecer_top_partidos(partidos):
         if APISPORTS_KEY and liga == "MLB":
             resp_list = _consultar_apisports_mlb_fecha(p.get("fecha", hoy_str))
             if resp_list:
-                p["datos_extra_apisports_mlb"] = len(resp_list)
+                h_last = (p["home"]["nombre"] or "").lower().split()[-1]
+                a_last = (p["away"]["nombre"] or "").lower().split()[-1]
+                for g_api in resp_list:
+                    teams_api = g_api.get("teams") or {}
+                    th = ((teams_api.get("home") or {}).get("name") or "").lower()
+                    ta = ((teams_api.get("away") or {}).get("name") or "").lower()
+                    if (h_last and h_last in th) or (a_last and a_last in ta):
+                        p["contexto_apisports_mlb"] = {
+                            "estado_api": (g_api.get("status") or {}).get("long", ""),
+                            "estadio_api": ((g_api.get("stadium") or {}).get("name") or ""),
+                        }
+                        break
 
     return partidos
 
@@ -672,7 +710,7 @@ def validar_y_normalizar(a, deporte, liga=""):
     pm = max(pl, pv, pe)
     p["nivel_confianza"] = "ALTA" if pm > 65 else ("MEDIA" if pm >= 50 else "BAJA")
     if not str(p.get("mercado", "")).strip():
-        p["mercado"] = "Principal"
+        p["mercado"] = "Ganador"
     if not str(p.get("pick_recomendado", "")).strip():
         raise ValueError("Falta pick_recomendado")
     a["seccion7_pronostico"] = p
@@ -772,6 +810,7 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
         "goles_local": partido["goles_local"],
         "goles_visitante": partido["goles_visitante"],
         "resultado_ia": "",
+        "acierto_tipo": "GANADOR",
         "es_vip": False,
         "pick_gratis": False,
         "confianza": "",
@@ -788,10 +827,11 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
     PREV[partido["game_id"]] = doc
 
 
-def aplicar_cambios(doc_ref, prev, base, veredicto, es_vip_prev, game_id, partido):
+def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, game_id, partido):
     cambios = {k: v for k, v in base.items() if prev.get(k) != v}
     if veredicto and prev.get("resultado_ia") != veredicto:
         cambios["resultado_ia"] = veredicto
+        cambios["acierto_tipo"] = acierto_tipo
     if cambios:
         prev.update(cambios)
         cambios["actualizado_en"] = firestore.SERVER_TIMESTAMP
@@ -827,7 +867,7 @@ def procesar_y_guardar(partido, modo):
 
     if partido.get("solo_marcador"):
         if existe:
-            aplicar_cambios(doc_ref, prev, base, "", False, game_id, partido)
+            aplicar_cambios(doc_ref, prev, base, "", "GANADOR", False, game_id, partido)
         else:
             guardar_minimo(partido, schema=SCHEMA_VERSION)
         return False
@@ -835,15 +875,27 @@ def procesar_y_guardar(partido, modo):
     prob_l = float(prev.get("prob_local", 0) or 0)
     prob_v = float(prev.get("prob_visitante", 0) or 0)
     prob_e = float(prev.get("prob_empate", 0) or 0)
-    if es_vip_prev and not (prob_l or prob_v or prob_e):
+    pron_prev = ((prev.get("analisis") or {}).get("seccion7_pronostico") or {})
+    pick_prev = pron_prev.get("pick_recomendado", "")
+    mercado_prev = pron_prev.get("mercado", "")
+
+    if es_vip_prev and (not (prob_l or prob_v or prob_e) or not pick_prev):
         vip_snap = db.collection("matches_vip").document(game_id).get()
         if vip_snap.exists:
-            vp = vip_snap.to_dict()
+            vp = vip_snap.to_dict() or {}
             prob_l, prob_v, prob_e = (float(vp.get(k, 0) or 0) for k in ("prob_local", "prob_visitante", "prob_empate"))
-    veredicto = evaluar_acierto(prob_l, prob_v, prob_e, partido["goles_local"], partido["goles_visitante"], partido["estado"])
+            pron_vip = ((vp.get("analisis") or {}).get("seccion7_pronostico") or {})
+            pick_prev = pick_prev or pron_vip.get("pick_recomendado", "")
+            mercado_prev = mercado_prev or pron_vip.get("mercado", "")
+
+    veredicto, acierto_tipo = evaluar_acierto(
+        prob_l, prob_v, prob_e,
+        partido["goles_local"], partido["goles_visitante"],
+        partido["estado"], pick_prev, mercado_prev
+    )
 
     if existe:
-        aplicar_cambios(doc_ref, prev, base, veredicto, es_vip_prev, game_id, partido)
+        aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, game_id, partido)
         if prev.get("analisis_error") and intentos_prev >= 2:
             return False
         necesita = (
@@ -870,13 +922,17 @@ def procesar_y_guardar(partido, modo):
             guardar_minimo(partido, schema=0, con_error=True, intentos_ia=intentos_prev)
         return False
 
-    nuevo_intento = intentos_prev + 1
     try:
         analisis = analizar_partido(partido)
+    except CuotaGeminiAgotada:
+        if not existe:
+            guardar_minimo(partido, schema=0, con_error=True, intentos_ia=intentos_prev)
+        raise
     except Exception:
-        guardar_minimo(partido, schema=SCHEMA_VERSION, con_error=True, intentos_ia=nuevo_intento)
+        guardar_minimo(partido, schema=SCHEMA_VERSION, con_error=True, intentos_ia=intentos_prev + 1)
         raise
 
+    nuevo_intento = intentos_prev + 1
     p = analisis["seccion7_pronostico"]
     prob_l, prob_v, prob_e = float(p["prob_local"]), float(p["prob_visitante"]), float(p["prob_empate"])
     pm = max(prob_l, prob_v, prob_e)
@@ -894,6 +950,7 @@ def procesar_y_guardar(partido, modo):
         "solo_marcador": False,
         **base,
         "resultado_ia": veredicto,
+        "acierto_tipo": acierto_tipo,
         "es_vip": es_vip,
         "pick_gratis": gratis_prev,
         "confianza": conf,
@@ -966,7 +1023,7 @@ def construir_parlay(fecha):
     for d in legs:
         pron = (d.get("analisis") or {}).get("seccion7_pronostico", {}) or {}
         pick = pron.get("pick_recomendado", "")
-        mercado = pron.get("mercado") or "Principal"
+        mercado = pron.get("mercado") or "Ganador"
         prob_val = float(d.get("prob_max", 0))
         patas.append({
             "game_id": d["game_id"],
@@ -1023,7 +1080,7 @@ def archivar_finalizados():
             "es_vip": bool(m.get("es_vip")),
             "pick": pick,
             "resultado_ia": m.get("resultado_ia", ""),
-            "acierto_tipo": "GANADOR",
+            "acierto_tipo": m.get("acierto_tipo", "GANADOR"),
         }, merge=True)
         db.collection("matches").document(gid).set({"archivado": True}, merge=True)
         m["archivado"] = True
@@ -1070,7 +1127,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v5.6 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v5.7 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.warning("⚠️ Sin eventos.")
