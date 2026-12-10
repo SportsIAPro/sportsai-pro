@@ -1,6 +1,6 @@
 """
-KromoScore · backend/main.py · v5.4
-- full : MLB, NHL, NBA, NFL, Fútbol, LVBP + últimos 5 reales + promedios + lesiones + momios.
+KromoScore · backend/main.py · v5.5
+- full : MLB, NHL, NBA, NFL, Fútbol, LVBP + últimos 5 reales + promedios + H2H + lesiones + momios.
 - vivo : solo marcadores (0 llamadas IA).
 - Enriquecimiento con The Odds API (markets="h2h") / API-Sports solo en partidos top/VIP.
 """
@@ -27,12 +27,12 @@ import fuentes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("main")
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
 MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "25"))
 MAX_REINTENTOS = int(os.environ.get("MAX_REINTENTOS", "2"))
-PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "6"))
+PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "5"))
 MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "2"))
 UMBRAL_GRATIS = float(os.environ.get("UMBRAL_GRATIS", "70"))
 UMBRAL_VIP = float(os.environ.get("UMBRAL_VIP", "68"))
@@ -113,7 +113,7 @@ client = genai.Client(api_key=api_key)
 log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA}, max_ia={MAX_PARTIDOS_IA})")
 
 LESIONES_CACHE = {}
-HISTORIAL_EQUIPO_CACHE = {}
+SCHEDULE_CACHE = {}
 ODDS_CACHE = {}
 PREV = {}
 LECC = {}
@@ -169,17 +169,18 @@ def semaforo(pm):
     return "VERDE" if pm >= 75 else ("AMBAR" if pm >= 60 else "GRIS")
 
 
-def _ultimos_5_espn(ruta, team_id, equipo_nombre):
+def _schedule_finalizados_espn(ruta, team_id):
+    """Descarga una sola vez los juegos finalizados del equipo en ESPN para últimos 5 y H2H."""
     clave = f"{ruta}:{team_id}"
-    if clave in HISTORIAL_EQUIPO_CACHE:
-        return HISTORIAL_EQUIPO_CACHE[clave]
-    juegos = []
+    if clave in SCHEDULE_CACHE:
+        return SCHEDULE_CACHE[clave]
+    finalizados = []
     if team_id:
         try:
             resp = requests.get(f"{ESPN_BASE}{ruta}/teams/{team_id}/schedule", timeout=12, headers=HEADERS)
             if resp.ok:
                 events = (resp.json() or {}).get("events", [])
-                for ev in reversed(events):
+                for ev in events:
                     st_type = (((ev.get("status") or {}).get("type") or {}).get("state") or "").lower()
                     if st_type != "post":
                         continue
@@ -194,20 +195,49 @@ def _ultimos_5_espn(ruta, team_id, equipo_nombre):
                     except Exception:
                         continue
                     res = "W" if s_me > s_opp else ("L" if s_opp > s_me else "D")
-                    juegos.append({
+                    opp_team = opp.get("team") or {}
+                    finalizados.append({
                         "fecha": (ev.get("date") or "")[:10],
-                        "rival": (opp.get("team") or {}).get("displayName", ""),
+                        "rival_id": str(opp_team.get("id", "")),
+                        "rival": opp_team.get("displayName", ""),
+                        "localia": "LOCAL" if me.get("homeAway") == "home" else "VISITA",
                         "res": res,
-                        "a_favor": s_me,
-                        "en_contra": s_opp,
+                        "a_favor": int(s_me) if s_me.is_integer() else s_me,
+                        "en_contra": int(s_opp) if s_opp.is_integer() else s_opp,
                     })
-                    if len(juegos) >= 5:
-                        break
-                juegos.reverse()
         except Exception:
             pass
-    HISTORIAL_EQUIPO_CACHE[clave] = juegos
-    return juegos
+    SCHEDULE_CACHE[clave] = finalizados
+    return finalizados
+
+
+def _ultimos_5_y_h2h_espn(ruta, team_id, rival_id="", rival_nombre=""):
+    finalizados = _schedule_finalizados_espn(ruta, team_id)
+    ultimos_5 = [
+        {
+            "fecha": j["fecha"],
+            "rival": j["rival"],
+            "localia": j["localia"],
+            "res": j["res"],
+            "a_favor": j["a_favor"],
+            "en_contra": j["en_contra"],
+        }
+        for j in finalizados[-5:]
+    ]
+    h2h = []
+    if rival_id or rival_nombre:
+        r_low = (rival_nombre or "").lower()
+        for j in finalizados:
+            coincide_id = rival_id and j["rival_id"] == str(rival_id)
+            coincide_nom = r_low and r_low == (j["rival"] or "").lower()
+            if coincide_id or coincide_nom:
+                h2h.append({
+                    "fecha": j["fecha"],
+                    "localia_equipo": j["localia"],
+                    "resultado": j["res"],
+                    "marcador_equipo_vs_rival": f"{j['a_favor']}-{j['en_contra']}",
+                })
+    return ultimos_5, h2h[-5:]
 
 
 def _extraer_promedios_stats(c, ultimos_5):
@@ -252,13 +282,18 @@ def _extraer_promedios_stats(c, ultimos_5):
     return promedios
 
 
-def resumen_competidor(c, ruta="", incluir_historial=False):
+def resumen_competidor(c, ruta="", incluir_historial=False, rival_id="", rival_nombre=""):
     try:
         team_obj = c.get("team") or {}
-        team_id = team_obj.get("id", "")
+        team_id = str(team_obj.get("id", ""))
         nombre = team_obj.get("displayName", "")
         records = {r.get("type"): r.get("summary", "") for r in c.get("records", []) if r.get("summary")}
-        ultimos_5 = _ultimos_5_espn(ruta, team_id, nombre) if (incluir_historial and ruta and team_id) else []
+
+        if incluir_historial and ruta and team_id:
+            ultimos_5, h2h = _ultimos_5_y_h2h_espn(ruta, team_id, rival_id=rival_id, rival_nombre=rival_nombre)
+        else:
+            ultimos_5, h2h = [], []
+
         promedios = _extraer_promedios_stats(c, ultimos_5)
         forma = "".join(x["res"] for x in ultimos_5) or (c.get("form") or "")
 
@@ -281,9 +316,9 @@ def resumen_competidor(c, ruta="", incluir_historial=False):
             "promedios_reales": promedios,
             "lideres": lideres,
             "titulares_probables": probables,
-        }
+        }, h2h
     except Exception:
-        return {}
+        return {}, []
 
 
 def resumen_mercado(comp):
@@ -456,8 +491,10 @@ def obtener_partidos():
                             continue
                         home = next((c for c in comps if c.get("homeAway") == "home"), comps[0])
                         away = next((c for c in comps if c.get("homeAway") == "away"), comps[1])
-                        nombre_h = (home.get("team") or {}).get("displayName", "Local")
-                        nombre_a = (away.get("team") or {}).get("displayName", "Visitante")
+                        team_h = home.get("team") or {}
+                        team_a = away.get("team") or {}
+                        id_h, nombre_h = str(team_h.get("id", "")), team_h.get("displayName", "Local")
+                        id_a, nombre_a = str(team_a.get("id", "")), team_a.get("displayName", "Visitante")
                         goles_h = "-" if estado == "PROGRAMADO" else int(home.get("score", 0) or 0)
                         goles_a = "-" if estado == "PROGRAMADO" else int(away.get("score", 0) or 0)
                         try:
@@ -468,13 +505,23 @@ def obtener_partidos():
                             hora_vzla, fecha_evento = "TBD", fecha_consulta
 
                         incluir_hist = analizar and estado != "FINALIZADO" and offset >= 0
+                        if analizar:
+                            datos_l, h2h_lista = resumen_competidor(
+                                home, ruta=ruta, incluir_historial=incluir_hist, rival_id=id_a, rival_nombre=nombre_a
+                            )
+                            datos_v, _ = resumen_competidor(
+                                away, ruta=ruta, incluir_historial=incluir_hist, rival_id=id_h, rival_nombre=nombre_h
+                            )
+                        else:
+                            datos_l, datos_v, h2h_lista = {}, {}, []
+
                         partidos.append({
                             "sport": deporte,
                             "league": nombre_liga,
                             "game_id": game_id,
                             "solo_marcador": not analizar,
-                            "home": {"nombre": nombre_h, "escudo": (home.get("team") or {}).get("logo", "")},
-                            "away": {"nombre": nombre_a, "escudo": (away.get("team") or {}).get("logo", "")},
+                            "home": {"nombre": nombre_h, "escudo": team_h.get("logo", "")},
+                            "away": {"nombre": nombre_a, "escudo": team_a.get("logo", "")},
                             "goles_local": goles_h,
                             "goles_visitante": goles_a,
                             "estado": estado,
@@ -482,8 +529,9 @@ def obtener_partidos():
                             "hora": hora_vzla,
                             "fecha": fecha_evento,
                             "venue": (comp.get("venue") or {}).get("fullName", "N/A"),
-                            "datos_local": resumen_competidor(home, ruta=ruta, incluir_historial=incluir_hist) if analizar else {},
-                            "datos_visitante": resumen_competidor(away, ruta=ruta, incluir_historial=incluir_hist) if analizar else {},
+                            "datos_local": datos_l,
+                            "datos_visitante": datos_v,
+                            "h2h_reciente": h2h_lista,
                             "lesiones_local": lesiones.get(nombre_h, []),
                             "lesiones_visitante": lesiones.get(nombre_a, []),
                             "mercado_apuestas": resumen_mercado(comp) if analizar else {},
@@ -973,7 +1021,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v5.4 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v5.5 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.warning("⚠️ Sin eventos.")
