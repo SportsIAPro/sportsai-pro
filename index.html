@@ -99,7 +99,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .vipb{background:linear-gradient(135deg,#0B2736,#04131C);border:1px solid var(--gold);border-radius:10px;padding:10px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .vipb h2{color:var(--gold);font-size:.96em}.vipb p{color:var(--muted);font-size:.78em}.ok{color:var(--green)!important;font-weight:700}
 .parlay{background:linear-gradient(135deg,rgba(0,230,118,.1),rgba(245,184,0,.07));border:1px solid var(--green);border-radius:10px;padding:11px 14px;margin-bottom:10px}
-.parlay h3{color:var(--green);margin-bottom:6px;font-size:.95em}.leg{font-size:.84em;padding:4px 0;border-bottom:1px dashed var(--border)}
+.parlay h3{color:var(--green);margin-bottom:6px;font-size:.95em}.leg{font-size:.84em;padding:5px 0;border-bottom:1px dashed var(--border)}
+.leg-mkt{display:inline-block;background:rgba(245,184,0,.15);color:var(--gold);border:1px solid rgba(245,184,0,.35);font-size:.74em;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px}
 
 /* Bloque de Liga estilo Flashscore con Chincheta */
 .lg{margin-bottom:10px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
@@ -196,6 +197,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .bx.g1{background:rgba(0,230,118,.07);border-color:rgba(0,230,118,.3)}.bx.g1 h4{color:var(--green)}
 .bx.r1{background:rgba(255,0,70,.08);border-color:rgba(255,0,70,.3)}.bx.r1 h4{color:var(--red)}
 .bx.y1{background:rgba(245,184,0,.09);border-color:rgba(245,184,0,.45)}.bx.y1 h4{color:var(--gold)}
+.bx.b1{background:rgba(56,189,248,.07);border-color:rgba(56,189,248,.3)}.bx.b1 h4{color:#38BDF8}
 .teaser{background:rgba(245,184,0,.07);border:1px dashed var(--gold);border-radius:9px;padding:15px;text-align:center;font-size:.85em;color:var(--muted);line-height:1.6}
 .teaser strong{color:var(--gold)}
 .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--panel);border:1px solid var(--border);padding:9px 12px;border-radius:8px;font-size:.84em}
@@ -300,7 +302,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
   </div>
 </div>
 
-<div class="ft">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18 · Juega con responsabilidad.<br>El "acierto" mide únicamente si la IA acertó el ganador del partido.</div>
+<div class="ft">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18 · Juega con responsabilidad.<br>El "acierto" mide el rendimiento verificado de nuestros pronósticos IA.</div>
 <button class="fab" id="bSop">🎧 Soporte</button>
 
 <!-- Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN -->
@@ -360,6 +362,16 @@ function esBeisbol(p) {
   var sp = String((p && p.sport) || "").toUpperCase();
   var lg = String((p && p.league) || "").toUpperCase();
   return sp === "MLB" || sp === "LVBP" || sp === "BASEBALL" || sp === "BÉISBOL" || lg === "MLB" || lg === "LVBP";
+}
+function extraerTextoBajas(bajasObj) {
+  if (!bajasObj) return [];
+  if (Array.isArray(bajasObj)) return arr(bajasObj);
+  var out = [];
+  if (Array.isArray(bajasObj.ausencias)) out = out.concat(arr(bajasObj.ausencias));
+  if (Array.isArray(bajasObj.local)) out = out.concat(arr(bajasObj.local));
+  if (Array.isArray(bajasObj.visitante)) out = out.concat(arr(bajasObj.visitante));
+  if (limpio(bajasObj.impacto_general)) out.push(limpio(bajasObj.impacto_general));
+  return out;
 }
 
 var S = {
@@ -458,7 +470,7 @@ function pintarFavBar() {
   };
 }
 
-/* Banner exclusivo de Pick Gratis del Día (únicamente botón verde Pick Gratis) */
+/* Banner exclusivo de Pick Gratis del Día */
 function pintarPickGratis() {
   var box = $("#freeBox");
   if (S.vista !== "partidos") { box.classList.add("hidden"); return; }
@@ -572,17 +584,18 @@ function ultimosResultadosEquipo(eq, liga) {
   });
 }
 
-/* Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN */
+/* Ficha de partido: RESUMEN | CUOTAS / IA | CLASIFICACIÓN (soporta esquema v4.4 completo) */
 function abrirFicha(id, tab) {
   var p = buscarPartido(id); if (!p) return;
   S.modalId = id;
   if (tab) S.modalTab = tab;
-  if (["estadisticas", "alineaciones", "h2h"].indexOf(S.modalTab) >= 0) S.modalTab = "resumen";
+  if (["resumen", "cuotas", "clasificacion"].indexOf(S.modalTab) < 0) S.modalTab = "resumen";
 
   var des = !!S.vip[p.id], lock = !!p.es_vip && !p.pick_gratis && !S.vipActiva && !des, d = des ? Object.assign({}, p, S.vip[p.id]) : p;
   var pub = d.analisis_publico || {}, ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
   var baj = ana.seccion2_bajas || pub.seccion2_bajas || {}, st = ana.seccion1_estadisticas || pub.seccion1_estadisticas || {};
   var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
+  var jugClave = arr(ana.jugadores_clave_evaluacion);
   var pl = num(d.prob_local), pe = num(d.prob_empate), pv = num(d.prob_visitante), pm = num(d.prob_max) || Math.max(pl, pe, pv);
   var fut = d.sport === "FÚTBOL", live = d.estado === "EN VIVO";
   var stTxt = live ? (d.minuto || "EN VIVO") : d.estado === "FINALIZADO" ? "FINALIZADO" : (d.hora || "PROGRAMADO");
@@ -609,20 +622,29 @@ function abrirFicha(id, tab) {
 
   if (S.modalTab === "resumen") {
     var loc = st.local || {}, vis = st.visitante || {};
-    if (limpio(vis.forma_reciente) || limpio(loc.forma_reciente)) {
+    var hayForma = limpio(vis.forma_reciente) || limpio(loc.forma_reciente) || limpio(vis.record) || limpio(loc.record) || limpio(vis.ultimos_5) || limpio(loc.ultimos_5);
+    if (hayForma) {
       h += '<div class="bx g1"><h4>📋 Contexto y forma reciente</h4>';
-      if (limpio(vis.forma_reciente)) h += '<b>' + esc(d.away) + ':</b> ' + esc(limpio(vis.forma_reciente)) + '<br>';
-      if (limpio(loc.forma_reciente)) h += '<b>' + esc(d.home) + ':</b> ' + esc(limpio(loc.forma_reciente)) + '<br>';
+      if (limpio(vis.record) || limpio(vis.forma_reciente) || limpio(vis.ultimos_5)) {
+        h += '<b>' + esc(d.away) + ':</b> ' + esc([limpio(vis.record), limpio(vis.forma_reciente), limpio(vis.ultimos_5)].filter(Boolean).join(" · ")) + '<br>';
+      }
+      if (limpio(loc.record) || limpio(loc.forma_reciente) || limpio(loc.ultimos_5)) {
+        h += '<b>' + esc(d.home) + ':</b> ' + esc([limpio(loc.record), limpio(loc.forma_reciente), limpio(loc.ultimos_5)].filter(Boolean).join(" · ")) + '<br>';
+      }
+      if (limpio(st.h2h_resumen)) h += '<span style="color:var(--muted)"><b>H2H:</b> ' + esc(limpio(st.h2h_resumen)) + '</span>';
       h += '</div>';
     }
     if (tend.length) {
       h += '<div class="bx y1"><h4>⚡ Eventos y claves del partido</h4>' + tend.map(function (t) { return "• " + esc(t); }).join("<br>") + '</div>';
     }
-    var aus = arr(baj.ausencias);
+    if (jugClave.length) {
+      h += '<div class="bx b1"><h4>🌟 Jugadores clave y titulares</h4>' + jugClave.map(function (j) { return "• " + esc(j); }).join("<br>") + '</div>';
+    }
+    var aus = extraerTextoBajas(baj);
     if (aus.length) {
       h += '<div class="bx r1"><h4>🏥 Bajas reportadas</h4>' + aus.map(function (a) { return "⚠️ " + esc(a); }).join("<br>") + '</div>';
     }
-    if (!limpio(vis.forma_reciente) && !limpio(loc.forma_reciente) && !tend.length && !aus.length) {
+    if (!hayForma && !tend.length && !jugClave.length && !aus.length) {
       h += '<div class="teaser">📝 <strong>Resumen del partido</strong><br>Marcador y estado sincronizados en tiempo real. Al activarse el análisis IA del día verás aquí forma, claves y resumen.</div>';
     }
   } else if (S.modalTab === "cuotas") {
@@ -632,16 +654,33 @@ function abrirFicha(id, tab) {
     if (lock) {
       h += '<div class="teaser">🔒 <strong>Mercado exacto + justificación IA bajo llave</strong><br>Las probabilidades son públicas. La jugada recomendada, mercados exactos y razonamiento cuantitativo están en Zona VIP.<br><br><button class="btn" data-act="vip">🔓 Desbloquear Zona VIP</button></div>';
     } else if (!p.solo_marcador && (pl || pv || pm)) {
+      var resEj = limpio(ana.resumen_ejecutivo);
+      if (resEj) h += '<div class="bx y1"><h4>📌 Resumen ejecutivo IA</h4>' + esc(resEj) + '</div>';
       var cad = limpio(ana.cadena_razonamiento_quant);
       if (cad) h += '<div class="bx g1"><h4>🧠 Justificación IA</h4>' + esc(cad) + '</div>';
-      var m1 = [["🏆 Ganador:", mer.ganador_directo], ["🎯 Hándicap:", mer.handicap], ["📈 Totales:", mer.totales], ["🌟 Jugador:", mer.player_prop]].filter(function (x) { return limpio(x[1]); });
+      var diag = limpio(ana.seccion4_diagnostico_tactico);
+      var matchK = limpio(ana.seccion5_matchup_clave);
+      if (diag || matchK) {
+        h += '<div class="bx b1"><h4>⚔️ Diagnóstico táctico y duelo clave</h4>';
+        if (diag) h += esc(diag) + (matchK ? '<br><br>' : '');
+        if (matchK) h += '<b>Duelo clave:</b> ' + esc(matchK);
+        h += '</div>';
+      }
+      var m1 = [
+        ["🏆 Ganador:", mer.ganador_directo],
+        ["🎯 Hándicap:", mer.handicap],
+        ["📈 Totales:", mer.totales],
+        ["⚽ Ambos anotan:", mer.ambos_anotan],
+        ["🌟 Jugador:", mer.player_prop]
+      ].filter(function (x) { return limpio(x[1]); });
       if (m1.length) h += '<div class="bx y1"><h4>📊 Mercados IA</h4>' + m1.map(function (x) { return "<b>" + x[0] + "</b> " + esc(limpio(x[1])); }).join("<br>") + '</div>';
       var cj = limpio(mer.como_jugar_el_partido);
       if (cj) h += '<div class="bx g1"><h4>🎯 Cómo jugar este partido</h4>' + esc(cj) + '</div>';
       var pick = limpio(pron.pick_recomendado) || limpio(d.marcador_estimado) || limpio(d.pick);
+      var mktTag = limpio(pron.mercado);
       if (pick) {
-        h += '<div class="foot"><span>🎯 Pick: <strong style="color:var(--gold)">' + esc(pick) + '</strong></span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
-      } else if (!cad && !m1.length && !cj) {
+        h += '<div class="foot"><span>🎯 ' + (mktTag ? '<span class="leg-mkt">' + esc(mktTag) + '</span>' : 'Pick: ') + '<strong style="color:var(--gold)">' + esc(pick) + '</strong></span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
+      } else if (!resEj && !cad && !diag && !matchK && !m1.length && !cj) {
         var favEq = pv >= pl ? d.away : d.home;
         var favProb = Math.max(pv, pl, pm);
         h += '<div class="bx g1"><h4>👑 Lectura IA</h4>Tendencia estadística favorable para <b>' + esc(favEq) + '</b> (' + favProb + '% de probabilidad estimada).</div>';
@@ -659,7 +698,7 @@ function abrirFicha(id, tab) {
     var acLiga = evalLiga.filter(function (m) { return m.resultado_ia === "ACIERTO"; }).length;
     if (evalLiga.length) {
       var pctLiga = Math.round(100 * acLiga / evalLiga.length);
-      h += '<div class="bx g1"><h4>🎯 Rendimiento IA en ' + esc(d.league) + '</h4>Aciertos de ganador: <b>' + acLiga + '/' + evalLiga.length + ' (' + pctLiga + '%)</b> en los partidos finalizados cargados.</div>';
+      h += '<div class="bx g1"><h4>🎯 Rendimiento IA en ' + esc(d.league) + '</h4>Aciertos verificados: <b>' + acLiga + '/' + evalLiga.length + ' (' + pctLiga + '%)</b> en los partidos finalizados cargados.</div>';
     }
 
     /* Últimos resultados de ambos equipos */
@@ -720,7 +759,7 @@ function renderNoticias(c) {
   dia().forEach(function (p) {
     if (p.solo_marcador) return;
     var pub = p.analisis_publico || {}, ana = p.analisis || {};
-    var baj = arr((ana.seccion2_bajas || pub.seccion2_bajas || {}).ausencias);
+    var baj = extraerTextoBajas(ana.seccion2_bajas || pub.seccion2_bajas);
     var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
     var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
 
@@ -781,7 +820,8 @@ function renderRes(c) {
   c.innerHTML = '<div class="lg"><div class="lh" style="cursor:default"><div class="lh-l"><span class="lh-title">📜 Resultados verificables (7 días)</span></div><span>' + fin.length + '</span></div>' + fin.map(function (p) {
     var lock = p.es_vip && !p.pick_gratis && !S.vipActiva && !S.vip[p.id];
     var pick = lock ? "Pick VIP (oculto)" : (limpio(p.pick) || limpio(((p.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "—");
-    return '<div class="rr" style="cursor:pointer" data-id="' + esc(p.id) + '"><span><b>' + esc(p.fecha) + '</b> · ' + esc(p.away) + ' ' + esc(p.goles_visitante) + ' - ' + esc(p.goles_local) + ' ' + esc(p.home) + '<br><span style="color:var(--muted);font-size:.85em">' + esc(pick) + ' · ' + num(p.prob_max) + '%</span></span><span class="b ' + (p.resultado_ia === "ACIERTO" ? "hit" : "miss") + '">' + (p.resultado_ia === "ACIERTO" ? "✅ GANADOR" : "❌ FALLÓ") + '</span></div>';
+    var tipo = limpio(p.acierto_tipo);
+    return '<div class="rr" style="cursor:pointer" data-id="' + esc(p.id) + '"><span><b>' + esc(p.fecha) + '</b> · ' + esc(p.away) + ' ' + esc(p.goles_visitante) + ' - ' + esc(p.goles_local) + ' ' + esc(p.home) + '<br><span style="color:var(--muted);font-size:.85em">' + esc(pick) + (tipo && tipo !== "GANADOR" ? ' [' + esc(tipo) + ']' : '') + ' · ' + num(p.prob_max) + '%</span></span><span class="b ' + (p.resultado_ia === "ACIERTO" ? "hit" : "miss") + '">' + (p.resultado_ia === "ACIERTO" ? "✅ ACIERTO" : "❌ FALLÓ") + '</span></div>';
   }).join("") + '</div>';
 }
 
@@ -867,6 +907,15 @@ $("#mMatch").addEventListener("click", function (e) {
   if ((el = t.closest("[data-share]"))) { compartir(el.getAttribute("data-share")); return; }
 });
 
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") {
+    $("#mMatch").classList.remove("show");
+    S.modalId = null;
+    $("#mPago").classList.remove("show");
+    $("#mSop").classList.remove("show");
+  }
+});
+
 $("#pills").addEventListener("click", function (e) { var p = e.target.closest(".pill"); if (!p) return; S.dep = p.getAttribute("data-d"); render(); });
 $("#tabs").addEventListener("click", function (e) { var t = e.target.closest(".tab"); if (!t) return; $$(".tab").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); S.est = t.getAttribute("data-e"); render(); });
 $("#q").addEventListener("input", function (e) { S.q = e.target.value.toLowerCase(); render(); });
@@ -896,7 +945,10 @@ function aplicarVIP(clave, j) {
   var b = $("#parlay");
   if (S.parlay && S.parlay.patas) {
     b.classList.remove("hidden");
-    b.innerHTML = '<h3>🎰 Combinada del Día · ' + num(S.parlay.prob_combinada) + '%</h3>' + S.parlay.patas.map(function (l) { return '<div class="leg">🔥 ' + esc(l.away) + ' vs ' + esc(l.home) + ' → <b>' + esc(l.pick) + '</b> (' + num(l.prob) + '%)</div>'; }).join("") + '<p style="font-size:.75em;color:var(--muted);margin-top:6px">Combinada de riesgo: la probabilidad conjunta es menor que cada pata. Juega con responsabilidad.</p>';
+    b.innerHTML = '<h3>🎰 Combinada del Día (' + S.parlay.patas.length + ' jugadas) · ' + num(S.parlay.prob_combinada) + '% prom.</h3>' + S.parlay.patas.map(function (l) {
+      var mkt = limpio(l.mercado);
+      return '<div class="leg">🔥 ' + esc(l.away) + ' vs ' + esc(l.home) + ' → ' + (mkt ? '<span class="leg-mkt">' + esc(mkt) + '</span>' : '') + '<b>' + esc(l.pick) + '</b> (' + num(l.prob) + '%)</div>';
+    }).join("") + '<p style="font-size:.75em;color:var(--muted);margin-top:6px">Combinada multi-mercado de riesgo: la probabilidad conjunta es menor que cada pata. Juega con responsabilidad.</p>';
   } else b.classList.add("hidden");
   render();
   if (S.modalId) abrirFicha(S.modalId, S.modalTab);
@@ -936,7 +988,13 @@ $("#bSop").onclick = function () {
   $("#sTg").href = "https://t.me/KromoScoreBot"; $("#sCa").href = "https://t.me/KromoScoreOficial";
   $("#mSop").classList.add("show");
 };
-$$("[data-close]").forEach(function (b) { b.onclick = function () { document.getElementById(b.getAttribute("data-close")).classList.remove("show"); }; });
+$$(".ov").forEach(function (ov) {
+  ov.addEventListener("click", function (e) {
+    if (e.target === ov || e.target.closest("[data-close]")) {
+      ov.classList.remove("show");
+    }
+  });
+});
 $$(".ptb").forEach(function (t) { t.onclick = function () { $$(".ptb").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); }); document.getElementById(t.getAttribute("data-p")).classList.remove("hidden"); }; });
 $$("[data-cp]").forEach(function (b) { b.onclick = function () { var t = document.getElementById(b.getAttribute("data-cp")).textContent; if (navigator.clipboard) navigator.clipboard.writeText(t); toast("📋 Copiado: " + t); }; });
 function metodo() { return !$("#pU").classList.contains("hidden") ? "usdt_bep20" : !$("#pM").classList.contains("hidden") ? "pago_movil" : "binance"; }
@@ -970,7 +1028,8 @@ $("#bPay").onclick = function () {
       var j = x.j;
       var comando = "/clave " + (j.referencia || ref) + " " + ($("#mail").value.trim() || $("#tel").value.trim());
       var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=" + encodeURIComponent("https://t.me/KromoScoreBot");
-      var html = '<div style="text-align:center;padding:24px 16px">'
+      var html = '<button class="x" data-close="mPago">✕</button>'
+        + '<div style="text-align:center;padding:24px 16px">'
         + '<div style="font-size:3em;margin-bottom:8px">✅</div>'
         + '<h2 style="color:var(--gold);margin-bottom:8px">¡Pago reportado!</h2>'
         + '<p style="color:var(--muted);margin-bottom:16px;font-size:.9em">Referencia: <b style="color:var(--text)">' + esc(j.referencia || ref) + '</b></p>'
