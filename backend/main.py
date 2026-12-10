@@ -2,7 +2,7 @@
 KromoScore · backend/main.py · v5.4
 - full : MLB, NHL, NBA, NFL, Fútbol, LVBP + últimos 5 reales + promedios + lesiones + momios.
 - vivo : solo marcadores (0 llamadas IA).
-- Enriquecimiento con The Odds API / API-Sports solo en partidos top/VIP.
+- Enriquecimiento con The Odds API (markets="h2h") / API-Sports solo en partidos top/VIP.
 """
 import os
 import sys
@@ -343,7 +343,7 @@ def _consultar_odds_api_liga(liga):
     try:
         r = requests.get(
             f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
-            params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american"},
+            params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h", "oddsFormat": "american"},
             timeout=12,
         )
         if r.ok:
@@ -357,7 +357,7 @@ def _consultar_odds_api_liga(liga):
 
 
 def _enriquecer_top_partidos(partidos):
-    """Enriquece únicamente los partidos top/VIP con últimos 5 reales, The Odds API y API-Sports."""
+    """Enriquece únicamente los partidos top/VIP con The Odds API (h2h) y API-Sports."""
     candidatos = [p for p in partidos if not p.get("solo_marcador") and p.get("estado") != "FINALIZADO"]
     hoy_str = datetime.now(VZLA).strftime("%Y-%m-%d")
 
@@ -383,13 +383,6 @@ def _enriquecer_top_partidos(partidos):
         if p["game_id"] not in enriquecer_ids:
             continue
         liga = p.get("league", "")
-        ruta = ESPN_LIGAS.get(liga, "")
-        if ruta:
-            for lado_key in ("datos_local", "datos_visitante"):
-                dl = p.get(lado_key) or {}
-                if not dl.get("ultimos_5_juegos"):
-                    # Intenta poblar últimos 5 si aún estaba vacío
-                    pass
 
         if ODDS_API_KEY and liga in ODDS_SPORTS_MAP:
             eventos_odds = _consultar_odds_api_liga(liga)
