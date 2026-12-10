@@ -1,8 +1,9 @@
 """
-KromoScore · backend/autoaprendizaje.py · v2.0
-- Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga.
-- Hace 1 sola llamada a Gemini por liga con response_mime_type="application/json".
-- Ordena siempre Local vs Visitante y guarda 1-2 lecciones accionables (<=200 chars) en lecciones_liga.
+KromoScore · backend/autoaprendizaje.py · v2.1 (Súper Versión Fusionada)
+- Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga en matches e historial.
+- Recupera el análisis previo desde matches o matches_vip (incluyendo marcador_estimado y razonamiento).
+- Hace 1 sola llamada a Gemini por liga con response_mime_type="application/json" y orden Local vs Visitante.
+- Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga> bajo la clave "lecciones".
 - Freno inmediato (break) ante error 429 / RESOURCE_EXHAUSTED sin marcar los pendientes.
 """
 import os
@@ -22,6 +23,8 @@ log = logging.getLogger("autoaprendizaje")
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
 PAUSA_ENTRE_LIGAS = float(os.environ.get("PAUSA_ENTRE_IA", "5"))
+MAX_FALLOS_POR_LIGA = 10
+MAX_LECCIONES = 8
 
 raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
 if not raw_creds:
@@ -53,6 +56,9 @@ def _extraer_lista_json(texto):
         t = t.strip("`")
         if t.lower().startswith("json"):
             t = t[4:]
+    ini, fin = t.find("["), t.rfind("]")
+    if ini != -1 and fin > ini:
+        t = t[ini:fin + 1]
     data = json.loads(t)
     if isinstance(data, dict):
         data = data.get("lecciones") or []
@@ -60,15 +66,33 @@ def _extraer_lista_json(texto):
         return []
     salida = []
     for item in data[:2]:
-        s = str(item or "").strip()
-        if s:
-            salida.append(s[:200])
+        s = " ".join(str(item or "").strip().strip('"').strip("'").split())
+        if len(s) >= 20:
+            salida.append(s[:220])
     return salida
+
+
+def _obtener_analisis_y_marcador(d, gid):
+    analisis = d.get("analisis")
+    marcador_est = d.get("marcador_estimado", "")
+    if not analisis:
+        try:
+            v = db.collection("matches_vip").document(gid).get()
+            if v.exists:
+                vd = v.to_dict() or {}
+                analisis = vd.get("analisis")
+                marcador_est = marcador_est or vd.get("marcador_estimado", "")
+        except Exception:
+            pass
+    if not marcador_est and isinstance(analisis, dict):
+        marcador_est = (analisis.get("seccion7_pronostico") or {}).get("marcador_estimado", "")
+    return analisis or {}, marcador_est
 
 
 def recolectar_fallos_por_liga():
     """Busca fallos recientes en matches e historial sin lección procesada y los agrupa por liga."""
     por_liga = {}
+    sin_analisis = []
     vistos = set()
     limite_fecha = (datetime.now(VZLA) - timedelta(days=7)).strftime("%Y-%m-%d")
 
@@ -84,7 +108,15 @@ def recolectar_fallos_por_liga():
                 continue
             vistos.add(gid)
 
+            analisis, marcador_est = _obtener_analisis_y_marcador(d, gid)
+            if not analisis and col == "matches":
+                sin_analisis.append(gid)
+                continue
+
+            pron = (analisis or {}).get("seccion7_pronostico") or {}
+            razon = " ".join(str((analisis or {}).get("cadena_razonamiento_quant", "")).split())[:350]
             liga = (d.get("league") or d.get("sport") or "GENERAL").strip()
+
             por_liga.setdefault(liga, []).append({
                 "game_id": gid,
                 "fecha": fecha,
@@ -94,33 +126,44 @@ def recolectar_fallos_por_liga():
                 "away": d.get("away", "Visitante"),
                 "goles_local": d.get("goles_local", "-"),
                 "goles_visitante": d.get("goles_visitante", "-"),
+                "marcador_estimado": marcador_est,
                 "prob_local": d.get("prob_local", 0),
                 "prob_empate": d.get("prob_empate", 0),
                 "prob_visitante": d.get("prob_visitante", 0),
-                "pick": d.get("pick") or ((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""),
+                "pick": d.get("pick") or pron.get("pick_recomendado", ""),
+                "razon_previa": razon,
             })
-    return por_liga
+
+    return por_liga, sin_analisis
 
 
 def generar_lecciones_liga(liga, fallos):
     """Ejecuta 1 sola llamada a Gemini para extraer 1-2 lecciones cuantitativas por liga."""
     resumen_fallos = []
-    for f in fallos[:10]:
-        resumen_fallos.append(
+    for f in fallos[:MAX_FALLOS_POR_LIGA]:
+        linea = (
             f"- {f['fecha']} | Local: {f['home']} vs Visitante: {f['away']} | "
-            f"Marcador final (Local-Visitante): {f['goles_local']}-{f['goles_visitante']} | "
-            f"Probabilidades IA (1/X/2): {f['prob_local']}% / {f['prob_empate']}% / {f['prob_visitante']}% | "
-            f"Pick: {f['pick'] or 'Ganador directo'}"
+            f"Marcador final (Local-Visitante): {f['goles_local']}-{f['goles_visitante']}"
         )
+        if f.get("marcador_estimado"):
+            linea += f" | Marcador estimado: {f['marcador_estimado']}"
+        linea += (
+            f" | Probabilidades IA (1/X/2): {f['prob_local']}% / {f['prob_empate']}% / {f['prob_visitante']}%"
+            f" | Pick: {f['pick'] or 'Ganador directo'}"
+        )
+        if f.get("razon_previa"):
+            linea += f" | Síntesis previa: {f['razon_previa']}"
+        resumen_fallos.append(linea)
 
     prompt = (
         f"Eres un Head Quant auditor de modelos deportivos especializado en {liga}.\n"
         f"Analiza estos pronósticos fallidos recientes (siempre en orden Local vs Visitante):\n"
         + "\n".join(resumen_fallos)
-        + "\n\nIdentifica sesgos recurrentes (ej. sobrevalorar localía, ignorar bajas, subestimar empates o rachas) "
-        "y devuelve ÚNICAMENTE un arreglo JSON de strings con 1 o 2 lecciones cortas, concretas y accionables "
-        "(máximo 200 caracteres cada una) para mejorar los próximos pronósticos de esta liga. "
-        'Ejemplo de formato exacto: ["Lección 1...", "Lección 2..."]'
+        + "\n\nIdentifica sesgos recurrentes (ej. sobrevalorar localía, ignorar bajas, subestimar empates, "
+          "proyectar mal el marcador o ignorar rachas) y devuelve ÚNICAMENTE un arreglo JSON de strings con "
+          "1 o 2 lecciones cortas, concretas y accionables (mínimo 20 y máximo 220 caracteres cada una) "
+          "para mejorar los próximos pronósticos de esta liga. Sin comillas extras ni texto fuera del JSON.\n"
+          'Ejemplo de formato exacto: ["Lección 1...", "Lección 2..."]'
     )
 
     config = types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
@@ -129,10 +172,17 @@ def generar_lecciones_liga(liga, fallos):
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.0 · modelo={MODELO_IA}")
-    por_liga = recolectar_fallos_por_liga()
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.1 · modelo={MODELO_IA}")
+    por_liga, sin_analisis = recolectar_fallos_por_liga()
+
+    for gid in sin_analisis:
+        try:
+            db.collection("matches").document(gid).set({"leccion_hecha": True}, merge=True)
+        except Exception:
+            pass
+
     if not por_liga:
-        log.info("✅ No hay fallos pendientes por auditar.")
+        log.info("✅ No hay fallos con análisis pendientes por auditar.")
         return
 
     ligas_procesadas = 0
@@ -148,7 +198,7 @@ def main():
             for lec in nuevas:
                 if lec not in combinadas:
                     combinadas.append(lec)
-            combinadas = combinadas[-8:]
+            combinadas = combinadas[-MAX_LECCIONES:]
 
             ref.set({
                 "league": liga,
