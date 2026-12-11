@@ -20,8 +20,8 @@
   --panel:#061E2B;
   --card:#0B2736;
   --card2:#0F3245;
-  --gold:#F5B800;
-  --green:#00E676;
+  --gold:#f59e0b;
+  --green:#10b981;
   --red:#FF0046;
   --amber:#FBBF24;
   --cyan:#38BDF8;
@@ -38,7 +38,7 @@ body.light{
   --panel:#FFFFFF;
   --card:#F8FAFC;
   --card2:#E2E8F0;
-  --gold:#C88A00;
+  --gold:#d97706;
   --green:#059669;
   --red:#E11D48;
   --amber:#D97706;
@@ -62,47 +62,47 @@ body.modal-open{overflow:hidden}
 .nav{background:var(--top);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:120}
 .nav-in{max-width:960px;margin:0 auto;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0}
-.brand-bolt{font-size:1.15em;line-height:1;filter:drop-shadow(0 0 8px rgba(245,184,0,.75))}
+.brand-bolt{font-size:1.15em;line-height:1;filter:drop-shadow(0 0 8px rgba(245,158,11,.75))}
 .brand h1{font-size:1.22em;font-weight:900;letter-spacing:-.04em;white-space:nowrap;color:#FFFFFF}
 body.light .brand h1{color:#0F172A}
-.brand-score{background:linear-gradient(90deg,#F5B800 0%,#7CE86A 50%,#00E676 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.ia{background:rgba(0,230,118,.14);color:var(--green);font-size:.63em;font-weight:900;padding:2px 8px;border-radius:999px;border:1px solid rgba(0,230,118,.65);box-shadow:0 0 10px rgba(0,230,118,.28);letter-spacing:.4px}
+.brand-score{background:linear-gradient(90deg,var(--gold) 0%,#7CE86A 50%,var(--green) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ia{background:rgba(16,185,129,.14);color:var(--green);font-size:.63em;font-weight:900;padding:2px 8px;border-radius:999px;border:1px solid rgba(16,185,129,.65);box-shadow:0 0 10px rgba(16,185,129,.28);letter-spacing:.4px}
 .live{display:flex;align-items:center;gap:4px;font-size:.64em;background:rgba(255,0,70,.16);color:var(--red);padding:3px 7px;border-radius:20px;font-weight:800;border:1px solid rgba(255,0,70,.35);white-space:nowrap}
 .dot{width:6px;height:6px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite}
 .nav-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes goalBlink{
-  0%,100%{background:rgba(0,230,118,.12);color:var(--green)}
-  50%{background:rgba(0,230,118,.42);color:var(--text)}
+  0%,100%{background:rgba(16,185,129,.12);color:var(--green)}
+  50%{background:rgba(16,185,129,.42);color:var(--text)}
 }
 @keyframes favAlertGlow{
-  0%,100%{box-shadow:0 0 0 0 rgba(0,230,118,.45);border-color:var(--green)}
-  50%{box-shadow:0 0 18px 2px rgba(245,184,0,.45);border-color:var(--gold)}
+  0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,.45);border-color:var(--green)}
+  50%{box-shadow:0 0 18px 2px rgba(245,158,11,.45);border-color:var(--gold)}
 }
 .goal-flash{animation:goalBlink .85s ease-in-out 6;border-radius:4px;padding:0 4px}
-.m.fav-goal-alert{animation:favAlertGlow 1.1s ease-in-out 5;background:rgba(0,230,118,.08)}
+.m.fav-goal-alert{animation:favAlertGlow 1.1s ease-in-out 5;background:rgba(16,185,129,.08)}
 
-.btn{background:linear-gradient(135deg,var(--gold),#FF9900);color:#00141E;border:none;padding:8px 12px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.78em;min-height:36px;transition:filter .15s,transform .1s;white-space:nowrap}
+.btn{background:linear-gradient(135deg,var(--gold),#D97706);color:#00141E;border:none;padding:8px 12px;border-radius:8px;font-weight:800;cursor:pointer;font-size:.78em;min-height:36px;transition:filter .15s,transform .1s;white-space:nowrap}
 .btn:hover{filter:brightness(1.05)}
 .btn:active{transform:scale(.98)}
 .btn:disabled{opacity:.6;cursor:wait}
-.btn-free{background:linear-gradient(135deg,var(--green),#00C853);color:#00141E;border:none;padding:8px 14px;border-radius:8px;font-weight:900;cursor:pointer;font-size:.82em;box-shadow:0 3px 12px rgba(0,230,118,.24);min-height:38px;transition:filter .15s}
+.btn-free{background:linear-gradient(135deg,var(--green),#059669);color:#00141E;border:none;padding:8px 14px;border-radius:8px;font-weight:900;cursor:pointer;font-size:.82em;box-shadow:0 3px 12px rgba(16,185,129,.24);min-height:38px;transition:filter .15s}
 .btn-free:hover{filter:brightness(1.06)}
 .btn2{background:var(--card);color:var(--text);border:1px solid var(--border);padding:7px 10px;border-radius:8px;font-weight:700;cursor:pointer;font-size:.76em;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:36px;transition:border-color .15s,color .15s;white-space:nowrap}
 .btn2:hover{border-color:var(--gold);color:var(--gold)}
-.btn2.sound-on{border-color:var(--green);color:var(--green);background:rgba(0,230,118,.1)}
+.btn2.sound-on{border-color:var(--green);color:var(--green);background:rgba(16,185,129,.1)}
 .btn2.sound-off{opacity:.72}
 .btn-sm{background:var(--card2);color:var(--text);border:1px solid var(--border);padding:5px 9px;border-radius:7px;font-size:.71em;font-weight:800;cursor:pointer;white-space:nowrap;min-height:30px}
 .btn-sm:hover{border-color:var(--green);color:var(--green)}
 
 /* Banner Promocional Compacto */
 .promo-wrap{max-width:960px;margin:8px auto 0;padding:0 10px}
-.promo-banner{background:linear-gradient(135deg,#071A2B 0%,#040A10 100%);border:1px solid rgba(0,230,118,.52);box-shadow:0 4px 18px rgba(0,0,0,.35),0 0 12px rgba(245,184,0,.12);border-radius:11px;padding:9px 12px;max-height:126px;display:flex;justify-content:space-between;align-items:center;gap:10px;overflow:hidden}
+.promo-banner{background:linear-gradient(135deg,#071A2B 0%,#040A10 100%);border:1px solid rgba(16,185,129,.52);box-shadow:0 4px 18px rgba(0,0,0,.35),0 0 12px rgba(245,158,11,.12);border-radius:11px;padding:9px 12px;max-height:126px;display:flex;justify-content:space-between;align-items:center;gap:10px;overflow:hidden}
 body.light .promo-banner{background:linear-gradient(135deg,#0F172A 0%,#090D16 100%);color:#F8FAFC}
 .promo-copy{min-width:0;flex:1}
 .promo-title{font-size:.86em;font-weight:900;color:#FFFFFF;line-height:1.22;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .promo-sub{font-size:.72em;color:#CBD5E1;line-height:1.28;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.promo-cta{background:linear-gradient(135deg,var(--green) 0%,var(--gold) 100%);color:#00141E;border:none;border-radius:8px;padding:7px 11px;font-size:.74em;font-weight:900;cursor:pointer;white-space:nowrap;flex:none;min-height:34px;box-shadow:0 2px 10px rgba(0,230,118,.25)}
+.promo-cta{background:linear-gradient(135deg,var(--green) 0%,var(--gold) 100%);color:#00141E;border:none;border-radius:8px;padding:7px 11px;font-size:.74em;font-weight:900;cursor:pointer;white-space:nowrap;flex:none;min-height:34px;box-shadow:0 2px 10px rgba(16,185,129,.25)}
 .promo-cta:hover{filter:brightness(1.07)}
 @media(max-width:520px){
   .promo-banner{padding:8px 10px;max-height:118px;gap:8px}
@@ -140,7 +140,7 @@ body.light .promo-banner{background:linear-gradient(135deg,#0F172A 0%,#090D16 10
 .wrap{max-width:960px;margin:0 auto;padding:10px 10px calc(92px + var(--safe-b))}
 
 /* Notificación visual destacada de cambio en Favoritos */
-.fav-alert-banner{background:linear-gradient(135deg,rgba(0,230,118,.2),rgba(245,184,0,.16));border:2px solid var(--green);border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;animation:favAlertGlow 1.1s ease-in-out 5}
+.fav-alert-banner{background:linear-gradient(135deg,rgba(16,185,129,.2),rgba(245,158,11,.16));border:2px solid var(--green);border-radius:12px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;animation:favAlertGlow 1.1s ease-in-out 5}
 .fav-alert-main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .fav-alert-tag{font-size:.68em;font-weight:900;color:var(--green);letter-spacing:.35px;text-transform:uppercase}
 .fav-alert-txt{font-size:.85em;font-weight:900;color:var(--text);line-height:1.3}
@@ -148,10 +148,10 @@ body.light .promo-banner{background:linear-gradient(135deg,#0F172A 0%,#090D16 10
 .fav-alert-acts{display:flex;gap:6px;align-items:center;flex:none}
 
 /* Barra Favoritos */
-.fav-bar{background:var(--panel);border:1px solid rgba(245,184,0,.45);border-radius:10px;padding:8px 11px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78em}
+.fav-bar{background:var(--panel);border:1px solid rgba(245,158,11,.45);border-radius:10px;padding:8px 11px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78em}
 .fav-bar b{color:var(--gold)}
 .fav-live{background:rgba(255,0,70,.16);color:var(--red);border:1px solid rgba(255,0,70,.35);padding:2px 7px;border-radius:12px;font-size:.8em;font-weight:800}
-.fav-bell{background:rgba(0,230,118,.15);color:var(--green);border:1px solid var(--green);padding:2px 7px;border-radius:12px;font-size:.76em;font-weight:800}
+.fav-bell{background:rgba(16,185,129,.15);color:var(--green);border:1px solid var(--green);padding:2px 7px;border-radius:12px;font-size:.76em;font-weight:800}
 
 /* Filtros y fecha */
 .filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none;align-items:center;-webkit-overflow-scrolling:touch}
@@ -165,23 +165,23 @@ body.light .promo-banner{background:linear-gradient(135deg,#0F172A 0%,#090D16 10
 body.light .fecha button,body.light .fecha input{color-scheme:light}
 .fecha button:hover{border-color:var(--gold);color:var(--gold)}
 .f-lbl{font-size:.74em;color:var(--gold);font-weight:800;padding:0 2px}
-.acc{background:rgba(0,230,118,.12);border:1px solid rgba(0,230,118,.4);color:var(--green);padding:5px 9px;border-radius:8px;font-size:.73em;font-weight:800}
+.acc{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.4);color:var(--green);padding:5px 9px;border-radius:8px;font-size:.73em;font-weight:800}
 .search-wrap{position:relative;display:flex;align-items:center;flex:1;min-width:140px}
 .q{background:var(--top);border:1px solid var(--border);color:var(--text);padding:8px 34px 8px 11px;border-radius:8px;font-size:16px;outline:none;width:100%;min-height:38px}
 .q:focus{border-color:var(--gold)}
 .q-clear{position:absolute;right:8px;background:var(--card2);border:none;color:var(--muted);width:22px;height:22px;border-radius:50%;font-size:.75em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 
 /* Sección Banqueros (+75%) */
-.bankers-sec{background:linear-gradient(135deg,rgba(0,230,118,.08),var(--panel));border:1px solid rgba(0,230,118,.45);border-radius:12px;padding:10px;margin-bottom:10px}
+.bankers-sec{background:linear-gradient(135deg,rgba(16,185,129,.08),var(--panel));border:1px solid rgba(16,185,129,.45);border-radius:12px;padding:10px;margin-bottom:10px}
 .bankers-hdr{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap}
 .bankers-hdr h2{font-size:.88em;font-weight:900;color:var(--green);display:flex;align-items:center;gap:6px}
 .bankers-hdr span{font-size:.7em;color:var(--muted);font-weight:700}
 .bankers-grid{display:grid;grid-template-columns:1fr;gap:8px}
 @media(min-width:640px){.bankers-grid{grid-template-columns:repeat(2,1fr)}}
-.b-card{background:var(--card);border:1px solid rgba(0,230,118,.45);border-radius:10px;padding:10px;cursor:pointer;transition:transform .15s,border-color .15s;display:flex;flex-direction:column;gap:6px}
+.b-card{background:var(--card);border:1px solid rgba(16,185,129,.45);border-radius:10px;padding:10px;cursor:pointer;transition:transform .15s,border-color .15s;display:flex;flex-direction:column;gap:6px}
 .b-card:hover{transform:translateY(-1px);border-color:var(--green)}
 .b-top{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.69em;color:var(--muted);font-weight:800}
-.b-prob{background:rgba(0,230,118,.18);color:var(--green);border:1px solid var(--green);padding:2px 7px;border-radius:12px;font-size:.9em;font-weight:900;white-space:nowrap}
+.b-prob{background:rgba(16,185,129,.18);color:var(--green);border:1px solid var(--green);padding:2px 7px;border-radius:12px;font-size:.9em;font-weight:900;white-space:nowrap}
 .b-teams{display:flex;flex-direction:column;gap:4px;font-size:.84em;font-weight:800}
 .b-team{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .b-team-l{display:flex;align-items:center;gap:6px;min-width:0}
@@ -189,28 +189,28 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .b-stat{font-size:.73em;color:var(--gold);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Acordeón Combinada IA del Día (5 Selecciones) */
-.combo-box{background:linear-gradient(135deg,rgba(0,230,118,.11),rgba(245,184,0,.08) 58%,var(--panel));border:1px solid rgba(245,184,0,.48);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.combo-box{background:linear-gradient(135deg,rgba(16,185,129,.11),rgba(245,158,11,.08) 58%,var(--panel));border:1px solid rgba(245,158,11,.48);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .combo-hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .combo-title-wrap{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
 .combo-title{font-size:.87em;font-weight:900;color:var(--text);display:inline-flex;align-items:center;gap:5px}
-.combo-prob-tag{background:rgba(0,230,118,.16);color:var(--green);border:1px solid rgba(0,230,118,.45);padding:2px 8px;border-radius:12px;font-size:.72em;font-weight:900;white-space:nowrap}
-.combo-toggle{background:var(--card2);color:var(--gold);border:1px solid rgba(245,184,0,.5);padding:6px 10px;border-radius:8px;font-size:.73em;font-weight:800;cursor:pointer;min-height:32px;white-space:nowrap}
+.combo-prob-tag{background:rgba(16,185,129,.16);color:var(--green);border:1px solid rgba(16,185,129,.45);padding:2px 8px;border-radius:12px;font-size:.72em;font-weight:900;white-space:nowrap}
+.combo-toggle{background:var(--card2);color:var(--gold);border:1px solid rgba(245,158,11,.5);padding:6px 10px;border-radius:8px;font-size:.73em;font-weight:800;cursor:pointer;min-height:32px;white-space:nowrap}
 .combo-toggle:hover{border-color:var(--gold);background:var(--card)}
 .combo-body{margin-top:9px;padding-top:8px;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:6px}
 .combo-row{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78em}
 .combo-match{font-weight:800;color:var(--text);min-width:0;flex:1}
 .combo-match span{color:var(--muted);font-weight:700;font-size:.88em}
 .combo-right{display:flex;align-items:center;gap:7px;flex:none}
-.combo-mkt-green{background:rgba(0,230,118,.15);color:var(--green);border:1px solid rgba(0,230,118,.42);padding:2px 8px;border-radius:6px;font-size:.71em;font-weight:900;white-space:nowrap}
-.combo-mkt-gold{background:rgba(245,184,0,.16);color:var(--gold);border:1px solid rgba(245,184,0,.45);padding:2px 8px;border-radius:6px;font-size:.71em;font-weight:900;white-space:nowrap}
+.combo-mkt-green{background:rgba(16,185,129,.15);color:var(--green);border:1px solid rgba(16,185,129,.42);padding:2px 8px;border-radius:6px;font-size:.71em;font-weight:900;white-space:nowrap}
+.combo-mkt-gold{background:rgba(245,158,11,.16);color:var(--gold);border:1px solid rgba(245,158,11,.45);padding:2px 8px;border-radius:6px;font-size:.71em;font-weight:900;white-space:nowrap}
 .combo-pct{color:var(--green);font-weight:900;font-size:.82em;min-width:38px;text-align:right}
-.combo-lock-box{background:rgba(245,184,0,.08);border:1px dashed var(--gold);border-radius:8px;padding:9px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76em}
+.combo-lock-box{background:rgba(245,158,11,.08);border:1px dashed var(--gold);border-radius:8px;padding:9px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76em}
 .combo-foot{margin-top:2px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .combo-note{font-size:.7em;color:var(--muted)}
 .combo-empty{font-size:.77em;color:var(--muted);padding:4px 0}
 
 /* Pick Gratis y VIP */
-.free-box{background:linear-gradient(135deg,rgba(0,230,118,.14),var(--panel));border:1px solid var(--green);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.free-box{background:linear-gradient(135deg,rgba(16,185,129,.14),var(--panel));border:1px solid var(--green);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .free-box h3{color:var(--green);font-size:.88em;margin-bottom:2px}
 .free-box p{color:var(--text);font-size:.76em}
 .free-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;max-width:100%}
@@ -218,15 +218,15 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 
 .vipb{background:linear-gradient(135deg,var(--card),var(--top));border:1px solid var(--gold);border-radius:10px;padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .vipb h2{color:var(--gold);font-size:.92em}.vipb p{color:var(--muted);font-size:.75em;line-height:1.35}.ok{color:var(--green)!important;font-weight:700}
-.vip-status-tag{display:inline-block;margin-top:4px;background:rgba(0,230,118,.14);color:var(--green);border:1px solid rgba(0,230,118,.4);border-radius:6px;padding:2px 7px;font-size:.88em;font-weight:800}
+.vip-status-tag{display:inline-block;margin-top:4px;background:rgba(16,185,129,.14);color:var(--green);border:1px solid rgba(16,185,129,.4);border-radius:6px;padding:2px 7px;font-size:.88em;font-weight:800}
 
-.parlay{background:linear-gradient(135deg,rgba(0,230,118,.1),rgba(245,184,0,.07));border:1px solid var(--green);border-radius:10px;padding:11px 12px;margin-bottom:10px}
+.parlay{background:linear-gradient(135deg,rgba(16,185,129,.1),rgba(245,158,11,.07));border:1px solid var(--green);border-radius:10px;padding:11px 12px;margin-bottom:10px}
 .parlay h3{color:var(--green);margin-bottom:6px;font-size:.9em}.leg{font-size:.8em;padding:5px 0;border-bottom:1px dashed var(--border);line-height:1.35}
-.leg-mkt{display:inline-block;background:rgba(245,184,0,.15);color:var(--gold);border:1px solid rgba(245,184,0,.35);font-size:.7em;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px}
+.leg-mkt{display:inline-block;background:rgba(245,158,11,.15);color:var(--gold);border:1px solid rgba(245,158,11,.35);font-size:.7em;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px}
 
 /* Liga y tarjetas */
 .lg{margin-bottom:10px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
-.lg.pinned{border-color:rgba(245,184,0,.55)}
+.lg.pinned{border-color:rgba(245,158,11,.55)}
 .lh{background:var(--card2);padding:8px 10px;font-size:.78em;font-weight:800;color:var(--text);display:flex;justify-content:space-between;align-items:center;cursor:pointer;gap:8px;min-height:42px}
 .lh-l{display:flex;align-items:center;gap:7px;min-width:0}
 .lh-sub{display:block;font-size:.7em;color:var(--muted);font-weight:700;text-transform:uppercase}
@@ -260,11 +260,11 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .b{padding:2px 5px;border-radius:4px;font-weight:800;font-size:.63em;white-space:nowrap}
 .bv{background:var(--gold);color:#00141E}.bg{background:var(--green);color:#00141E}
 .VERDE{background:var(--green);color:#00141E}.AMBAR{background:var(--amber);color:#00141E}.GRIS{background:var(--card2);color:var(--text)}
-.hit{background:rgba(0,230,118,.18);color:var(--green);border:1px solid var(--green)}.miss{background:rgba(255,0,70,.18);color:var(--red);border:1px solid var(--red)}
+.hit{background:rgba(16,185,129,.18);color:var(--green);border:1px solid var(--green)}.miss{background:rgba(255,0,70,.18);color:var(--red);border:1px solid var(--red)}
 
 .odds-col{display:flex;flex-direction:column;gap:2px;min-width:42px}
 .odd-box{background:var(--top);border:1px solid var(--border);border-radius:4px;padding:1px 4px;font-size:.63em;font-weight:800;color:var(--muted);display:flex;justify-content:space-between;gap:2px}
-.odd-box.top{background:rgba(245,184,0,.16);border-color:var(--gold);color:var(--text)}
+.odd-box.top{background:rgba(245,158,11,.16);border-color:var(--gold);color:var(--text)}
 .solo-tag{background:var(--top);border:1px solid var(--border);color:var(--muted);font-size:.62em;font-weight:700;padding:4px 5px;border-radius:5px;text-align:center}
 .star{font-size:1.25em;color:var(--muted);text-align:center;user-select:none;min-width:28px;min-height:36px;display:inline-flex;align-items:center;justify-content:center}.star.on{color:var(--gold)}
 
@@ -326,12 +326,6 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .dual-away-amber{background:var(--amber);height:100%;transition:width .25s ease}
 .stat-subnote{font-size:.69em;color:var(--muted);margin-top:4px}
 
-.prog-row{margin-bottom:8px}
-.prog-row:last-child{margin-bottom:0}
-.prog-top{display:flex;justify-content:space-between;font-size:.76em;font-weight:800;margin-bottom:4px;gap:6px}
-.prog-track{height:8px;background:var(--card);border-radius:99px;overflow:hidden;border:1px solid var(--border)}
-.prog-fill{height:100%;background:linear-gradient(90deg,var(--green),var(--gold));border-radius:99px}
-
 .props-grid{display:grid;grid-template-columns:1fr;gap:8px}
 @media(min-width:560px){.props-grid{grid-template-columns:1fr 1fr}}
 .prop-col{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px}
@@ -368,11 +362,11 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .pbx b{display:block;font-size:1.08em;color:var(--gold)}.pbx span{font-size:.7em;color:var(--muted)}
 .bx{border-radius:9px;padding:10px;margin-bottom:9px;font-size:.8em;line-height:1.45;border:1px solid}
 .bx h4{font-size:.7em;text-transform:uppercase;margin-bottom:4px;letter-spacing:.35px}
-.bx.g1{background:rgba(0,230,118,.08);border-color:rgba(0,230,118,.35)}.bx.g1 h4{color:var(--green)}
+.bx.g1{background:rgba(16,185,129,.08);border-color:rgba(16,185,129,.35)}.bx.g1 h4{color:var(--green)}
 .bx.r1{background:rgba(255,0,70,.08);border-color:rgba(255,0,70,.35)}.bx.r1 h4{color:var(--red)}
-.bx.y1{background:rgba(245,184,0,.09);border-color:rgba(245,184,0,.45)}.bx.y1 h4{color:var(--gold)}
+.bx.y1{background:rgba(245,158,11,.09);border-color:rgba(245,158,11,.45)}.bx.y1 h4{color:var(--gold)}
 .bx.b1{background:rgba(56,189,248,.08);border-color:rgba(56,189,248,.35)}.bx.b1 h4{color:var(--cyan)}
-.teaser{background:rgba(245,184,0,.07);border:1px dashed var(--gold);border-radius:9px;padding:13px;text-align:center;font-size:.82em;color:var(--muted);line-height:1.5}
+.teaser{background:rgba(245,158,11,.07);border:1px dashed var(--gold);border-radius:9px;padding:13px;text-align:center;font-size:.82em;color:var(--muted);line-height:1.5}
 .teaser strong{color:var(--gold)}
 .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--panel);border:1px solid var(--border);padding:9px 11px;border-radius:8px;font-size:.8em}
 
@@ -381,19 +375,46 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .guide-step:last-child{margin-bottom:0}
 .guide-step b{color:var(--gold);display:block;margin-bottom:2px;font-size:.96em}
 
+/* Modal Conversión Zona VIP */
+.vip-benefits{display:flex;flex-direction:column;gap:7px;margin:12px 0 14px}
+.vip-benefit{display:flex;align-items:flex-start;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:8px 10px;font-size:.79em;line-height:1.35}
+.vip-chk{color:var(--green);font-weight:900;font-size:1em;line-height:1.1;flex:none}
+.vip-plans{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:14px}
+@media(min-width:520px){.vip-plans{grid-template-columns:repeat(3,1fr)}}
+.vip-plan{background:var(--card);border:1px solid var(--border);border-radius:11px;padding:10px;cursor:pointer;transition:border-color .15s,transform .12s,background .15s;display:flex;flex-direction:column;justify-content:space-between;gap:5px;position:relative}
+.vip-plan:hover{border-color:var(--gold);transform:translateY(-1px)}
+.vip-plan.featured{border:2px solid var(--gold);background:linear-gradient(180deg,rgba(245,158,11,.13),var(--card))}
+.vip-plan.selected{box-shadow:0 0 0 2px rgba(16,185,129,.45);border-color:var(--green)}
+.vip-badge{display:inline-block;align-self:flex-start;font-size:.63em;font-weight:900;padding:2px 7px;border-radius:999px;letter-spacing:.35px;text-transform:uppercase}
+.vip-badge-gold{background:var(--gold);color:#00141E}
+.vip-badge-green{background:rgba(16,185,129,.18);color:var(--green);border:1px solid var(--green)}
+.vip-plan-name{font-size:.84em;font-weight:900;color:var(--text)}
+.vip-plan-desc{font-size:.72em;color:var(--muted);line-height:1.3}
+.vip-login-link{display:block;text-align:center;margin-top:11px;font-size:.78em;color:var(--muted);text-decoration:none;font-weight:700}
+.vip-login-link u{color:var(--gold)}
+
+/* Resumen Efectividad Historial 7D */
+.eff-summary{background:linear-gradient(135deg,rgba(16,185,129,.14),rgba(245,158,11,.08));border:1px solid rgba(16,185,129,.5);border-radius:11px;padding:11px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.eff-title{font-size:.86em;font-weight:900;color:var(--text)}
+.eff-sub{font-size:.73em;color:var(--muted);margin-top:2px}
+.eff-pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.eff-pill-g{background:rgba(16,185,129,.18);color:var(--green);border:1px solid var(--green);padding:3px 9px;border-radius:999px;font-size:.74em;font-weight:900}
+.eff-pill-y{background:rgba(245,158,11,.16);color:var(--gold);border:1px solid var(--gold);padding:3px 9px;border-radius:999px;font-size:.74em;font-weight:900}
+
 /* Noticias */
+.news-meta-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 11px;margin-bottom:8px;font-size:.73em;color:var(--muted)}
 .news-sec-hdr{display:flex;justify-content:space-between;align-items:center;margin:11px 0 7px;padding-bottom:5px;border-bottom:1px solid var(--border)}
 .news-sec-hdr:first-child{margin-top:0}
 .news-sec-hdr h3{font-size:.83em;font-weight:900;color:var(--text)}
 .news-sec-hdr span{font-size:.7em;color:var(--muted);font-weight:700}
 .news-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .news-card:hover{border-color:var(--gold);background:var(--card)}
-.news-ico{width:42px;height:42px;border-radius:10px;background:var(--top);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.news-ico{width:42px;height:42px;border-radius:10px;background:var(--top);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden;font-size:1.15em}
 .news-ico img{width:30px;height:30px;object-fit:contain}
 .news-tag{display:inline-block;font-size:.63em;font-weight:900;padding:2px 6px;border-radius:4px;margin-bottom:3px;text-transform:uppercase}
-.nt-ia{background:rgba(0,230,118,.15);color:var(--green)}
+.nt-ia{background:rgba(16,185,129,.15);color:var(--green)}
 .nt-inj{background:rgba(255,0,70,.16);color:var(--red)}
-.nt-vip{background:rgba(245,184,0,.16);color:var(--gold)}
+.nt-vip{background:rgba(245,158,11,.16);color:var(--gold)}
 .news-t{font-size:.86em;font-weight:800;color:var(--text);margin-bottom:2px;line-height:1.28}
 .news-p{font-size:.76em;color:var(--muted);line-height:1.38}
 
@@ -407,17 +428,17 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .inp:focus{border-color:var(--gold);outline:none}
 .kin{border-color:var(--gold);text-align:center;letter-spacing:2px;text-transform:uppercase;font-size:16px;font-weight:800}
 
-.fab{position:fixed;bottom:calc(14px + var(--safe-b));right:14px;background:linear-gradient(135deg,#00C853,#009624);color:#FFF;border:none;padding:11px 15px;border-radius:50px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(0,200,83,.38);z-index:90;font-size:.82em;min-height:42px}
+.fab{position:fixed;bottom:calc(14px + var(--safe-b));right:14px;background:linear-gradient(135deg,var(--green),#059669);color:#FFF;border:none;padding:11px 15px;border-radius:50px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(16,185,129,.38);z-index:90;font-size:.82em;min-height:42px}
 
-/* Modales de Pago, Guía y Soporte */
+/* Modales de Pago, VIP, Guía y Soporte */
 .ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:flex-end;padding:0;backdrop-filter:blur(2px)}
 .ov.show{display:flex}
 @media(min-width:680px){.ov{align-items:center;padding:14px}}
-.mb{background:var(--panel);border:1px solid var(--gold);border-radius:18px 18px 0 0;max-width:500px;width:100%;padding:16px 16px calc(20px + var(--safe-b));position:relative;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.mb{background:var(--panel);border:1px solid var(--gold);border-radius:18px 18px 0 0;max-width:520px;width:100%;padding:16px 16px calc(20px + var(--safe-b));position:relative;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 @media(min-width:680px){.mb{border-radius:16px;padding:22px}}
 .x{position:absolute;top:10px;right:12px;background:var(--card);border:1px solid var(--border);color:var(--muted);width:32px;height:32px;border-radius:50%;font-size:1.1em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .pt{display:flex;gap:6px;margin:11px 0}.ptb{flex:1;padding:9px 4px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;cursor:pointer;text-align:center;font-size:.75em;min-height:38px;display:inline-flex;align-items:center;justify-content:center}
-.ptb.on{border-color:var(--gold);background:rgba(245,184,0,.15);color:var(--gold)}
+.ptb.on{border-color:var(--gold);background:rgba(245,158,11,.15);color:var(--gold)}
 .pd{background:var(--top);padding:11px;border-radius:10px;border:1px dashed var(--gold);margin-bottom:10px;font-size:.82em;line-height:1.85;word-break:break-all}
 .cp{background:var(--card);color:var(--gold);border:1px solid var(--gold);padding:3px 8px;border-radius:6px;cursor:pointer;font-size:.78em;margin-left:4px;min-height:28px}
 .ft{text-align:center;padding:18px 12px calc(24px + var(--safe-b));color:var(--muted);font-size:.74em;border-top:1px solid var(--border);line-height:1.5}
@@ -544,6 +565,41 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
   <div class="match-sheet" id="mMatchBody"></div>
 </div>
 
+<!-- Modal Conversión Zona VIP -->
+<div class="ov" id="mVipModal" role="dialog" aria-modal="true"><div class="mb">
+  <div class="sheet-grab"></div>
+  <button type="button" class="x" data-close="mVipModal" aria-label="Cerrar">✕</button>
+  <h2 style="color:var(--gold);padding-right:36px;font-size:1.03em;line-height:1.28">👑 Pásate a KromoScore VIP — Pronósticos y Combinadas IA sin límites</h2>
+
+  <div class="vip-benefits">
+    <div class="vip-benefit"><span class="vip-chk">✓</span><div><b>1. Combinada IA Diaria (5 Jugadas):</b> Desbloquea las 5 selecciones mixtas más seguras cada día.</div></div>
+    <div class="vip-benefit"><span class="vip-chk">✓</span><div><b>2. Mercados Exactos y Justificación:</b> Accede a la jugada recomendada en todos los partidos y deportes.</div></div>
+    <div class="vip-benefit"><span class="vip-chk">✓</span><div><b>3. Alertas de Alta Probabilidad (+75%):</b> Detecta rápido las tendencias más fuertes de la jornada.</div></div>
+    <div class="vip-benefit"><span class="vip-chk">✓</span><div><b>4. Cobertura Total:</b> Fútbol top, Champions, Eliminatorias, NBA, MLB, LVBP, NFL y NHL sin restricciones.</div></div>
+  </div>
+
+  <div class="vip-plans" id="vipPlans">
+    <div class="vip-plan" data-plan="semanal">
+      <span class="vip-badge vip-badge-green">7 DÍAS</span>
+      <div class="vip-plan-name">Plan Semanal (7 Días)</div>
+      <div class="vip-plan-desc">Acceso total por 1 semana.</div>
+    </div>
+    <div class="vip-plan featured selected" data-plan="mensual">
+      <span class="vip-badge vip-badge-gold">MÁS ELEGIDO</span>
+      <div class="vip-plan-name">Plan Mensual (30 Días)</div>
+      <div class="vip-plan-desc">Cobertura completa todo el mes con mejor relación valor/tiempo.</div>
+    </div>
+    <div class="vip-plan" data-plan="trimestral">
+      <span class="vip-badge vip-badge-green">AHORRO VIP</span>
+      <div class="vip-plan-name">Plan Trimestral (90 Días)</div>
+      <div class="vip-plan-desc">Acceso extendido por 3 meses completos sin interrupciones.</div>
+    </div>
+  </div>
+
+  <button type="button" class="btn" id="btnDesbloquearVipAhora" style="width:100%;min-height:42px;font-size:.86em;background:linear-gradient(135deg,var(--green),#059669);color:#00141E">Desbloquear VIP Ahora</button>
+  <a href="#" class="vip-login-link" id="linkYaTengoCodigoVip">¿Ya tienes código VIP? <u>Inicia sesión aquí</u></a>
+</div></div>
+
 <!-- Modal Guía Rápida Parley -->
 <div class="ov" id="mGuia" role="dialog" aria-modal="true"><div class="mb">
   <div class="sheet-grab"></div>
@@ -572,7 +628,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
   <div class="sheet-grab"></div>
   <button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>
   <h2 style="color:var(--gold);padding-right:36px">💳 Pase VIP · <span class="monto">5 USDT</span></h2>
-  <p style="color:var(--muted);font-size:.8em;margin-top:6px">Paga, reporta tu pago aquí y recibirás tu clave. Usa tu correo o WhatsApp: los necesitas para recuperarla.</p>
+  <p style="color:var(--muted);font-size:.8em;margin-top:6px" id="pagoPlanLbl">Plan seleccionado: Plan Mensual (30 Días). Paga, reporta tu pago aquí y recibirás tu clave.</p>
   <div class="pt"><div class="ptb on" data-p="pU">🟢 USDT BEP20</div><div class="ptb" data-p="pM">📱 Pago Móvil</div><div class="ptb" data-p="pB">🟡 Binance</div></div>
   <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button type="button" class="cp" data-cp="aU">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:8px 0 0"></div>
   <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button type="button" class="cp" data-cp="aBa">📋</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button type="button" class="cp" data-cp="aTe">📋</button><br><b>Cédula:</b> <span id="aCe">...</span> <button type="button" class="cp" data-cp="aCe">📋</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
@@ -632,7 +688,7 @@ function copiarSeguro(texto, mensajeToast) {
   else fallback();
 }
 function sincronizarModalBody() {
-  var abierto = $("#mMatch").classList.contains("show") || $("#mPago").classList.contains("show") || $("#mSop").classList.contains("show") || $("#mGuia").classList.contains("show");
+  var abierto = $("#mMatch").classList.contains("show") || $("#mPago").classList.contains("show") || $("#mSop").classList.contains("show") || $("#mGuia").classList.contains("show") || $("#mVipModal").classList.contains("show");
   document.body.classList.toggle("modal-open", abierto);
 }
 function etiquetaDia(f) {
@@ -743,10 +799,12 @@ function categoriaFutbol(p) {
   return "OTRAS_FUT";
 }
 
-/* Sistema de caché dual + caché diario por fecha para Combinada IA */
+/* Caché dual + caché por fecha + caché de noticias externas con TTL de 2 horas (0% Gemini) */
 var CACHE_KEY = "kromo_cache_v2";
 var IA_CACHE_KEY = "kromo_ia_cache_v1";
 var COMBO_CACHE_KEY = "kromo_combo_diaria_v1";
+var NEWS_CACHE_KEY = "kromo_news_ext_v1";
+var NEWS_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 
 function leerCacheLocal() {
   try {
@@ -796,6 +854,23 @@ function guardarCacheCombo(obj) {
       keys.slice(0, keys.length - 14).forEach(function (k) { delete obj[k]; });
     }
     localStorage.setItem(COMBO_CACHE_KEY, JSON.stringify(obj));
+  } catch (e) {}
+}
+function leerCacheNoticias() {
+  try {
+    var raw = JSON.parse(localStorage.getItem(NEWS_CACHE_KEY) || "null");
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items) || !raw.ts) return null;
+    if ((Date.now() - Number(raw.ts)) > NEWS_TTL_MS) return null;
+    return raw;
+  } catch (e) { return null; }
+}
+function guardarCacheNoticias(items, fuente) {
+  try {
+    localStorage.setItem(NEWS_CACHE_KEY, JSON.stringify({
+      ts: Date.now(),
+      fuente: fuente || "Feed Deportivo",
+      items: (items || []).slice(0, 24)
+    }));
   } catch (e) {}
 }
 
@@ -858,8 +933,10 @@ var S = {
   vista: "partidos", fecha: fechaDe(0),
   dep: "FÚTBOL", subFut: "TOP", subBeisbol: "MLB",
   est: "IA", q: "",
+  planVip: "mensual",
   vip: {}, vipActiva: false, vipAviso: "", vence: "", parlay: null,
   comboPorFecha: {}, comboApiPorFecha: {}, comboAbierta: false,
+  noticiasExt: null, noticiasLoading: false,
   data: leerCacheLocal(), plegadas: {}, favs: {}, pins: {},
   soundOn: true, favAlert: null,
   modalId: null, modalTab: "stats", prevScores: {}, flashedAt: {}
@@ -976,7 +1053,6 @@ function esFavoritoConAlertaReciente(id) {
   return !!(last && (Date.now() - last) < 12000);
 }
 
-/* Anti-alucinación: solo partidos con datos estadísticos reales cargados */
 function tieneEstadisticasReales(p) {
   if (!p || p.solo_marcador) return false;
   var d = S.vip[p.id] ? Object.assign({}, p, S.vip[p.id]) : p;
@@ -1018,7 +1094,6 @@ function elegirMercadosMixtosReales(p) {
   return picks;
 }
 
-/* Construye 5 jugadas mixtas cacheadas por fecha sin inventar mercados sin datos */
 function construirCombinadaDelDia(fechaStr, partidosDia, apiCombo) {
   var permitidos = {};
   (partidosDia || []).filter(tieneEstadisticasReales).forEach(function (p) {
@@ -1216,7 +1291,7 @@ function pintarVipBanner() {
     var avisoHtml = S.vipAviso ? ('<br><span class="vip-status-tag">' + esc(S.vipAviso) + '</span>') : "";
     vipb.innerHTML = '<div><h2>👑 Zona VIP activa</h2><p class="ok">' + subVip + '</p>' + avisoHtml + '</div>' +
       '<div><button type="button" class="btn2" id="bChangeKey">🔑 Clave</button> <button type="button" class="btn2" id="bOut">🚪 Salir</button></div>';
-    $("#bChangeKey").onclick = function () { abrirVIP(); };
+    $("#bChangeKey").onclick = function () { abrirClaveManual(); };
     $("#bOut").onclick = function () { try { sessionStorage.removeItem("kromo_vip"); } catch (e) {} location.reload(); };
   } else {
     vipb.innerHTML = '<div><h2>👑 Zona VIP</h2><p>Probabilidades públicas. Mercados exactos, análisis IA y Combinada del Día en VIP.</p></div>' +
@@ -1478,11 +1553,22 @@ function pintarPickGratis() {
   }
 }
 
+/* 3. Cálculo automático de efectividad en los últimos 7 días (0% Gemini) */
+function calcularEfectividadSemanal() {
+  var desde = fechaDe(-7);
+  var fin = todos().filter(function (p) {
+    return p.fecha >= desde && p.estado === "FINALIZADO" && (p.resultado_ia === "ACIERTO" || p.resultado_ia === "FALLO");
+  });
+  var acertados = fin.filter(function (p) { return p.resultado_ia === "ACIERTO"; }).length;
+  var total = fin.length;
+  var pct = total > 0 ? Math.round((acertados / total) * 100) : 0;
+  return { acertados: acertados, total: total, pct: pct, lista: fin };
+}
+
 function pintarAcc() {
-  var desde = fechaDe(-7), fin = todos().filter(function (p) { return p.fecha >= desde && p.estado === "FINALIZADO" && p.resultado_ia; });
-  if (!fin.length) { $("#acc").textContent = "🎯 Acierto: --"; return; }
-  var ok = fin.filter(function (p) { return p.resultado_ia === "ACIERTO"; }).length;
-  $("#acc").textContent = "🎯 Acierto 7d: " + Math.round(100 * ok / fin.length) + "% (" + ok + "/" + fin.length + ")";
+  var eff = calcularEfectividadSemanal();
+  if (!eff.total) { $("#acc").textContent = "🎯 Acierto: --"; return; }
+  $("#acc").textContent = "🎯 Acierto 7d: " + eff.pct + "% (" + eff.acertados + "/" + eff.total + ")";
 }
 
 function lista() {
@@ -1543,7 +1629,7 @@ function tarjeta(p) {
   return h;
 }
 
-/* 1. Cálculo matemático puro en memoria para pestaña ESTADÍSTICAS (0% Gemini) */
+/* Cálculo matemático puro en memoria para pestaña ESTADÍSTICAS (0% Gemini) */
 function historialDeEquipo(nombreEq, liga) {
   var q = String(nombreEq || "").trim().toLowerCase();
   if (!q) return [];
@@ -1672,7 +1758,6 @@ function barraComparativaHtml(titulo, valHome, valAway, sufijo, subnota, awayAmb
     '</div>';
 }
 
-/* 2. Pestaña BAJAS Y CLAVES: extracción directa de API + caché único + 2 columnas */
 function normalizarListaBajas(rawList, ladoDefault) {
   var out = [];
   (Array.isArray(rawList) ? rawList : []).forEach(function (it) {
@@ -1984,7 +2069,7 @@ function abrirFicha(id, tab, opts) {
     if (filas.length) {
       h += '<div class="sec-title">Tabla según resultados cargados · ' + esc(d.league) + '</div><div class="tbl-wrap"><table class="st-tbl"><thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>PTS</th></tr></thead><tbody>';
       filas.forEach(function (r, idx) {
-        var mark = (r.eq === d.home || r.eq === d.away) ? ' style="background:rgba(245,184,0,.12);font-weight:800"' : '';
+        var mark = (r.eq === d.home || r.eq === d.away) ? ' style="background:rgba(245,158,11,.12);font-weight:800"' : '';
         h += '<tr' + mark + '><td>' + (idx + 1) + '</td><td>' + esc(r.eq) + '</td><td>' + r.pj + '</td><td>' + r.g + '</td><td>' + r.e + '</td><td>' + r.p + '</td><td><b style="color:var(--gold)">' + r.pts + '</b></td></tr>';
       });
       h += '</tbody></table></div>';
@@ -2001,8 +2086,36 @@ function abrirFicha(id, tab, opts) {
   sincronizarModalBody();
 }
 
-function renderNoticias(c) {
-  var gratisItems = [], alertasItems = [], bajasItems = [];
+/* 2. Pestaña NOTICIAS blindada (0% Gemini) con feed RSS / endpoint externo + caché de 2 horas */
+function parsearRssXml(xmlStr, fuenteNombre) {
+  var out = [];
+  try {
+    var doc = new DOMParser().parseFromString(xmlStr, "text/xml");
+    var items = Array.prototype.slice.call(doc.querySelectorAll("item, entry"));
+    items.slice(0, 12).forEach(function (node, idx) {
+      var titleEl = node.querySelector("title");
+      var descEl = node.querySelector("description, summary");
+      var linkEl = node.querySelector("link");
+      var rawTitle = titleEl ? titleEl.textContent : "";
+      var rawDesc = descEl ? descEl.textContent.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
+      var href = linkEl ? (linkEl.getAttribute("href") || linkEl.textContent || "").trim() : "";
+      var tClean = limpio(rawTitle);
+      if (!tClean) return;
+      out.push({
+        id: "rss_" + idx + "_" + tClean.slice(0, 12),
+        tag: "📡 " + (fuenteNombre || "RSS DEPORTIVO"),
+        cls: "nt-ia",
+        titulo: tClean,
+        resumen: rawDesc || "Titular deportivo actualizado desde feed externo.",
+        url: href.indexOf("http") === 0 ? href : ""
+      });
+    });
+  } catch (e) {}
+  return out;
+}
+
+function obtenerNoticiasLocalesSinIA() {
+  var items = [];
   dia().forEach(function (p) {
     if (p.solo_marcador) return;
     var pub = p.analisis_publico || {}, ana = p.analisis || {};
@@ -2012,7 +2125,7 @@ function renderNoticias(c) {
     var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
 
     if (p.pick_gratis) {
-      gratisItems.push({
+      items.push({
         id: p.id, tab: "cuotas", tag: "🎁 PICK GRATIS DEL DÍA", cls: "nt-vip",
         nombre: p.away, escudo: p.escudo_visitante || p.escudo_local, sel: esSeleccion(p),
         titulo: p.home + " vs " + p.away + (pm ? " · " + pm + "% IA" : ""),
@@ -2020,17 +2133,17 @@ function renderNoticias(c) {
       });
     }
     if (pm >= 65 || tend.length) {
-      alertasItems.push({
+      items.push({
         id: p.id, tab: "stats",
-        tag: pm >= 75 ? "🟢 ALTA CONFIANZA IA (" + pm + "%)" : "📊 REPORTE IA (" + pm + "%)",
+        tag: pm >= 75 ? "🟢 ALTA TENDENCIA (" + pm + "%)" : "📊 REPORTE DE DATOS (" + pm + "%)",
         cls: "nt-ia",
         nombre: p.away, escudo: p.escudo_visitante || p.escudo_local, sel: esSeleccion(p),
         titulo: p.home + " vs " + p.away + " (" + (p.league || p.sport) + ")",
-        resumen: tend[0] || ("Tendencia cuantitativa destacada en " + (p.league || p.sport) + " (" + (p.hora || "Hoy") + ").")
+        resumen: tend[0] || ("Tendencia estadística destacada en " + (p.league || p.sport) + " (" + (p.hora || "Hoy") + ").")
       });
     }
     if (baj.length) {
-      bajasItems.push({
+      items.push({
         id: p.id, tab: "bajas", tag: "🏥 PARTE MÉDICO Y BAJAS", cls: "nt-inj",
         nombre: p.home, escudo: p.escudo_local || p.escudo_visitante, sel: esSeleccion(p),
         titulo: p.home + " vs " + p.away + " (" + (p.league || p.sport) + ")",
@@ -2038,16 +2151,107 @@ function renderNoticias(c) {
       });
     }
   });
+  return items;
+}
 
-  if (!gratisItems.length && !alertasItems.length && !bajasItems.length) {
-    c.innerHTML = '<div class="loading">📰 Aún no hay reportes IA o partes de bajas publicados para esta fecha. Prueba cambiar de día arriba.</div>';
+function cargarNoticiasExternas(forzar) {
+  var cached = leerCacheNoticias();
+  if (!forzar && cached && cached.items && cached.items.length) {
+    S.noticiasExt = cached;
+    return Promise.resolve(cached);
+  }
+  if (S.noticiasLoading) return Promise.resolve(S.noticiasExt);
+  S.noticiasLoading = true;
+
+  var rssUrl = "https://www.espn.com/espn/rss/news";
+  return fetch("/api/noticias")
+    .then(function (r) {
+      if (!r.ok) throw new Error("no_api_noticias");
+      return r.json();
+    })
+    .then(function (j) {
+      var list = Array.isArray(j && j.noticias) ? j.noticias : [];
+      if (!list.length) throw new Error("empty_api_noticias");
+      var norm = list.slice(0, 16).map(function (n, idx) {
+        return {
+          id: n.id || ("ext_" + idx),
+          tab: "stats",
+          tag: limpio(n.tag) || "📡 NOTICIAS DEPORTIVAS",
+          cls: "nt-ia",
+          titulo: limpio(n.titulo || n.title) || "Actualidad deportiva",
+          resumen: limpio(n.resumen || n.description) || "",
+          url: limpio(n.url || n.link) || ""
+        };
+      }).filter(function (x) { return !!x.titulo; });
+      if (!norm.length) throw new Error("invalid_api_noticias");
+      guardarCacheNoticias(norm, limpio(j.fuente) || "Endpoint Deportivo");
+      S.noticiasExt = leerCacheNoticias();
+      return S.noticiasExt;
+    })
+    .catch(function () {
+      return fetch(rssUrl)
+        .then(function (r) {
+          if (!r.ok) throw new Error("rss_fail");
+          return r.text();
+        })
+        .then(function (xml) {
+          var parsed = parsearRssXml(xml, "ESPN RSS");
+          if (!parsed.length) throw new Error("rss_empty");
+          guardarCacheNoticias(parsed, "ESPN RSS");
+          S.noticiasExt = leerCacheNoticias();
+          return S.noticiasExt;
+        })
+        .catch(function () {
+          return S.noticiasExt || cached || null;
+        });
+    })
+    .finally(function () {
+      S.noticiasLoading = false;
+    });
+}
+
+function renderNoticias(c) {
+  var cached = S.noticiasExt || leerCacheNoticias();
+  var extItems = (cached && Array.isArray(cached.items)) ? cached.items : [];
+  var locItems = obtenerNoticiasLocalesSinIA();
+
+  var minsRestantes = 120;
+  var fuenteLbl = "Caché local (0% Gemini)";
+  if (cached && cached.ts) {
+    var restMs = Math.max(0, NEWS_TTL_MS - (Date.now() - Number(cached.ts)));
+    minsRestantes = Math.max(1, Math.ceil(restMs / 60000));
+    fuenteLbl = (cached.fuente || "Feed Externo") + " · Caché activo (" + minsRestantes + " min)";
+  }
+
+  var metaHtml = '<div class="news-meta-bar">' +
+    '<span>⚡ <b>0% Gemini</b> · ' + esc(fuenteLbl) + '</span>' +
+    '<button type="button" class="btn2" id="btnRefreshNews" style="min-height:28px;padding:4px 8px;font-size:.88em">🔄 Actualizar (TTL 2h)</button>' +
+  '</div>';
+
+  if (!extItems.length && !locItems.length) {
+    c.innerHTML = metaHtml + '<div class="loading">📰 Aún no hay noticias externas ni reportes cargados para esta fecha. Prueba cambiar de día o pulsar actualizar.</div>';
+    var rBtn0 = $("#btnRefreshNews");
+    if (rBtn0) rBtn0.onclick = function () {
+      cargarNoticiasExternas(true).then(function () { renderNoticias(c); });
+    };
     return;
   }
 
-  function pintarBloque(titulo, sub, arrN) {
-    if (!arrN.length) return "";
-    return '<div class="news-sec-hdr"><h3>' + esc(titulo) + '</h3><span>' + arrN.length + ' ' + esc(sub) + '</span></div>' +
-      arrN.map(function (n) {
+  var bodyHtml = "";
+  if (extItems.length) {
+    bodyHtml += '<div class="news-sec-hdr"><h3>📡 Feed Deportivo Externo</h3><span>' + extItems.length + ' titulares</span></div>' +
+      extItems.map(function (n) {
+        return '<div class="news-card" data-news-url="' + esc(n.url || "") + '">' +
+          '<div class="news-ico">📰</div>' +
+          '<div style="min-width:0"><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
+          '<div class="news-t">' + esc(n.titulo) + '</div>' +
+          '<div class="news-p">' + esc(n.resumen) + '</div></div></div>';
+      }).join("");
+  }
+
+  if (locItems.length) {
+    bodyHtml += '<div class="news-sec-hdr"><h3>📊 Partes, Bajas y Tendencias de la Jornada</h3><span>' + locItems.length + ' avisos</span></div>' +
+      locItems.map(function (n) {
         return '<div class="news-card" data-news-id="' + esc(n.id) + '" data-news-tab="' + esc(n.tab) + '">' +
           '<div class="news-ico">' + iconoParticipante(n.nombre, n.escudo, n.sel, "row") + '</div>' +
           '<div style="min-width:0"><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
@@ -2056,16 +2260,40 @@ function renderNoticias(c) {
       }).join("");
   }
 
-  c.innerHTML =
-    pintarBloque("🎁 Pick Gratis del Día", "abiertos", gratisItems) +
-    pintarBloque("📊 Alertas y Tendencias IA", "reportes", alertasItems) +
-    pintarBloque("🏥 Partes Médicos y Bajas", "partidos", bajasItems);
+  c.innerHTML = metaHtml + bodyHtml;
+
+  var rBtn = $("#btnRefreshNews");
+  if (rBtn) {
+    rBtn.onclick = function () {
+      rBtn.disabled = true;
+      rBtn.textContent = "⏳...";
+      cargarNoticiasExternas(true).then(function () { renderNoticias(c); });
+    };
+  }
 }
 
+/* 3. Pestaña HISTORIAL 7D: lectura de base local + resumen de efectividad semanal */
 function renderRes(c) {
-  var desde = fechaDe(-7), fin = todos().filter(function (p) { return p.fecha >= desde && p.estado === "FINALIZADO" && p.resultado_ia; }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
-  if (!fin.length) { c.innerHTML = '<div class="loading">📜 Aún no hay resultados finalizados en los últimos 7 días.</div>'; return; }
-  c.innerHTML = '<div class="lg"><div class="lh" style="cursor:default"><div class="lh-l"><span class="lh-title">📜 Resultados verificables (7 días)</span></div><span>' + fin.length + '</span></div>' + fin.map(function (p) {
+  var eff = calcularEfectividadSemanal();
+  var fin = eff.lista.slice().sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+
+  var resumenHtml = '<div class="eff-summary">' +
+    '<div>' +
+      '<div class="eff-title">📊 Rendimiento Últimos 7 Días: ' + eff.acertados + ' Acertados • ' + eff.pct + '% Efectividad</div>' +
+      '<div class="eff-sub">Calculado automáticamente desde predicciones guardadas vs. marcadores finales · 0% Gemini</div>' +
+    '</div>' +
+    '<div class="eff-pills">' +
+      '<span class="eff-pill-g">✅ ' + eff.acertados + ' Acertados</span>' +
+      '<span class="eff-pill-y">🎯 ' + eff.pct + '% Efectividad (' + eff.acertados + '/' + eff.total + ')</span>' +
+    '</div>' +
+  '</div>';
+
+  if (!fin.length) {
+    c.innerHTML = resumenHtml + '<div class="loading">📜 Aún no hay resultados finalizados en los últimos 7 días.</div>';
+    return;
+  }
+
+  c.innerHTML = resumenHtml + '<div class="lg"><div class="lh" style="cursor:default"><div class="lh-l"><span class="lh-title">📜 Resultados verificables (7 días)</span></div><span>' + fin.length + '</span></div>' + fin.map(function (p) {
     var lock = p.es_vip && !p.pick_gratis && !S.vipActiva && !S.vip[p.id];
     var pick = lock ? "Pick VIP (oculto)" : (limpio(p.pick) || limpio(((p.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "—");
     var tipo = limpio(p.acierto_tipo);
@@ -2153,6 +2381,11 @@ $("#mainTabs").addEventListener("click", function (e) {
     $("#list").innerHTML = skeletonHTML();
     var f = []; for (var o = 0; o >= -7; o--) if (!Array.isArray(S.data[fechaDe(o)]) || !S.data[fechaDe(o)].length) f.push(fechaDe(o));
     Promise.all(f.map(function (x) { return cargar(x, false).catch(function () {}); })).then(render);
+  } else if (S.vista === "noticias") {
+    render();
+    cargarNoticiasExternas(false).then(function () {
+      if (S.vista === "noticias") renderNoticias($("#list"));
+    });
   } else {
     render();
   }
@@ -2203,6 +2436,11 @@ function manejarClickPartido(e) {
   }
   if ((el = t.closest("[data-pin]"))) { var lg = el.getAttribute("data-pin"); if (S.pins[lg]) delete S.pins[lg]; else S.pins[lg] = 1; guardarPins(); render(); return; }
   if ((el = t.closest("[data-liga]"))) { var n = el.getAttribute("data-liga"); S.plegadas[n] = !S.plegadas[n]; el.parentElement.classList.toggle("pl"); return; }
+  if ((el = t.closest("[data-news-url]"))) {
+    var u = el.getAttribute("data-news-url");
+    if (u) window.open(u, "_blank", "noopener");
+    return;
+  }
   if ((el = t.closest("[data-news-id]"))) { abrirFicha(el.getAttribute("data-news-id"), el.getAttribute("data-news-tab")); return; }
   if ((el = t.closest("[data-stats-id]"))) { abrirFicha(el.getAttribute("data-stats-id"), "stats"); return; }
   if ((el = t.closest("[data-id]"))) { abrirFicha(el.getAttribute("data-id"), "stats"); }
@@ -2234,6 +2472,7 @@ document.addEventListener("keydown", function (e) {
     $("#mMatch").classList.remove("show");
     S.modalId = null;
     $("#mGuia").classList.remove("show");
+    $("#mVipModal").classList.remove("show");
     $("#mPago").classList.remove("show");
     $("#mSop").classList.remove("show");
     sincronizarModalBody();
@@ -2264,7 +2503,7 @@ $("#fNext").onclick = function () { irFecha(sumar(S.fecha, 1)); };
 $("#fHoy").onclick = function () { irFecha(fechaDe(0)); };
 $("#fIn").onchange = function (e) { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) irFecha(e.target.value); };
 
-function abrirVIP() {
+function abrirClaveManual() {
   if (S.vipActiva) {
     S.vipAviso = "Sesión VIP activa hasta " + (S.vence || "vigencia");
     pintarVipBanner();
@@ -2272,7 +2511,46 @@ function abrirVIP() {
   $("#list").classList.add("hidden"); $("#lock").classList.remove("hidden");
   var inp = $("#kIn"); if (inp) inp.focus();
 }
+function abrirVIP() {
+  if (S.vipActiva) {
+    abrirClaveManual();
+    return;
+  }
+  $("#mVipModal").classList.add("show");
+  sincronizarModalBody();
+}
 function cerrarLock() { $("#lock").classList.add("hidden"); $("#list").classList.remove("hidden"); }
+
+var PLAN_LABELS = {
+  semanal: "Plan Semanal (7 Días)",
+  mensual: "Plan Mensual (30 Días)",
+  trimestral: "Plan Trimestral (90 Días)"
+};
+$("#vipPlans").addEventListener("click", function (e) {
+  var card = e.target.closest(".vip-plan");
+  if (!card) return;
+  var pKey = card.getAttribute("data-plan") || "mensual";
+  S.planVip = pKey;
+  $$(".vip-plan").forEach(function (x) {
+    x.classList.toggle("selected", x.getAttribute("data-plan") === pKey);
+  });
+});
+$("#btnDesbloquearVipAhora").onclick = function () {
+  $("#mVipModal").classList.remove("show");
+  sincronizarModalBody();
+  var lbl = $("#pagoPlanLbl");
+  if (lbl) {
+    lbl.textContent = "Plan seleccionado: " + (PLAN_LABELS[S.planVip] || "Plan Mensual (30 Días)") + ". Paga, reporta tu pago aquí y recibirás tu clave.";
+  }
+  abrirPagos();
+};
+$("#linkYaTengoCodigoVip").onclick = function (e) {
+  e.preventDefault();
+  $("#mVipModal").classList.remove("show");
+  sincronizarModalBody();
+  abrirClaveManual();
+};
+
 function aplicarVIP(clave, j, mostrarAviso) {
   S.vip = {}; (j.picks || []).forEach(function (p) { if (p.game_id) S.vip[p.game_id] = p; });
   registrarCacheIA(j.picks || []);
@@ -2371,7 +2649,7 @@ $("#bPay").onclick = function () {
   if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
   if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
   var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
-  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP }) })
+  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan: S.planVip }) })
     .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
     .then(function (x) {
       if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
@@ -2405,7 +2683,7 @@ $("#bPay").onclick = function () {
 };
 $("#bWa").onclick = function () {
   var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
-  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola KromoScore! Reporté un pago VIP. Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
+  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola KromoScore! Reporté un pago VIP (" + (PLAN_LABELS[S.planVip] || "Mensual") + "). Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
 };
 $("#bTg").onclick = function () { window.open("https://t.me/KromoScoreBot?start=pago", "_blank"); };
 
@@ -2416,12 +2694,12 @@ function compartir(id) {
   var c = document.createElement("canvas"); c.width = 1200; c.height = 630; var x = c.getContext("2d");
   x.fillStyle = "#00141E"; x.fillRect(0, 0, 1200, 630);
   x.fillStyle = "#061E2B"; x.fillRect(36, 36, 1128, 558);
-  x.fillStyle = "#F5B800"; x.fillRect(0, 0, 1200, 12);
+  x.fillStyle = "#f59e0b"; x.fillRect(0, 0, 1200, 12);
   x.font = "bold 46px Segoe UI, sans-serif"; x.fillText("⚡ KROMOSCORE IA", 72, 112);
   x.font = "bold 28px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText(String(d.league || d.sport || "").toUpperCase(), 72, 156);
   x.font = "bold 44px Segoe UI, sans-serif"; x.fillStyle = "#F8FAFC"; x.fillText((String(d.home || "") + "  vs  " + String(d.away || "")).slice(0, 42), 72, 236);
-  x.font = "bold 88px Segoe UI, sans-serif"; x.fillStyle = "#00E676"; x.fillText(num(d.prob_max) + "% probabilidad IA", 72, 355);
-  x.font = "bold 36px Segoe UI, sans-serif"; x.fillStyle = "#F5B800"; if (pick) x.fillText("🎯 " + pick.slice(0, 56), 72, 435);
+  x.font = "bold 88px Segoe UI, sans-serif"; x.fillStyle = "#10b981"; x.fillText(num(d.prob_max) + "% probabilidad IA", 72, 355);
+  x.font = "bold 36px Segoe UI, sans-serif"; x.fillStyle = "#f59e0b"; if (pick) x.fillText("🎯 " + pick.slice(0, 56), 72, 435);
   x.font = "28px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText("kromoscore.vercel.app · +18 · Juega con responsabilidad", 72, 548);
   var link = location.origin + "/?partido=" + encodeURIComponent(id), txt = "🎯 " + d.home + " vs " + d.away + " · " + num(d.prob_max) + "% IA " + (pick ? "· " + pick + " " : "") + "→ " + link;
   c.toBlob(function (blob) {
