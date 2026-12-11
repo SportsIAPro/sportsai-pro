@@ -390,9 +390,9 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
   <div class="nav-in">
     <div class="brand" id="bHome"><h1>⚡ Kromo<span>Score</span></h1><span class="ia">IA</span><div class="live"><span class="dot"></span>EN VIVO</div></div>
     <div class="nav-actions">
-      <button class="btn2 sound-on" id="bSound" title="Activar o silenciar alerta de gol en favoritos" aria-label="Sonido de alertas">🔔</button>
-      <button class="btn2" id="bTheme" title="Cambiar modo oscuro/claro" aria-label="Cambiar tema">🌓</button>
-      <button class="btn" id="bVip">👑 Zona VIP</button>
+      <button type="button" class="btn2 sound-on" id="bSound" title="Activar o silenciar alerta de gol en favoritos" aria-label="Sonido de alertas">🔔</button>
+      <button type="button" class="btn2" id="bTheme" title="Cambiar modo oscuro/claro" aria-label="Cambiar tema">🌓</button>
+      <button type="button" class="btn" id="bVip">👑 Zona VIP</button>
     </div>
   </div>
   <div class="main-tabs" id="mainTabs" role="tablist">
@@ -420,18 +420,18 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
     </div>
     <div class="bar">
       <div class="fecha">
-        <button id="fPrev" aria-label="Día anterior">◀</button>
+        <button type="button" id="fPrev" aria-label="Día anterior">◀</button>
         <input type="date" id="fIn" aria-label="Seleccionar fecha">
         <span class="f-lbl" id="fLbl">HOY</span>
-        <button id="fNext" aria-label="Día siguiente">▶</button>
-        <button id="fHoy">Hoy</button>
+        <button type="button" id="fNext" aria-label="Día siguiente">▶</button>
+        <button type="button" id="fHoy">Hoy</button>
       </div>
       <div class="acc" id="acc">🎯 Acierto: --</div>
     </div>
     <div class="bar">
       <div class="search-wrap">
         <input class="q" id="q" placeholder="🔍 Buscar equipo, selección, liga o país..." autocomplete="off">
-        <button class="q-clear hidden" id="qClear" aria-label="Limpiar búsqueda">✕</button>
+        <button type="button" class="q-clear hidden" id="qClear" aria-label="Limpiar búsqueda">✕</button>
       </div>
     </div>
   </div>
@@ -440,11 +440,11 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 
   <div class="free-box" id="freeBox">
     <div><h3>🎁 Pick Gratis del Día</h3><p>Abre el análisis gratuito de nuestra IA en un clic.</p></div>
-    <div class="free-chips"><button class="btn-free" data-free-action="1">🎁 Pick Gratis</button></div>
+    <div class="free-chips"><button type="button" class="btn-free" data-free-action="1">🎁 Pick Gratis</button></div>
   </div>
   <div class="vipb" id="vipb">
     <div><h2>👑 Zona VIP</h2><p>Probabilidades públicas. Mercados exactos, análisis IA y Combinada del Día en VIP.</p></div>
-    <button class="btn" id="bVip2">🔓 Desbloquear</button>
+    <button type="button" class="btn" id="bVip2">🔓 Desbloquear</button>
   </div>
   <div class="parlay hidden" id="parlay"></div>
 
@@ -456,15 +456,15 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
     <p style="color:var(--muted);margin-bottom:12px;font-size:.84em">Ingresa tu clave para ver mercados exactos, justificación IA y la Combinada del Día</p>
     <div class="key-row">
       <input class="inp kin" id="kIn" placeholder="KROMO-XXXXXXXXXX" maxlength="20" autocomplete="off">
-      <button class="btn2" id="kPaste" title="Pegar clave" aria-label="Pegar clave">📋</button>
+      <button type="button" class="btn2" id="kPaste" title="Pegar clave" aria-label="Pegar clave">📋</button>
     </div>
-    <button class="btn" style="width:100%" id="kBtn">✅ Verificar clave</button>
+    <button type="button" class="btn" style="width:100%" id="kBtn">✅ Verificar clave</button>
     <p style="margin-top:12px;font-size:.8em;color:var(--muted)">¿No tienes clave? <a href="#" id="kBuy" style="color:var(--gold)">Adquirir Pase VIP</a> · <a href="#" id="kBack" style="color:var(--gold)">Volver</a></p>
   </div>
 </div>
 
 <div class="ft">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18 · Juega con responsabilidad.<br>El "acierto" mide el rendimiento verificado de nuestros pronósticos IA.</div>
-<button class="fab" id="bSop">🎧 Soporte</button>
+<button type="button" class="fab" id="bSop">🎧 Soporte</button>
 
 <!-- Ficha de partido -->
 <div class="match-ov" id="mMatch" role="dialog" aria-modal="true">
@@ -474,27 +474,27 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 <!-- Modal de Pago VIP -->
 <div class="ov" id="mPago" role="dialog" aria-modal="true"><div class="mb">
   <div class="sheet-grab"></div>
-  <button class="x" data-close="mPago" aria-label="Cerrar">✕</button>
+  <button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>
   <h2 style="color:var(--gold);padding-right:36px">💳 Pase VIP · <span class="monto">5 USDT</span></h2>
   <p style="color:var(--muted);font-size:.8em;margin-top:6px">Paga, reporta tu pago aquí y recibirás tu clave. Usa tu correo o WhatsApp: los necesitas para recuperarla.</p>
   <div class="pt"><div class="ptb on" data-p="pU">🟢 USDT BEP20</div><div class="ptb" data-p="pM">📱 Pago Móvil</div><div class="ptb" data-p="pB">🟡 Binance</div></div>
-  <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button class="cp" data-cp="aU">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:8px 0 0"></div>
-  <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button class="cp" data-cp="aBa">📋</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button class="cp" data-cp="aTe">📋</button><br><b>Cédula:</b> <span id="aCe">...</span> <button class="cp" data-cp="aCe">📋</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
-  <div id="pB" class="pd hidden"><b>Binance ID:</b> <span id="aBi">...</span> <button class="cp" data-cp="aBi">📋</button><br><b>Correo:</b> <span id="aMa">...</span> <button class="cp" data-cp="aMa">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span></div>
+  <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button type="button" class="cp" data-cp="aU">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:8px 0 0"></div>
+  <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button type="button" class="cp" data-cp="aBa">📋</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button type="button" class="cp" data-cp="aTe">📋</button><br><b>Cédula:</b> <span id="aCe">...</span> <button type="button" class="cp" data-cp="aCe">📋</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
+  <div id="pB" class="pd hidden"><b>Binance ID:</b> <span id="aBi">...</span> <button type="button" class="cp" data-cp="aBi">📋</button><br><b>Correo:</b> <span id="aMa">...</span> <button type="button" class="cp" data-cp="aMa">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span></div>
   <input class="inp" id="nom" maxlength="60" placeholder="Tu nombre">
   <input class="inp" id="mail" type="email" maxlength="80" placeholder="Tu correo">
   <input class="inp" id="tel" maxlength="20" placeholder="Tu WhatsApp con código de país (ej. 58424...)">
   <input class="inp" id="ref" maxlength="60" placeholder="Nº de referencia de la operación">
   <input class="inp" id="cap" type="file" accept="image/*">
   <img id="prev" class="hidden" alt="Vista previa del comprobante" style="max-width:100%;border-radius:8px;border:1px solid var(--gold);margin-bottom:10px">
-  <button class="btn" style="width:100%" id="bPay">📤 Reportar pago</button>
-  <div style="display:flex;gap:8px;margin-top:10px"><button class="btn2" style="flex:1" id="bWa">💬 WhatsApp</button><button class="btn2" style="flex:1" id="bTg">📨 Telegram</button></div>
+  <button type="button" class="btn" style="width:100%" id="bPay">📤 Reportar pago</button>
+  <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn2" style="flex:1" id="bWa">💬 WhatsApp</button><button type="button" class="btn2" style="flex:1" id="bTg">📨 Telegram</button></div>
 </div></div>
 
 <!-- Modal de Soporte -->
 <div class="ov" id="mSop" role="dialog" aria-modal="true"><div class="mb">
   <div class="sheet-grab"></div>
-  <button class="x" data-close="mSop" aria-label="Cerrar">✕</button>
+  <button type="button" class="x" data-close="mSop" aria-label="Cerrar">✕</button>
   <h2 style="color:var(--gold);margin-bottom:10px;padding-right:36px">🎧 Atención al cliente</h2>
   <p style="color:var(--muted);margin-bottom:14px;font-size:.84em">¿Dudas sobre el VIP o los análisis? Elige por dónde:</p>
   <a class="btn" id="sWa" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-bottom:10px">💬 WhatsApp</a>
@@ -614,7 +614,7 @@ function categoriaFutbol(p) {
   return "OTRAS_FUT";
 }
 
-/* Sistema de caché dual optimizado (Días podados + IA persistente acotada) */
+/* Sistema de caché dual optimizado */
 var CACHE_KEY = "kromo_cache_v2";
 var IA_CACHE_KEY = "kromo_ia_cache_v1";
 function leerCacheLocal() {
@@ -735,7 +735,6 @@ function pintarBotonSonido() {
   btn.title = S.soundOn ? "Alerta sonora activa en favoritos (clic para silenciar)" : "Alerta sonora silenciada (clic para activar)";
 }
 
-/* AudioContext singleton para mayor estabilidad móvil */
 var _audioCtx = null;
 function reproducirAlertaGol() {
   if (!S.soundOn) return;
@@ -765,9 +764,10 @@ function reproducirAlertaGol() {
   } catch (e) {}
 }
 
-function detectarCambiosMarcador(listaPartidos) {
+function detectarCambiosMarcador(listaPartidos, fechaConsultada) {
   var ahoraMs = Date.now();
   var huboCambioFavorito = false;
+  var esFechaRelevante = (fechaConsultada === fechaDe(0) || fechaConsultada === S.fecha);
 
   (listaPartidos || []).forEach(function (p) {
     var id = p.id || p.game_id;
@@ -777,7 +777,7 @@ function detectarCambiosMarcador(listaPartidos) {
     var okNum = !isNaN(nh) && !isNaN(na) && p.goles_local !== "-" && p.goles_visitante !== "-";
     var cambioH = false, cambioA = false;
 
-    if (okNum && p.estado === "EN VIVO") {
+    if (esFechaRelevante && okNum && p.estado === "EN VIVO") {
       if (S.prevScores[keyH] !== undefined && S.prevScores[keyH] !== nh) {
         S.flashedAt[keyH] = ahoraMs;
         cambioH = true;
@@ -829,7 +829,7 @@ function cargar(f, forzar) {
     .then(function (j) {
       var arrP = hidratarConCacheIA(j.partidos || []);
       registrarCacheIA(arrP);
-      detectarCambiosMarcador(arrP);
+      detectarCambiosMarcador(arrP, f);
       S.data[f] = arrP;
       guardarCacheLocal(S.data);
     });
@@ -895,7 +895,8 @@ function pintarPills() {
   var fifaSel = seleccionesActivas72h();
   var fifaLive = haySeleccionesEnVivo();
   var favTotal = Object.keys(S.favs).length;
-  var listaDeps = favTotal > 0 ? [["FAV", "☆"]].concat(DEPS_BASE) : DEPS_BASE;
+  var favLabel = S.dep === "FAV" ? "★ FAV" : "☆ FAV";
+  var listaDeps = favTotal > 0 ? [["FAV", favLabel]].concat(DEPS_BASE) : DEPS_BASE;
 
   $("#pills").innerHTML = listaDeps.map(function (x) {
     var n = d.filter(function (p) { return coincideDeporte(p, x[0]); }).length;
@@ -971,8 +972,8 @@ function pintarFavAlertBanner() {
     '<span class="fav-alert-sub">⚡ Movimiento en: ' + esc(al.anotador) + (al.liga ? ' · ' + esc(al.liga) : '') + '</span>' +
     '</div>' +
     '<div class="fav-alert-acts">' +
-    '<button class="btn" id="btnFavAlertOpen">Ver partido</button>' +
-    '<button class="btn2" id="btnFavAlertDismiss">✕</button>' +
+    '<button type="button" class="btn" id="btnFavAlertOpen">Ver partido</button>' +
+    '<button type="button" class="btn2" id="btnFavAlertDismiss">✕</button>' +
     '</div>';
   $("#btnFavAlertOpen").onclick = function () { abrirFicha(al.id, "modulos"); };
   $("#btnFavAlertDismiss").onclick = function () { S.favAlert = null; pintarFavAlertBanner(); };
@@ -992,8 +993,8 @@ function pintarFavBar() {
     (enVivoFav ? ' <span class="fav-live">🔴 ' + enVivoFav + ' EN VIVO</span>' : ' <span style="color:var(--muted)">· ' + favHoy.length + ' en esta fecha</span>') +
     (alertaActiva ? ' <span class="fav-bell">🔔 ¡GOL / CAMBIO!</span>' : '') +
     '</div><div style="display:flex;gap:6px">' +
-    '<button class="btn2" id="btnToggleFav">' + (activo ? "Ver todos" : "Solo favoritos") + '</button>' +
-    '<button class="btn2" id="btnClearFav">Limpiar</button></div>';
+    '<button type="button" class="btn2" id="btnToggleFav">' + (activo ? "Ver todos" : "Solo favoritos") + '</button>' +
+    '<button type="button" class="btn2" id="btnClearFav">Limpiar</button></div>';
   $("#btnToggleFav").onclick = function () { S.dep = activo ? "BANQUEROS" : "FAV"; render(); };
   $("#btnClearFav").onclick = function () {
     S.favs = {};
@@ -1066,7 +1067,7 @@ function pintarPickGratis() {
     box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>Análisis IA abierto sin costo para esta jornada.</p></div>' +
       '<div class="free-chips">' + gratis.map(function (p) {
         var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
-        return '<button class="btn-free" data-open-free="' + esc(p.id) + '">🎁 Pick Gratis · ' + esc(p.away) + ' vs ' + esc(p.home) + (pm ? ' (' + pm + '%)' : '') + '</button>';
+        return '<button type="button" class="btn-free" data-open-free="' + esc(p.id) + '">🎁 Pick Gratis · ' + esc(p.away) + ' vs ' + esc(p.home) + (pm ? ' (' + pm + '%)' : '') + '</button>';
       }).join("") + '</div>';
     return;
   }
@@ -1075,16 +1076,16 @@ function pintarPickGratis() {
     var top = conIA.slice().sort(function (a, b) { return num(b.prob_max) - num(a.prob_max); })[0];
     var pmTop = num(top.prob_max) || Math.max(num(top.prob_local), num(top.prob_visitante));
     box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>' + esc(top.away) + ' vs ' + esc(top.home) + ' · ' + pmTop + '% probabilidad IA.</p></div>' +
-      '<div class="free-chips"><button class="btn-free" data-open-free="' + esc(top.id) + '">🎁 Pick Gratis</button></div>';
+      '<div class="free-chips"><button type="button" class="btn-free" data-open-free="' + esc(top.id) + '">🎁 Pick Gratis</button></div>';
     return;
   }
   var ultimoGratis = todos().filter(function (p) { return !!p.pick_gratis; })[0];
   if (ultimoGratis) {
     box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>Último pick gratuito publicado: ' + esc(ultimoGratis.away) + ' vs ' + esc(ultimoGratis.home) + ' (' + esc(ultimoGratis.fecha) + ').</p></div>' +
-      '<div class="free-chips"><button class="btn-free" data-open-free="' + esc(ultimoGratis.id) + '">🎁 Pick Gratis</button></div>';
+      '<div class="free-chips"><button type="button" class="btn-free" data-open-free="' + esc(ultimoGratis.id) + '">🎁 Pick Gratis</button></div>';
   } else {
     box.innerHTML = '<div><h3>🎁 Pick Gratis del Día</h3><p>El análisis gratuito del día se habilita al publicarse el reporte IA de la jornada.</p></div>' +
-      '<div class="free-chips"><button class="btn-free" data-free-action="1">🎁 Pick Gratis</button></div>';
+      '<div class="free-chips"><button type="button" class="btn-free" data-free-action="1">🎁 Pick Gratis</button></div>';
   }
 }
 
@@ -1143,7 +1144,7 @@ function tarjeta(p) {
   }
 
   h += '</div><div class="star' + (S.favs[p.id] ? " on" : "") + '" data-fav="' + esc(p.id) + '">' + (S.favs[p.id] ? "★" : "☆") + '</div></div>';
-  h += '<div class="m-foot"><span class="m-insight">' + esc(datoClaveEnUnaLinea(p)) + '</span><button class="btn-sm" data-stats-id="' + esc(p.id) + '">Ver Estadísticas</button></div></div>';
+  h += '<div class="m-foot"><span class="m-insight">' + esc(datoClaveEnUnaLinea(p)) + '</span><button type="button" class="btn-sm" data-stats-id="' + esc(p.id) + '">Ver Estadísticas</button></div></div>';
   return h;
 }
 
@@ -1246,7 +1247,7 @@ function abrirFicha(id, tab, opts) {
   var fut = esFutbol(d), live = d.estado === "EN VIVO", sel = esSeleccion(d);
   var stTxt = live ? (d.minuto || "EN VIVO") : d.estado === "FINALIZADO" ? "FINALIZADO" : (d.hora || "PROGRAMADO");
 
-  var h = '<div class="ms-top"><div style="min-width:0"><div class="sheet-grab"></div><span class="ms-liga">' + esc(d.sport || "") + ' · ' + esc(d.league || "") + '</span></div><button class="ms-close" id="msClose" aria-label="Cerrar ficha">✕</button></div>';
+  var h = '<div class="ms-top"><div style="min-width:0"><div class="sheet-grab"></div><span class="ms-liga">' + esc(d.sport || "") + ' · ' + esc(d.league || "") + '</span></div><button type="button" class="ms-close" id="msClose" aria-label="Cerrar ficha">✕</button></div>';
   h += '<div class="ms-hero">';
   h += '<div class="ms-date">' + esc(d.fecha) + (d.hora ? ' · ' + esc(d.hora) : '') + '</div>';
   h += '<div class="ms-board">';
@@ -1398,7 +1399,7 @@ function abrirFicha(id, tab, opts) {
       h += '<div class="pg"><div class="pbx"><b>' + pv + '%</b><span>' + esc(d.away) + '</span></div>' + (fut ? '<div class="pbx"><b>' + pe + '%</b><span>Empate</span></div>' : "") + '<div class="pbx"><b>' + pl + '%</b><span>' + esc(d.home) + '</span></div></div>';
     }
     if (lock) {
-      h += '<div class="teaser">🔒 <strong>Mercado exacto + justificación IA bajo llave</strong><br>Las probabilidades son públicas. La jugada recomendada, mercados exactos y razonamiento cuantitativo están en Zona VIP.<br><br><button class="btn" data-act="vip">🔓 Desbloquear Zona VIP</button></div>';
+      h += '<div class="teaser">🔒 <strong>Mercado exacto + justificación IA bajo llave</strong><br>Las probabilidades son públicas. La jugada recomendada, mercados exactos y razonamiento cuantitativo están en Zona VIP.<br><br><button type="button" class="btn" data-act="vip">🔓 Desbloquear Zona VIP</button></div>';
     } else if (!p.solo_marcador && (pl || pv || pm)) {
       var resEj = limpio(ana.resumen_ejecutivo);
       if (resEj) h += '<div class="bx y1"><h4>📌 Resumen ejecutivo IA</h4>' + esc(resEj) + '</div>';
@@ -1424,7 +1425,7 @@ function abrirFicha(id, tab, opts) {
       var mktTag = limpio(pron.mercado);
       var mEst = limpio(pron.marcador_estimado) || limpio(d.marcador_estimado);
       if (pick || mEst) {
-        h += '<div class="foot"><span>🎯 ' + (mktTag ? '<span class="leg-mkt">' + esc(mktTag) + '</span>' : 'Pick: ') + '<strong style="color:var(--gold)">' + esc(pick || mEst) + '</strong>' + (pick && mEst ? ' · <span style="color:var(--muted)">Est: ' + esc(mEst) + '</span>' : '') + '</span><button class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
+        h += '<div class="foot"><span>🎯 ' + (mktTag ? '<span class="leg-mkt">' + esc(mktTag) + '</span>' : 'Pick: ') + '<strong style="color:var(--gold)">' + esc(pick || mEst) + '</strong>' + (pick && mEst ? ' · <span style="color:var(--muted)">Est: ' + esc(mEst) + '</span>' : '') + '</span><button type="button" class="btn2" data-share="' + esc(p.id) + '">📤 Compartir</button></div>';
       }
     } else {
       h += '<div class="teaser">⏱️ <strong>Solo marcador</strong><br>Este partido no tiene análisis IA asignado en esta jornada.</div>';
@@ -1704,12 +1705,19 @@ document.addEventListener("keydown", function (e) {
 
 $("#pills").addEventListener("click", function (e) { var p = e.target.closest(".pill"); if (!p) return; S.dep = p.getAttribute("data-d"); render(); });
 $("#tabs").addEventListener("click", function (e) { var t = e.target.closest(".tab"); if (!t) return; $$(".tab").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); S.est = t.getAttribute("data-e"); render(); });
+
+var _searchTimer = null;
 $("#q").addEventListener("input", function (e) {
-  S.q = e.target.value.toLowerCase();
-  $("#qClear").classList.toggle("hidden", !S.q);
-  render();
+  var val = e.target.value.toLowerCase();
+  $("#qClear").classList.toggle("hidden", !val);
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(function () {
+    S.q = val;
+    render();
+  }, 80);
 });
 $("#qClear").onclick = function () {
+  clearTimeout(_searchTimer);
   $("#q").value = ""; S.q = "";
   $("#qClear").classList.add("hidden");
   render();
@@ -1734,7 +1742,7 @@ function aplicarVIP(clave, j) {
   cerrarLock();
   var nPicks = Object.keys(S.vip).length;
   var subVip = "Válida hasta " + esc(S.vence) + " · " + (nPicks ? (nPicks + " picks") : "Sin picks VIP asignados hoy");
-  $("#vipb").innerHTML = '<div><h2>👑 Zona VIP activa</h2><p class="ok">' + subVip + '</p></div><div><button class="btn2" id="bChangeKey">🔑 Clave</button> <button class="btn2" id="bOut">🚪 Salir</button></div>';
+  $("#vipb").innerHTML = '<div><h2>👑 Zona VIP activa</h2><p class="ok">' + subVip + '</p></div><div><button type="button" class="btn2" id="bChangeKey">🔑 Clave</button> <button type="button" class="btn2" id="bOut">🚪 Salir</button></div>';
   $("#bChangeKey").onclick = function () { abrirVIP(); };
   $("#bOut").onclick = function () { try { sessionStorage.removeItem("kromo_vip"); } catch (e) {} location.reload(); };
   var b = $("#parlay");
@@ -1833,7 +1841,7 @@ $("#bPay").onclick = function () {
       var j = x.j;
       var comando = "/clave " + (j.referencia || ref) + " " + ($("#mail").value.trim() || $("#tel").value.trim());
       var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&data=" + encodeURIComponent("https://t.me/KromoScoreBot");
-      var html = '<div class="sheet-grab"></div><button class="x" data-close="mPago" aria-label="Cerrar">✕</button>'
+      var html = '<div class="sheet-grab"></div><button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>'
         + '<div style="text-align:center;padding:18px 8px">'
         + '<div style="font-size:2.6em;margin-bottom:6px">✅</div>'
         + '<h2 style="color:var(--gold);margin-bottom:6px">¡Pago reportado!</h2>'
@@ -1841,9 +1849,9 @@ $("#bPay").onclick = function () {
         + '<p style="color:var(--muted);margin-bottom:12px;font-size:.84em;line-height:1.45">Escanea el QR para abrir el bot de Telegram, luego <b style="color:var(--gold)">pega el comando</b> y envía:</p>'
         + '<div style="background:#fff;padding:10px;border-radius:12px;display:inline-block;margin-bottom:12px"><img src="' + qrUrl + '" alt="QR Telegram" style="width:180px;height:180px"></div>'
         + '<div style="background:var(--top);border:1px solid var(--gold);border-radius:10px;padding:10px;margin-bottom:10px;font-family:monospace;font-size:.82em;color:var(--gold);word-break:break-all;max-width:100%" id="cmdTexto">' + esc(comando) + '</div>'
-        + '<button class="btn" id="btnCopiar" style="margin-bottom:8px;width:100%">📋 Copiar comando</button>'
+        + '<button type="button" class="btn" id="btnCopiar" style="margin-bottom:8px;width:100%">📋 Copiar comando</button>'
         + '<p style="color:var(--muted);font-size:.76em">Cuando el admin apruebe tu pago, recibirás tu clave VIP al instante.</p>'
-        + '<button class="btn2" style="margin-top:10px;width:100%" id="btnCerrar">Cerrar</button>'
+        + '<button type="button" class="btn2" style="margin-top:10px;width:100%" id="btnCerrar">Cerrar</button>'
         + '</div>';
       $("#mPago").querySelector(".mb").innerHTML = html;
       $("#mPago").classList.add("show");
@@ -1908,9 +1916,11 @@ else render();
 
 Promise.all([-1, 0, 1].map(function (o) { return cargar(fechaDe(o), true); })).then(function () {
   render(); abrirDesdeURL();
-  var seq = Promise.resolve();
-  for (var o = -2; o >= -7; o--) (function (f) { seq = seq.then(function () { return cargar(f, true).catch(function () {}); }); })(fechaDe(o));
-  seq.then(function () { pintarAcc(); pintarPickGratis(); pintarBanqueros(); if (S.vista === "historial") render(); });
+  setTimeout(function () {
+    var seq = Promise.resolve();
+    for (var o = -2; o >= -7; o--) (function (f) { seq = seq.then(function () { return cargar(f, true).catch(function () {}); }); })(fechaDe(o));
+    seq.then(function () { pintarAcc(); pintarPickGratis(); pintarBanqueros(); if (S.vista === "historial") render(); });
+  }, 1200);
 }).catch(function (e) {
   if (!todos().length) $("#list").innerHTML = '<div class="loading">❌ No se pudieron cargar los partidos: ' + esc(e.message) + '<br>Recarga la página.</div>';
 });
