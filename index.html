@@ -2701,7 +2701,7 @@ $("#bPay").onclick = function () {
   if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
   var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
   var infoPlan = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
-  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan: S.planVip, monto_plan: infoPlan.precio }) })
+  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan_id: S.planVip }) })
     .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
     .then(function (x) {
       if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
