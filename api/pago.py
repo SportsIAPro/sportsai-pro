@@ -12,7 +12,7 @@ from google.api_core.exceptions import AlreadyExists
 
 from comun import (get_db, config, config_publica, h, notify_telegram, notify_whatsapp,
                    verificar_tx_bep20, aprobar_pago, buscar_pago_por_referencia,
-                   exceso_limite, ip_hash, TX_RE)
+                   plan_por_id, exceso_limite, ip_hash, TX_RE)
 
 MAX_BODY = 600000
 CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
@@ -52,6 +52,15 @@ class handler(BaseHTTPRequestHandler):
             telefono = re.sub(r"\D", "", str(d.get("telefono", "")))[:20]
             capture = str(d.get("capture", ""))
             txid = str(d.get("txid", "")).strip().lower()
+            plan_id = str(d.get("plan_id", "")).strip()
+
+            # --- Validación del plan: el cliente SOLO elige un id, el servidor decide días y precio ---
+            plan = plan_por_id(plan_id)
+            if not plan:
+                return self._json(400, {"ok": False, "error": "Selecciona un plan VIP válido"})
+            dias = int(plan.get("dias", 30))
+            monto_usdt = float(plan.get("monto_usdt", 5))
+            plan_nombre = str(plan.get("nombre", plan_id))
 
             if metodo not in ("pago_movil", "binance", "usdt_bep20"):
                 return self._json(400, {"ok": False, "error": "Método inválido"})
@@ -72,9 +81,17 @@ class handler(BaseHTTPRequestHandler):
             if exceso_limite(db, "pago", ip_hash(self.headers), 8, 3600):
                 return self._json(429, {"ok": False, "error": "Demasiados reportes. Intenta más tarde."})
 
+            # --- Candado atómico de referencia ---
             previo = buscar_pago_por_referencia(db, referencia)
             if previo and previo.get("estado") in ("APROBADO", "PENDIENTE"):
                 return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
+
+            ref_lock = db.collection("referencias_usadas").document(referencia)
+            try:
+                ref_lock.create({"creado": firestore.SERVER_TIMESTAMP})
+            except AlreadyExists:
+                return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
+
             if txid and db.collection("txids_usados").document(txid).get().exists:
                 notify_telegram(f"⚠️ <b>TXID DUPLICADO</b> reportado de nuevo\nTXID: <code>{h(txid)}</code>\nRef: {h(referencia)}")
                 return self._json(400, {"ok": False, "error": "Ese TXID ya fue usado. Contacta soporte."})
@@ -82,13 +99,15 @@ class handler(BaseHTTPRequestHandler):
             cfg = config()
             doc = {"referencia": referencia, "fecha": datetime.now(timezone.utc).isoformat(),
                    "estado": "PENDIENTE", "metodo": metodo, "email": email, "nombre": nombre,
-                   "telefono": telefono, "capture": capture, "txid": txid}
+                   "telefono": telefono, "capture": capture, "txid": txid,
+                   "plan_id": plan_id, "plan_nombre": plan_nombre, "dias": dias, "monto_usdt": monto_usdt}
             ref = db.collection("pagos_pendientes").add(doc)[1]
             pago_id = ref.id
+            ref_lock.set({"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP})
 
             verificado = ""
             if metodo == "usdt_bep20":
-                ok, detalle, emisor = verificar_tx_bep20(txid, cfg.get("bep20_address", ""), float(cfg.get("monto_usdt", 5)))
+                ok, detalle, emisor = verificar_tx_bep20(txid, cfg.get("bep20_address", ""), monto_usdt)
                 upd = {"verificacion_chain": detalle, "chain_ok": bool(ok)}
                 if emisor:
                     upd["chain_emisor"] = emisor
@@ -108,13 +127,14 @@ class handler(BaseHTTPRequestHandler):
                 verificado = ("✅ Verificado on-chain: " if ok else "⚠️ On-chain: ") + detalle
 
             texto = (f"💰 <b>NUEVO PAGO REPORTADO</b>\nID: <code>{h(pago_id)}</code>\nRef: {h(referencia)}\n"
+                     f"Plan: {h(plan_nombre)} ({dias} días · {monto_usdt} USDT)\n"
                      f"Método: {h(metodo)}\nNombre: {h(nombre or 'N/D')}\nEmail: {h(email or 'N/D')}\n"
                      f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n{h(verificado)}")
             notify_telegram(texto, botones=[[
                 {"text": "✅ Aprobar", "callback_data": f"ap:{pago_id}"},
                 {"text": "❌ Rechazar", "callback_data": f"re:{pago_id}"}]])
             notify_whatsapp(os.environ.get("WHATSAPP_ADMIN_NUMBER", ""),
-                            f"💰 KromoScore: nuevo pago {metodo} ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.")
+                            f"💰 KromoScore: nuevo pago {metodo} ({plan_nombre}) ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.")
             return self._json(200, {"ok": True, "id": pago_id, "estado": "PENDIENTE"})
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
