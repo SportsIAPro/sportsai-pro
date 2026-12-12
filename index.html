@@ -376,21 +376,35 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .guide-step b{color:var(--gold);display:block;margin-bottom:2px;font-size:.96em}
 
 /* Modal Conversión Zona VIP */
-.vip-benefits{display:flex;flex-direction:column;gap:7px;margin:12px 0 14px}
-.vip-benefit{display:flex;align-items:flex-start;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:8px 10px;font-size:.79em;line-height:1.35}
+.vip-benefits{display:flex;flex-direction:column;gap:6px;margin:10px 0 12px}
+.vip-benefit{display:flex;align-items:flex-start;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:7px 10px;font-size:.77em;line-height:1.32}
 .vip-chk{color:var(--green);font-weight:900;font-size:1em;line-height:1.1;flex:none}
-.vip-plans{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:14px}
-@media(min-width:520px){.vip-plans{grid-template-columns:repeat(3,1fr)}}
-.vip-plan{background:var(--card);border:1px solid var(--border);border-radius:11px;padding:10px;cursor:pointer;transition:border-color .15s,transform .12s,background .15s;display:flex;flex-direction:column;justify-content:space-between;gap:5px;position:relative}
+.vip-plans{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:10px}
+@media(min-width:540px){.vip-plans{grid-template-columns:repeat(3,1fr)}}
+.vip-plan{background:var(--card);border:1px solid var(--border);border-radius:11px;padding:10px;cursor:pointer;transition:border-color .15s,transform .12s,background .15s,box-shadow .15s;display:flex;flex-direction:column;justify-content:space-between;gap:5px;position:relative}
 .vip-plan:hover{border-color:var(--gold);transform:translateY(-1px)}
-.vip-plan.featured{border:2px solid var(--gold);background:linear-gradient(180deg,rgba(245,158,11,.13),var(--card))}
-.vip-plan.selected{box-shadow:0 0 0 2px rgba(16,185,129,.45);border-color:var(--green)}
-.vip-badge{display:inline-block;align-self:flex-start;font-size:.63em;font-weight:900;padding:2px 7px;border-radius:999px;letter-spacing:.35px;text-transform:uppercase}
+.vip-plan.popular{border:2px solid var(--gold);box-shadow:0 0 16px rgba(245,158,11,.28);background:linear-gradient(180deg,rgba(245,158,11,.14),var(--card))}
+.vip-plan.selected{box-shadow:0 0 0 2px var(--green),0 0 18px rgba(16,185,129,.22);border-color:var(--green)}
+.vip-badge{display:inline-block;align-self:flex-start;font-size:.62em;font-weight:900;padding:2px 7px;border-radius:999px;letter-spacing:.35px;text-transform:uppercase;min-height:18px}
 .vip-badge-gold{background:var(--gold);color:#00141E}
 .vip-badge-green{background:rgba(16,185,129,.18);color:var(--green);border:1px solid var(--green)}
-.vip-plan-name{font-size:.84em;font-weight:900;color:var(--text)}
-.vip-plan-desc{font-size:.72em;color:var(--muted);line-height:1.3}
-.vip-login-link{display:block;text-align:center;margin-top:11px;font-size:.78em;color:var(--muted);text-decoration:none;font-weight:700}
+.vip-plan-name{font-size:.82em;font-weight:900;color:var(--text)}
+.vip-plan-price{font-size:1.35em;font-weight:900;color:var(--gold);line-height:1.1;letter-spacing:-.02em}
+.vip-plan-desc{font-size:.71em;color:var(--muted);line-height:1.28}
+
+.vip-methods{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--top);border:1px solid var(--border);border-radius:9px;padding:7px 9px;margin-bottom:11px}
+.vip-methods-lbl{font-size:.69em;font-weight:800;color:var(--muted);margin-right:2px}
+.vip-method-chip{background:var(--card);border:1px solid var(--border);color:var(--text);font-size:.7em;font-weight:800;padding:3px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px}
+.vip-method-chip.usdt{border-color:rgba(16,185,129,.45);color:var(--green)}
+.vip-method-chip.bcv{border-color:rgba(245,158,11,.45);color:var(--gold)}
+
+.vip-direct-actions{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:8px}
+@media(min-width:500px){.vip-direct-actions{grid-template-columns:1fr 1fr}}
+.btn-wa-vip{background:linear-gradient(135deg,#10b981,#059669);color:#00141E;border:none;border-radius:9px;padding:9px 11px;font-weight:900;font-size:.8em;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;box-shadow:0 3px 12px rgba(16,185,129,.25)}
+.btn-wa-vip:hover{filter:brightness(1.06)}
+.btn-tg-vip{background:linear-gradient(135deg,#0284c7,#38bdf8);color:#00141E;border:none;border-radius:9px;padding:9px 11px;font-weight:900;font-size:.8em;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;box-shadow:0 3px 12px rgba(56,189,248,.22)}
+.btn-tg-vip:hover{filter:brightness(1.06)}
+.vip-login-link{display:block;text-align:center;margin-top:9px;font-size:.77em;color:var(--muted);text-decoration:none;font-weight:700}
 .vip-login-link u{color:var(--gold)}
 
 /* Resumen Efectividad Historial 7D */
@@ -434,8 +448,8 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:999;justify-content:center;align-items:flex-end;padding:0;backdrop-filter:blur(2px)}
 .ov.show{display:flex}
 @media(min-width:680px){.ov{align-items:center;padding:14px}}
-.mb{background:var(--panel);border:1px solid var(--gold);border-radius:18px 18px 0 0;max-width:520px;width:100%;padding:16px 16px calc(20px + var(--safe-b));position:relative;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
-@media(min-width:680px){.mb{border-radius:16px;padding:22px}}
+.mb{background:var(--panel);border:1px solid var(--gold);border-radius:18px 18px 0 0;max-width:540px;width:100%;padding:16px 16px calc(20px + var(--safe-b));position:relative;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+@media(min-width:680px){.mb{border-radius:16px;padding:20px}}
 .x{position:absolute;top:10px;right:12px;background:var(--card);border:1px solid var(--border);color:var(--muted);width:32px;height:32px;border-radius:50%;font-size:1.1em;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .pt{display:flex;gap:6px;margin:11px 0}.ptb{flex:1;padding:9px 4px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;cursor:pointer;text-align:center;font-size:.75em;min-height:38px;display:inline-flex;align-items:center;justify-content:center}
 .ptb.on{border-color:var(--gold);background:rgba(245,158,11,.15);color:var(--gold)}
@@ -569,7 +583,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 <div class="ov" id="mVipModal" role="dialog" aria-modal="true"><div class="mb">
   <div class="sheet-grab"></div>
   <button type="button" class="x" data-close="mVipModal" aria-label="Cerrar">✕</button>
-  <h2 style="color:var(--gold);padding-right:36px;font-size:1.03em;line-height:1.28">👑 Pásate a KromoScore VIP — Pronósticos y Combinadas IA sin límites</h2>
+  <h2 style="color:var(--gold);padding-right:36px;font-size:1.02em;line-height:1.28">👑 Pásate a KromoScore VIP — Pronósticos y Combinadas IA sin límites</h2>
 
   <div class="vip-benefits">
     <div class="vip-benefit"><span class="vip-chk">✓</span><div><b>1. Combinada IA Diaria (5 Jugadas):</b> Desbloquea las 5 selecciones mixtas más seguras cada día.</div></div>
@@ -579,24 +593,38 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
   </div>
 
   <div class="vip-plans" id="vipPlans">
-    <div class="vip-plan" data-plan="semanal">
-      <span class="vip-badge vip-badge-green">7 DÍAS</span>
+    <div class="vip-plan" data-plan="diario" data-nombre="Plan Diario" data-precio="2 USDT">
+      <span class="vip-badge vip-badge-green">1 DÍA</span>
+      <div class="vip-plan-name">Plan Diario (1 Días)</div>
+      <div class="vip-plan-price">2 USDT</div>
+      <div class="vip-plan-desc">Acceso total por 1 dia • Ideal para probar</div>
+    </div>
+    <div class="vip-plan popular selected" data-plan="semanal" data-nombre="Plan Semanal" data-precio="5 USDT">
+      <span class="vip-badge vip-badge-gold">🔥 MÁS POPULAR</span>
       <div class="vip-plan-name">Plan Semanal (7 Días)</div>
-      <div class="vip-plan-desc">Acceso total por 1 semana.</div>
+      <div class="vip-plan-price">5 USDT</div>
+      <div class="vip-plan-desc">Ahorra 25% • Todo el mes sin límites</div>
     </div>
-    <div class="vip-plan featured selected" data-plan="mensual">
-      <span class="vip-badge vip-badge-gold">MÁS ELEGIDO</span>
+    <div class="vip-plan" data-plan="mensual" data-nombre="Plan Mensual" data-precio="15 USDT">
+      <span class="vip-badge vip-badge-green">👑 MEJOR AHORRO</span>
       <div class="vip-plan-name">Plan Mensual (30 Días)</div>
-      <div class="vip-plan-desc">Cobertura completa todo el mes con mejor relación valor/tiempo.</div>
-    </div>
-    <div class="vip-plan" data-plan="trimestral">
-      <span class="vip-badge vip-badge-green">AHORRO VIP</span>
-      <div class="vip-plan-name">Plan Trimestral (90 Días)</div>
-      <div class="vip-plan-desc">Acceso extendido por 3 meses completos sin interrupciones.</div>
+      <div class="vip-plan-price">15 USDT</div>
+      <div class="vip-plan-desc">1 meses de acceso VIP completo</div>
     </div>
   </div>
 
-  <button type="button" class="btn" id="btnDesbloquearVipAhora" style="width:100%;min-height:42px;font-size:.86em;background:linear-gradient(135deg,var(--green),#059669);color:#00141E">Desbloquear VIP Ahora</button>
+  <div class="vip-methods" aria-label="Métodos de pago">
+    <span class="vip-methods-lbl">Métodos de pago:</span>
+    <span class="vip-method-chip usdt">🟡 Binance Pay (USDT)</span>
+    <span class="vip-method-chip bcv">📱 Pago Móvil (Bs. a tasa BCV)</span>
+  </div>
+
+  <div class="vip-direct-actions">
+    <a class="btn-wa-vip" id="btnActivarVipWa" target="_blank" rel="noopener">💬 Activar por WhatsApp</a>
+    <a class="btn-tg-vip" id="btnActivarVipTg" target="_blank" rel="noopener">✈️ Activar por Telegram</a>
+  </div>
+
+  <button type="button" class="btn" id="btnDesbloquearVipAhora" style="width:100%;min-height:38px;font-size:.78em">Reportar comprobante en la web (Plan Semanal · 5 USDT)</button>
   <a href="#" class="vip-login-link" id="linkYaTengoCodigoVip">¿Ya tienes código VIP? <u>Inicia sesión aquí</u></a>
 </div></div>
 
@@ -628,7 +656,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
   <div class="sheet-grab"></div>
   <button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>
   <h2 style="color:var(--gold);padding-right:36px">💳 Pase VIP · <span class="monto">5 USDT</span></h2>
-  <p style="color:var(--muted);font-size:.8em;margin-top:6px" id="pagoPlanLbl">Plan seleccionado: Plan Mensual (30 Días). Paga, reporta tu pago aquí y recibirás tu clave.</p>
+  <p style="color:var(--muted);font-size:.8em;margin-top:6px" id="pagoPlanLbl">Plan seleccionado: Plan Semanal (5 USDT). Paga, reporta tu pago aquí y recibirás tu clave.</p>
   <div class="pt"><div class="ptb on" data-p="pU">🟢 USDT BEP20</div><div class="ptb" data-p="pM">📱 Pago Móvil</div><div class="ptb" data-p="pB">🟡 Binance</div></div>
   <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button type="button" class="cp" data-cp="aU">📋</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:8px 0 0"></div>
   <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button type="button" class="cp" data-cp="aBa">📋</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button type="button" class="cp" data-cp="aTe">📋</button><br><b>Cédula:</b> <span id="aCe">...</span> <button type="button" class="cp" data-cp="aCe">📋</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
@@ -799,12 +827,11 @@ function categoriaFutbol(p) {
   return "OTRAS_FUT";
 }
 
-/* Caché dual + caché por fecha + caché de noticias externas con TTL de 2 horas (0% Gemini) */
 var CACHE_KEY = "kromo_cache_v2";
 var IA_CACHE_KEY = "kromo_ia_cache_v1";
 var COMBO_CACHE_KEY = "kromo_combo_diaria_v1";
 var NEWS_CACHE_KEY = "kromo_news_ext_v1";
-var NEWS_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
+var NEWS_TTL_MS = 2 * 60 * 60 * 1000;
 
 function leerCacheLocal() {
   try {
@@ -933,7 +960,7 @@ var S = {
   vista: "partidos", fecha: fechaDe(0),
   dep: "FÚTBOL", subFut: "TOP", subBeisbol: "MLB",
   est: "IA", q: "",
-  planVip: "mensual",
+  planVip: "semanal",
   vip: {}, vipActiva: false, vipAviso: "", vence: "", parlay: null,
   comboPorFecha: {}, comboApiPorFecha: {}, comboAbierta: false,
   noticiasExt: null, noticiasLoading: false,
@@ -1553,7 +1580,6 @@ function pintarPickGratis() {
   }
 }
 
-/* 3. Cálculo automático de efectividad en los últimos 7 días (0% Gemini) */
 function calcularEfectividadSemanal() {
   var desde = fechaDe(-7);
   var fin = todos().filter(function (p) {
@@ -1629,7 +1655,6 @@ function tarjeta(p) {
   return h;
 }
 
-/* Cálculo matemático puro en memoria para pestaña ESTADÍSTICAS (0% Gemini) */
 function historialDeEquipo(nombreEq, liga) {
   var q = String(nombreEq || "").trim().toLowerCase();
   if (!q) return [];
@@ -2086,7 +2111,6 @@ function abrirFicha(id, tab, opts) {
   sincronizarModalBody();
 }
 
-/* 2. Pestaña NOTICIAS blindada (0% Gemini) con feed RSS / endpoint externo + caché de 2 horas */
 function parsearRssXml(xmlStr, fuenteNombre) {
   var out = [];
   try {
@@ -2272,7 +2296,6 @@ function renderNoticias(c) {
   }
 }
 
-/* 3. Pestaña HISTORIAL 7D: lectura de base local + resumen de efectividad semanal */
 function renderRes(c) {
   var eff = calcularEfectividadSemanal();
   var fin = eff.lista.slice().sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
@@ -2516,31 +2539,54 @@ function abrirVIP() {
     abrirClaveManual();
     return;
   }
+  sincronizarEnlacesPlanVip();
   $("#mVipModal").classList.add("show");
   sincronizarModalBody();
 }
 function cerrarLock() { $("#lock").classList.add("hidden"); $("#list").classList.remove("hidden"); }
 
-var PLAN_LABELS = {
-  semanal: "Plan Semanal (7 Días)",
-  mensual: "Plan Mensual (30 Días)",
-  trimestral: "Plan Trimestral (90 Días)"
+var PLAN_INFO = {
+  diario: { nombreCorto: "Plan Diario", tituloCompleto: "Plan Diario (1 Días)", precio: "2 USDT" },
+  semanal: { nombreCorto: "Plan Semanal", tituloCompleto: "Plan Semanal (7 Días)", precio: "5 USDT" },
+  mensual: { nombreCorto: "Plan Mensual", tituloCompleto: "Plan Mensual (30 Días)", precio: "15 USDT" }
 };
+
+function sincronizarEnlacesPlanVip() {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  var msg = "Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP";
+  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
+  var waBtn = $("#btnActivarVipWa");
+  var tgBtn = $("#btnActivarVipTg");
+  var webBtn = $("#btnDesbloquearVipAhora");
+  if (waBtn) {
+    waBtn.href = "https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent(msg);
+  }
+  if (tgBtn) {
+    tgBtn.href = "https://t.me/KromoScoreBot?text=" + encodeURIComponent(msg);
+  }
+  if (webBtn) {
+    webBtn.textContent = "Reportar comprobante en la web (" + info.nombreCorto + " · " + info.precio + ")";
+  }
+}
+
 $("#vipPlans").addEventListener("click", function (e) {
   var card = e.target.closest(".vip-plan");
   if (!card) return;
-  var pKey = card.getAttribute("data-plan") || "mensual";
+  var pKey = card.getAttribute("data-plan") || "semanal";
   S.planVip = pKey;
   $$(".vip-plan").forEach(function (x) {
     x.classList.toggle("selected", x.getAttribute("data-plan") === pKey);
   });
+  sincronizarEnlacesPlanVip();
 });
+
 $("#btnDesbloquearVipAhora").onclick = function () {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
   $("#mVipModal").classList.remove("show");
   sincronizarModalBody();
   var lbl = $("#pagoPlanLbl");
   if (lbl) {
-    lbl.textContent = "Plan seleccionado: " + (PLAN_LABELS[S.planVip] || "Plan Mensual (30 Días)") + ". Paga, reporta tu pago aquí y recibirás tu clave.";
+    lbl.textContent = "Plan seleccionado: " + info.tituloCompleto + " (" + info.precio + "). Paga, reporta tu pago aquí y recibirás tu clave.";
   }
   abrirPagos();
 };
@@ -2598,14 +2644,19 @@ $("#kBuy").onclick = function (e) { e.preventDefault(); abrirPagos(); };
 var CFG = null;
 function setT(id, v) { var e = document.getElementById(id); if (e) e.textContent = v || ""; }
 function abrirPagos() {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
   $("#mPago").classList.add("show");
   sincronizarModalBody();
-  if (CFG) return;
+  if (CFG) {
+    $$(".monto").forEach(function (e) { e.textContent = info.precio; });
+    return;
+  }
   fetch("/api/pago").then(function (r) { return r.json(); }).then(function (j) {
     if (!j.ok) throw new Error("config");
     CFG = j.config;
+    sincronizarEnlacesPlanVip();
     setT("aU", CFG.bep20_address); setT("aBa", CFG.pago_movil_banco); setT("aTe", CFG.pago_movil_telefono); setT("aCe", CFG.pago_movil_cedula); setT("aBi", CFG.binance_id); setT("aMa", CFG.binance_email);
-    $$(".monto").forEach(function (e) { e.textContent = CFG.monto_usdt + " USDT"; });
+    $$(".monto").forEach(function (e) { e.textContent = info.precio || (CFG.monto_usdt + " USDT"); });
   }).catch(function () { toast("⚠️ No se pudieron cargar los datos de pago. Recarga o escribe a soporte."); });
 }
 $("#bSop").onclick = function () {
@@ -2649,7 +2700,8 @@ $("#bPay").onclick = function () {
   if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
   if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
   var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
-  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan: S.planVip }) })
+  var infoPlan = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan: S.planVip, monto_plan: infoPlan.precio }) })
     .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
     .then(function (x) {
       if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
@@ -2682,10 +2734,14 @@ $("#bPay").onclick = function () {
     }).catch(function () { b.disabled = false; b.textContent = "📤 Reportar pago"; toast("❌ Error de conexión."); });
 };
 $("#bWa").onclick = function () {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
   var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
-  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola KromoScore! Reporté un pago VIP (" + (PLAN_LABELS[S.planVip] || "Mensual") + "). Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
+  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP · Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
 };
-$("#bTg").onclick = function () { window.open("https://t.me/KromoScoreBot?start=pago", "_blank"); };
+$("#bTg").onclick = function () {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  window.open("https://t.me/KromoScoreBot?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP"), "_blank");
+};
 
 function compartir(id) {
   var p = buscarPartido(id); if (!p) return;
@@ -2724,6 +2780,7 @@ function actualizarEstadoRed() {
 window.addEventListener("online", actualizarEstadoRed);
 window.addEventListener("offline", actualizarEstadoRed);
 actualizarEstadoRed();
+sincronizarEnlacesPlanVip();
 
 $("#fIn").value = S.fecha;
 if (!Object.keys(S.data).length) $("#list").innerHTML = skeletonHTML();
