@@ -1,6 +1,11 @@
 {
   "monto_usdt": 5,
-  "dias_vip": 30,
+  "dias_vip": 7,
+  "planes": [
+    {"id": "1d", "nombre": "Plan Diario", "dias": 1, "monto_usdt": 2},
+    {"id": "7d", "nombre": "Plan Semanal", "dias": 7, "monto_usdt": 5},
+    {"id": "30d", "nombre": "Plan Mensual", "dias": 30, "monto_usdt": 15}
+  ],
   "binance_id": "310543318",
   "binance_email": "georgefernando25102016@gmail.com",
   "bep20_address": "0xa680e4a068ced31beb3a684a8db6dcd223d4064a",
