@@ -1,344 +1,143 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint)."""
-import hashlib
-import hmac
-import html
+"""KromoScore · /api/pago — GET: datos de pago públicos · POST: reportar pago."""
 import json
-import logging
 import os
 import re
-import secrets
-import string
-import time
-from datetime import date, datetime, timezone, timedelta
+import sys
+import traceback
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler
 
-import requests
-import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import firestore
+from google.api_core.exceptions import AlreadyExists
 
-log = logging.getLogger("kromo")
-logging.basicConfig(level=logging.INFO)
+from comun import (get_db, config, config_publica, h, notify_telegram, notify_whatsapp,
+                   verificar_tx_bep20, aprobar_pago, buscar_pago_por_referencia,
+                   plan_por_id, exceso_limite, ip_hash, TX_RE)
 
-VZLA = timezone(timedelta(hours=-4))
-USDT_BEP20 = "0x55d398326f99059fF775485246999027B3197955"
-TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-BSC_RPCS = [
-    "https://bsc-dataseed.binance.org",
-    "https://bsc-dataseed1.defibit.io",
-    "https://bsc-rpc.publicnode.com",
-]
-TX_RE = re.compile(r"^0x[0-9a-f]{64}$")
-ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
-
-_db = None
-_cfg = None
+MAX_BODY = 600000
+CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{1,200}\.[^@\s<>\"']{2,}$")
+REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
 
 
-def get_db():
-    global _db
-    if _db is not None:
-        return _db
-    if not firebase_admin._apps:
-        info = json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"])
-        if isinstance(info.get("private_key"), str):
-            info["private_key"] = info["private_key"].replace("\\n", "\n")
-        firebase_admin.initialize_app(credentials.Certificate(info))
-    _db = firestore.client()
-    return _db
+class handler(BaseHTTPRequestHandler):
+    def _json(self, code, payload, cache="no-store"):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
 
-
-def config():
-    global _cfg
-    if _cfg is not None:
-        return _cfg
-    base = os.path.dirname(os.path.realpath(__file__))
-    for ruta in (os.path.join(base, "..", "pagos_config.json"), os.path.join(os.getcwd(), "pagos_config.json")):
-        if os.path.exists(ruta):
-            with open(ruta, "r", encoding="utf-8") as f:
-                _cfg = json.load(f)
-            return _cfg
-    raise FileNotFoundError("pagos_config.json no encontrado")
-
-
-def config_publica():
-    c = config()
-    claves = ("monto_usdt", "dias_vip", "binance_id", "binance_email", "bep20_address",
-              "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
-              "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web")
-    return {k: c.get(k, "") for k in claves}
-
-
-def ahora():
-    return datetime.now(VZLA)
-
-
-def h(valor):
-    """Escapa texto para Telegram (parse_mode HTML)."""
-    return html.escape(str(valor if valor is not None else ""), quote=False)
-
-
-def limpiar(valor):
-    """Convierte fechas/Timestamps a texto para que json.dumps nunca falle."""
-    if isinstance(valor, (datetime, date)):
-        return valor.isoformat()
-    if isinstance(valor, dict):
-        return {k: limpiar(v) for k, v in valor.items()}
-    if isinstance(valor, (list, tuple)):
-        return [limpiar(v) for v in valor]
-    return valor
-
-
-def parsear_fecha(valor):
-    if isinstance(valor, datetime):
-        return valor.astimezone(VZLA).date() if valor.tzinfo else valor.date()
-    if isinstance(valor, date):
-        return valor
-    try:
-        a, m, d = str(valor or "").strip()[:10].split("-")
-        return date(int(a), int(m), int(d))
-    except (ValueError, TypeError):
-        return None
-
-
-def ip_hash(headers):
-    ip = headers.get("x-forwarded-for", "") or headers.get("x-real-ip", "") or "desconocida"
-    return hashlib.sha256(ip.split(",")[0].strip().encode("utf-8")).hexdigest()[:32]
-
-
-def seguro_igual(a, b):
-    return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
-
-
-def exceso_limite(db, nombre, ident, maximo, ventana_seg):
-    """Cuenta un intento. Devuelve True si ya superó 'maximo' dentro de la ventana."""
-    ref = db.collection("rate_limit").document(f"{nombre}_{ident}")
-
-    @firestore.transactional
-    def _tx(tx):
-        snap = ref.get(transaction=tx)
-        t = time.time()
-        d = snap.to_dict() if snap.exists else {}
-        if not d or t - float(d.get("ventana", 0)) > ventana_seg:
-            tx.set(ref, {"ventana": t, "n": 1})
-            return False
-        n = int(d.get("n", 0)) + 1
-        tx.update(ref, {"n": n})
-        return n > maximo
-
-    try:
-        return _tx(db.transaction())
-    except Exception:
-        log.exception("rate limit falló (se permite la solicitud)")
-        return False
-
-
-def generar_clave():
-    chars = string.ascii_uppercase + string.digits
-    return "KROMO-" + "".join(secrets.choice(chars) for _ in range(10))
-
-
-def nueva_clave(db, dias, email="sin-email", origen="manual"):
-    clave = generar_clave()
-    vence = ahora() + timedelta(days=dias)
-    db.collection("suscriptores_vip").document(clave).set({
-        "activo": True, "vence": vence.strftime("%Y-%m-%d"),
-        "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
-        "email": email or "sin-email", "tipo": f"VIP-{dias}DIAS", "origen": origen,
-    })
-    return clave, vence.strftime("%Y-%m-%d")
-
-
-# ---------- Telegram ----------
-def _tg(metodo, payload):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    if not token:
-        log.warning("TELEGRAM_BOT_TOKEN no configurado")
-        return False
-    try:
-        r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=payload, timeout=8)
-        if r.status_code != 200:
-            log.error("Telegram %s -> %s %s", metodo, r.status_code, r.text[:200])
-            return False
-        return True
-    except Exception as e:  # no registrar el mensaje: puede contener la URL con el token
-        log.error("Telegram %s falló: %s", metodo, type(e).__name__)
-        return False
-
-
-def notify_telegram(texto, botones=None):
-    chat = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
-    if not chat:
-        log.warning("TELEGRAM_ADMIN_CHAT_ID no configurado")
-        return False
-    payload = {"chat_id": chat, "text": texto[:4000], "parse_mode": "HTML"}
-    if botones:
-        payload["reply_markup"] = {"inline_keyboard": botones}
-    return _tg("sendMessage", payload)
-
-
-def tg_answer(callback_id, texto=""):
-    return _tg("answerCallbackQuery", {"callback_query_id": callback_id, "text": str(texto)[:190]})
-
-
-def tg_edit(chat_id, message_id, texto):
-    return _tg("editMessageText", {"chat_id": chat_id, "message_id": message_id,
-                                   "text": texto[:4000], "parse_mode": "HTML"})
-
-
-def tg_send(chat_id, texto):
-    return _tg("sendMessage", {"chat_id": chat_id, "text": texto[:4000], "parse_mode": "HTML"})
-
-
-# ---------- WhatsApp (Cloud API de Meta) ----------
-def notify_whatsapp(numero, texto):
-    token = os.environ.get("WHATSAPP_TOKEN", "")
-    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
-    destino = "".join(c for c in str(numero or "") if c.isdigit())
-    if not token or not phone_id or not destino:
-        return False
-    try:
-        r = requests.post(
-            f"https://graph.facebook.com/v20.0/{phone_id}/messages",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"messaging_product": "whatsapp", "to": destino, "type": "text",
-                  "text": {"body": texto[:3500]}},
-            timeout=8,
-        )
-        if r.status_code != 200:
-            log.error("WhatsApp -> %s %s", r.status_code, r.text[:200])
-        return r.status_code == 200
-    except Exception as e:
-        log.error("WhatsApp falló: %s", type(e).__name__)
-        return False
-
-
-# ---------- Verificación on-chain (RPC público de BNB Chain, sin API key) ----------
-def _rpc(metodo, params):
-    ultimo = None
-    for url in BSC_RPCS:
+    def do_GET(self):
         try:
-            r = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}, timeout=8)
-            j = r.json()
-            if "result" in j:
-                return j["result"]
-            ultimo = j.get("error")
-        except Exception as e:
-            ultimo = type(e).__name__
-    raise RuntimeError(f"RPC BSC no disponible: {ultimo}")
+            self._json(200, {"ok": True, "config": config_publica()}, cache="public, s-maxage=300")
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self._json(500, {"ok": False, "error": "Error interno"})
 
+    def do_POST(self):
+        try:
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if n > MAX_BODY:
+                return self._json(413, {"ok": False, "error": "Comprobante demasiado grande"})
+            d = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(d, dict):
+                return self._json(400, {"ok": False, "error": "JSON inválido"})
+            metodo = str(d.get("metodo", "")).strip().lower()
+            referencia = str(d.get("referencia", "")).strip()
+            email = str(d.get("email", "")).strip()[:80]
+            nombre = re.sub(r"[<>\"']", "", str(d.get("nombre", "")).strip())[:60]
+            telefono = re.sub(r"\D", "", str(d.get("telefono", "")))[:20]
+            capture = str(d.get("capture", ""))
+            txid = str(d.get("txid", "")).strip().lower()
+            plan_id = str(d.get("plan_id", "")).strip()
 
-def verificar_tx_bep20(txid, direccion, minimo_usdt):
-    """Devuelve (ok, detalle, direccion_emisor)."""
-    txid = (txid or "").strip().lower()
-    if not TX_RE.match(txid):
-        return False, "TXID con formato inválido", None
-    if not ADDR_RE.match(direccion or ""):
-        return False, "Dirección BEP20 no configurada", None
-    try:
-        rec = _rpc("eth_getTransactionReceipt", [txid])
-        if not rec:
-            return False, "TXID no encontrado (¿aún sin confirmar?)", None
-        if rec.get("status") != "0x1":
-            return False, "La transacción falló en la red", None
-        actual = int(_rpc("eth_blockNumber", []), 16)
-        if actual - int(rec.get("blockNumber", "0x0"), 16) < 3:
-            return False, "Esperando confirmaciones (reintenta en 1 minuto)", None
-    except Exception as e:
-        return False, str(e), None
-    destino_topic = "0x" + "0" * 24 + direccion[2:].lower()
-    for lg in rec.get("logs", []):
-        topics = lg.get("topics") or []
-        if (str(lg.get("address", "")).lower() == USDT_BEP20.lower() and len(topics) >= 3
-                and topics[0].lower() == TRANSFER_TOPIC and topics[2].lower() == destino_topic):
-            monto = int(lg.get("data", "0x0"), 16) / 10 ** 18
-            emisor = "0x" + topics[1][-40:]
-            if monto >= float(minimo_usdt) - 1e-9:
-                return True, f"{monto:.2f} USDT recibidos on-chain", emisor
-            return False, f"Monto insuficiente: {monto:.2f} USDT", emisor
-    return False, "La transacción no envía USDT a tu dirección", None
+            # --- Validación del plan: el cliente SOLO elige un id, el servidor decide días y precio ---
+            plan = plan_por_id(plan_id)
+            if not plan:
+                return self._json(400, {"ok": False, "error": "Selecciona un plan VIP válido"})
+            dias = int(plan.get("dias", 30))
+            monto_usdt = float(plan.get("monto_usdt", 5))
+            plan_nombre = str(plan.get("nombre", plan_id))
 
+            if metodo not in ("pago_movil", "binance", "usdt_bep20"):
+                return self._json(400, {"ok": False, "error": "Método inválido"})
+            if not REF_RE.match(referencia):
+                return self._json(400, {"ok": False, "error": "Referencia inválida (4-60 letras, números, - _ .)"})
+            if email and not EMAIL_RE.match(email):
+                return self._json(400, {"ok": False, "error": "Correo inválido"})
+            if not email and len(telefono) < 7:
+                return self._json(400, {"ok": False, "error": "Indica tu correo o tu WhatsApp para entregarte la clave"})
+            if capture and (len(capture) > 400000 or not CAPTURE_RE.match(capture)):
+                return self._json(400, {"ok": False, "error": "Comprobante inválido o muy grande"})
+            if metodo == "usdt_bep20" and not TX_RE.match(txid):
+                return self._json(400, {"ok": False, "error": "TXID inválido (0x + 64 caracteres)"})
+            if metodo != "usdt_bep20":
+                txid = ""
 
-# ---------- Pagos ----------
-def buscar_pago_por_referencia(db, referencia):
-    for doc in db.collection("pagos_pendientes").where("referencia", "==", referencia).limit(1).stream():
-        d = doc.to_dict() or {}
-        d["id"] = doc.id
-        return d
-    return None
+            db = get_db()
+            if exceso_limite(db, "pago", ip_hash(self.headers), 8, 3600):
+                return self._json(429, {"ok": False, "error": "Demasiados reportes. Intenta más tarde."})
 
+            # --- Candado atómico de referencia ---
+            previo = buscar_pago_por_referencia(db, referencia)
+            if previo and previo.get("estado") in ("APROBADO", "PENDIENTE"):
+                return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
-def contacto_coincide(pago, texto):
-    t = (texto or "").strip().lower()
-    if not t:
-        return False
-    em = str(pago.get("email", "")).strip().lower()
-    if em and t == em:
-        return True
-    dig = "".join(c for c in t if c.isdigit())
-    tel = "".join(c for c in str(pago.get("telefono", "")) if c.isdigit())
-    return len(dig) >= 7 and len(tel) >= 7 and dig[-8:] == tel[-8:]
+            ref_lock = db.collection("referencias_usadas").document(referencia)
+            try:
+                ref_lock.create({"creado": firestore.SERVER_TIMESTAMP})
+            except AlreadyExists:
+                return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
+            if txid and db.collection("txids_usados").document(txid).get().exists:
+                notify_telegram(f"⚠️ <b>TXID DUPLICADO</b> reportado de nuevo\nTXID: <code>{h(txid)}</code>\nRef: {h(referencia)}")
+                return self._json(400, {"ok": False, "error": "Ese TXID ya fue usado. Contacta soporte."})
 
-def aprobar_pago(db, pago_id, por="admin"):
-    """Aprobación atómica: dos clics simultáneos nunca generan dos claves."""
-    if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
-        return None, "ID inválido"
-    cfg = config()
-    dias = int(cfg.get("dias_vip", 30))
-    ref = db.collection("pagos_pendientes").document(pago_id)
+            cfg = config()
+            doc = {"referencia": referencia, "fecha": datetime.now(timezone.utc).isoformat(),
+                   "estado": "PENDIENTE", "metodo": metodo, "email": email, "nombre": nombre,
+                   "telefono": telefono, "capture": capture, "txid": txid,
+                   "plan_id": plan_id, "plan_nombre": plan_nombre, "dias": dias, "monto_usdt": monto_usdt}
+            ref = db.collection("pagos_pendientes").add(doc)[1]
+            pago_id = ref.id
+            ref_lock.set({"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP})
 
-    @firestore.transactional
-    def _tx(tx):
-        snap = ref.get(transaction=tx)
-        if not snap.exists:
-            return None, "Pago inexistente", None, None
-        p = snap.to_dict() or {}
-        if p.get("estado") != "PENDIENTE":
-            return None, f"El pago ya está {p.get('estado')}", None, None
-        clave = generar_clave()
-        vence = (ahora() + timedelta(days=dias)).strftime("%Y-%m-%d")
-        tx.set(db.collection("suscriptores_vip").document(clave), {
-            "activo": True, "vence": vence, "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
-            "email": p.get("email") or "sin-email", "tipo": f"VIP-{dias}DIAS",
-            "origen": p.get("metodo", "manual"),
-        })
-        tx.update(ref, {"estado": "APROBADO", "clave": clave, "clave_vence": vence,
-                        "aprobado_en": firestore.SERVER_TIMESTAMP, "aprobado_por": por})
-        return clave, None, p, vence
+            verificado = ""
+            if metodo == "usdt_bep20":
+                ok, detalle, emisor = verificar_tx_bep20(txid, cfg.get("bep20_address", ""), monto_usdt)
+                upd = {"verificacion_chain": detalle, "chain_ok": bool(ok)}
+                if emisor:
+                    upd["chain_emisor"] = emisor
+                ref.set(upd, merge=True)
+                if ok:
+                    try:
+                        db.collection("txids_usados").document(txid).create(
+                            {"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP})
+                    except AlreadyExists:
+                        ref.set({"verificacion_chain": "TXID ya usado por otro pago"}, merge=True)
+                        ok = False
+                        detalle = "TXID ya usado por otro pago"
+                if ok and os.environ.get("AUTO_APPROVE_CHAIN", "0") == "1":
+                    clave, err = aprobar_pago(db, pago_id, por="auto-chain")
+                    if clave:
+                        return self._json(200, {"ok": True, "id": pago_id, "estado": "APROBADO", "clave": clave, "detalle": detalle})
+                verificado = ("✅ Verificado on-chain: " if ok else "⚠️ On-chain: ") + detalle
 
-    clave, err, p, vence = _tx(db.transaction())
-    if err:
-        return None, err
-    notify_telegram(f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
-                    f"Método: {h(p.get('metodo'))}\nClave: <code>{h(clave)}</code>")
-    if p.get("telefono"):
-        notify_whatsapp(p["telefono"], f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-                                       f"Válida hasta {vence}. Ingresa en {cfg.get('url_web')}")
-    return clave, None
-
-
-def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
-    if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
-        return "ID inválido"
-    motivo = str(motivo or "No verificado")[:120]
-    ref = db.collection("pagos_pendientes").document(pago_id)
-
-    @firestore.transactional
-    def _tx(tx):
-        snap = ref.get(transaction=tx)
-        if not snap.exists:
-            return "Pago inexistente", None
-        p = snap.to_dict() or {}
-        if p.get("estado") != "PENDIENTE":
-            return f"El pago ya está {p.get('estado')}", None
-        tx.update(ref, {"estado": "RECHAZADO", "motivo": motivo,
-                        "rechazado_en": firestore.SERVER_TIMESTAMP, "rechazado_por": por})
-        return None, p
-
-    err, p = _tx(db.transaction())
-    if err:
-        return err
-    notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
-    if p.get("telefono"):
-        notify_whatsapp(p["telefono"], f"❌ KromoScore: tu pago ref {p.get('referencia')} fue rechazado: "
-                                       f"{motivo}. Escríbenos para revisarlo.")
-    return None
+            texto = (f"💰 <b>NUEVO PAGO REPORTADO</b>\nID: <code>{h(pago_id)}</code>\nRef: {h(referencia)}\n"
+                     f"Plan: {h(plan_nombre)} ({dias} días · {monto_usdt} USDT)\n"
+                     f"Método: {h(metodo)}\nNombre: {h(nombre or 'N/D')}\nEmail: {h(email or 'N/D')}\n"
+                     f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n{h(verificado)}")
+            notify_telegram(texto, botones=[[
+                {"text": "✅ Aprobar", "callback_data": f"ap:{pago_id}"},
+                {"text": "❌ Rechazar", "callback_data": f"re:{pago_id}"}]])
+            notify_whatsapp(os.environ.get("WHATSAPP_ADMIN_NUMBER", ""),
+                            f"💰 KromoScore: nuevo pago {metodo} ({plan_nombre}) ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.")
+            return self._json(200, {"ok": True, "id": pago_id, "estado": "PENDIENTE"})
+        except json.JSONDecodeError:
+            return self._json(400, {"ok": False, "error": "JSON inválido"})
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            return self._json(500, {"ok": False, "error": "Error interno"})
