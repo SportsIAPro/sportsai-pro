@@ -10,9 +10,11 @@ from http.server import BaseHTTPRequestHandler
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists
 
-from comun import (get_db, config, config_publica, h, notify_telegram, notify_whatsapp,
-                   verificar_tx_bep20, aprobar_pago, buscar_pago_por_referencia,
-                   plan_por_id, exceso_limite, ip_hash, TX_RE)
+from comun import (
+    get_db, config, config_publica, h, notify_telegram, notify_whatsapp,
+    verificar_tx_bep20, aprobar_pago, buscar_pago_por_referencia,
+    plan_por_id, exceso_limite, ip_hash, TX_RE
+)
 
 MAX_BODY = 600000
 CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
@@ -45,14 +47,15 @@ class handler(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(d, dict):
                 return self._json(400, {"ok": False, "error": "JSON inválido"})
+
             metodo = str(d.get("metodo", "")).strip().lower()
-            referencia = str(d.get("referencia", "")).strip()
-            email = str(d.get("email", "")).strip()[:80]
+            referencia = re.sub(r"\s+", " ", str(d.get("referencia", "")).strip()).upper()
+            email = str(d.get("email", "")).strip().lower()[:80]
             nombre = re.sub(r"[<>\"']", "", str(d.get("nombre", "")).strip())[:60]
             telefono = re.sub(r"\D", "", str(d.get("telefono", "")))[:20]
             capture = str(d.get("capture", ""))
             txid = str(d.get("txid", "")).strip().lower()
-            plan_id = str(d.get("plan_id", "")).strip()
+            plan_id = str(d.get("plan_id", "")).strip().lower()
 
             # --- Validación del plan: el cliente SOLO elige un id, el servidor decide días y precio ---
             plan = plan_por_id(plan_id)
@@ -92,15 +95,33 @@ class handler(BaseHTTPRequestHandler):
             except AlreadyExists:
                 return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
+            # Si el TXID ya está usado, liberamos ref_lock para no dejar basura huérfana
             if txid and db.collection("txids_usados").document(txid).get().exists:
-                notify_telegram(f"⚠️ <b>TXID DUPLICADO</b> reportado de nuevo\nTXID: <code>{h(txid)}</code>\nRef: {h(referencia)}")
+                try:
+                    ref_lock.delete()
+                except Exception:
+                    pass
+                notify_telegram(
+                    f"⚠️ <b>TXID DUPLICADO</b> reportado de nuevo\nTXID: <code>{h(txid)}</code>\nRef: {h(referencia)}"
+                )
                 return self._json(400, {"ok": False, "error": "Ese TXID ya fue usado. Contacta soporte."})
 
             cfg = config()
-            doc = {"referencia": referencia, "fecha": datetime.now(timezone.utc).isoformat(),
-                   "estado": "PENDIENTE", "metodo": metodo, "email": email, "nombre": nombre,
-                   "telefono": telefono, "capture": capture, "txid": txid,
-                   "plan_id": plan_id, "plan_nombre": plan_nombre, "dias": dias, "monto_usdt": monto_usdt}
+            doc = {
+                "referencia": referencia,
+                "fecha": datetime.now(timezone.utc).isoformat(),
+                "estado": "PENDIENTE",
+                "metodo": metodo,
+                "email": email,
+                "nombre": nombre,
+                "telefono": telefono,
+                "capture": capture,
+                "txid": txid,
+                "plan_id": plan_id,
+                "plan_nombre": plan_nombre,
+                "dias": dias,
+                "monto_usdt": monto_usdt,
+            }
             ref = db.collection("pagos_pendientes").add(doc)[1]
             pago_id = ref.id
             ref_lock.set({"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP})
@@ -115,7 +136,8 @@ class handler(BaseHTTPRequestHandler):
                 if ok:
                     try:
                         db.collection("txids_usados").document(txid).create(
-                            {"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP})
+                            {"pago_id": pago_id, "creado": firestore.SERVER_TIMESTAMP}
+                        )
                     except AlreadyExists:
                         ref.set({"verificacion_chain": "TXID ya usado por otro pago"}, merge=True)
                         ok = False
@@ -123,19 +145,47 @@ class handler(BaseHTTPRequestHandler):
                 if ok and os.environ.get("AUTO_APPROVE_CHAIN", "0") == "1":
                     clave, err = aprobar_pago(db, pago_id, por="auto-chain")
                     if clave:
-                        return self._json(200, {"ok": True, "id": pago_id, "estado": "APROBADO", "clave": clave, "detalle": detalle})
+                        return self._json(200, {
+                            "ok": True,
+                            "id": pago_id,
+                            "referencia": referencia,
+                            "plan_id": plan_id,
+                            "plan_nombre": plan_nombre,
+                            "dias": dias,
+                            "monto_usdt": monto_usdt,
+                            "estado": "APROBADO",
+                            "clave": clave,
+                            "detalle": detalle,
+                        })
                 verificado = ("✅ Verificado on-chain: " if ok else "⚠️ On-chain: ") + detalle
 
-            texto = (f"💰 <b>NUEVO PAGO REPORTADO</b>\nID: <code>{h(pago_id)}</code>\nRef: {h(referencia)}\n"
-                     f"Plan: {h(plan_nombre)} ({dias} días · {monto_usdt} USDT)\n"
-                     f"Método: {h(metodo)}\nNombre: {h(nombre or 'N/D')}\nEmail: {h(email or 'N/D')}\n"
-                     f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n{h(verificado)}")
-            notify_telegram(texto, botones=[[
-                {"text": "✅ Aprobar", "callback_data": f"ap:{pago_id}"},
-                {"text": "❌ Rechazar", "callback_data": f"re:{pago_id}"}]])
-            notify_whatsapp(os.environ.get("WHATSAPP_ADMIN_NUMBER", ""),
-                            f"💰 KromoScore: nuevo pago {metodo} ({plan_nombre}) ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.")
-            return self._json(200, {"ok": True, "id": pago_id, "estado": "PENDIENTE"})
+            texto = (
+                f"💰 <b>NUEVO PAGO REPORTADO</b>\nID: <code>{h(pago_id)}</code>\nRef: {h(referencia)}\n"
+                f"Plan: {h(plan_nombre)} ({dias} días · {monto_usdt} USDT)\n"
+                f"Método: {h(metodo)}\nNombre: {h(nombre or 'N/D')}\nEmail: {h(email or 'N/D')}\n"
+                f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n{h(verificado)}"
+            )
+            notify_telegram(
+                texto,
+                botones=[[
+                    {"text": "✅ Aprobar", "callback_data": f"ap:{pago_id}"},
+                    {"text": "❌ Rechazar", "callback_data": f"re:{pago_id}"},
+                ]],
+            )
+            notify_whatsapp(
+                os.environ.get("WHATSAPP_ADMIN_NUMBER", ""),
+                f"💰 KromoScore: nuevo pago {metodo} ({plan_nombre}) ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.",
+            )
+            return self._json(200, {
+                "ok": True,
+                "id": pago_id,
+                "referencia": referencia,
+                "plan_id": plan_id,
+                "plan_nombre": plan_nombre,
+                "dias": dias,
+                "monto_usdt": monto_usdt,
+                "estado": "PENDIENTE",
+            })
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception:
