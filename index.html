@@ -88,7 +88,6 @@ button{color:inherit}
 .live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--red);font-weight:700;letter-spacing:.6px;text-transform:uppercase;white-space:nowrap;margin-left:4px}
 .dot{width:7px;height:7px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite;flex:none}
 .nav-actions{display:flex;align-items:center;gap:6px;flex:none}
-.vip-active-pill{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green);border:1px solid color-mix(in srgb,var(--green) 45%,transparent);padding:0 14px;border-radius:999px;font-weight:700;font-size:13px;min-height:38px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 @media(max-width:640px){
   .live,.ia{display:none}
   .nav-in{padding:10px 12px}
@@ -816,9 +815,29 @@ function limpio(v) {
 }
 function arr(a) { return (Array.isArray(a) ? a : []).map(limpio).filter(Boolean); }
 function num(v) { return Number(v) || 0; }
-function fechaDe(o) { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + o * 864e5)); }
-function sumar(f, n) { var d = new Date(f + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-function hora(h) { var m = String(h || "").match(/(\d+):(\d+)\s*(AM|PM)/i); if (!m) return 0; var x = parseInt(m[1], 10), y = parseInt(m[2], 10), ap = m[3].toUpperCase(); if (ap === "PM" && x !== 12) x += 12; if (ap === "AM" && x === 12) x = 0; return x * 60 + y; }
+
+function fechaDe(o) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Caracas",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date(Date.now() + (Number(o) || 0) * 864e5));
+}
+function sumar(f, n) {
+  var d = new Date(f + "T12:00:00Z");
+  if (isNaN(d.getTime())) return fechaDe(0);
+  d.setUTCDate(d.getUTCDate() + (Number(n) || 0));
+  return d.toISOString().slice(0, 10);
+}
+function hora(h) {
+  var m = String(h || "").match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!m) return 0;
+  var x = parseInt(m[1], 10), y = parseInt(m[2], 10), ap = m[3].toUpperCase();
+  if (ap === "PM" && x !== 12) x += 12;
+  if (ap === "AM" && x === 12) x = 0;
+  return x * 60 + y;
+}
 function toast(t) {
   var prev = $(".toast"); if (prev) prev.remove();
   var e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.appendChild(e);
@@ -1095,7 +1114,8 @@ var S = {
   noticiasExt: null, noticiasLoading: false,
   data: leerCacheLocal(), plegadas: {}, favs: {}, pins: {},
   soundOn: true, favAlert: null,
-  modalId: null, modalTab: "stats", prevScores: {}, flashedAt: {}
+  modalId: null, modalTab: "stats", prevScores: {}, flashedAt: {},
+  reqSeq: 0
 };
 try {
   if (localStorage.getItem("kromo_theme") === "light") {
@@ -1155,7 +1175,7 @@ function reproducirAlertaGol() {
 function detectarCambiosMarcador(listaPartidos, fechaConsultada) {
   var ahoraMs = Date.now();
   var huboCambioFavorito = false;
-  var esFechaRelevante = (fechaConsultada === fechaDe(0) || fechaConsultada === S.fecha);
+  var esFechaActiva = (fechaConsultada === S.fecha);
 
   (listaPartidos || []).forEach(function (p) {
     var id = p.id || p.game_id;
@@ -1165,12 +1185,12 @@ function detectarCambiosMarcador(listaPartidos, fechaConsultada) {
     var okNum = !isNaN(nh) && !isNaN(na) && p.goles_local !== "-" && p.goles_visitante !== "-";
     var cambioH = false, cambioA = false;
 
-    if (esFechaRelevante && okNum && p.estado === "EN VIVO") {
-      if (S.prevScores[keyH] !== undefined && S.prevScores[keyH] !== nh) {
+    if (esFechaActiva && okNum && p.estado === "EN VIVO") {
+      if (S.prevScores[keyH] !== undefined && nh > S.prevScores[keyH]) {
         S.flashedAt[keyH] = ahoraMs;
         cambioH = true;
       }
-      if (S.prevScores[keyA] !== undefined && S.prevScores[keyA] !== na) {
+      if (S.prevScores[keyA] !== undefined && na > S.prevScores[keyA]) {
         S.flashedAt[keyA] = ahoraMs;
         cambioA = true;
       }
@@ -1194,7 +1214,7 @@ function detectarCambiosMarcador(listaPartidos, fechaConsultada) {
 
   if (huboCambioFavorito) {
     reproducirAlertaGol();
-    toast("🚨 ¡CAMBIO EN FAVORITO! " + S.favAlert.away + " " + S.favAlert.score + " " + S.favAlert.home);
+    toast("🚨 ¡GOL / CAMBIO EN FAVORITO! " + S.favAlert.away + " " + S.favAlert.score + " " + S.favAlert.home);
   }
 }
 
@@ -1491,12 +1511,15 @@ function pintarVipBanner() {
 
 function cargar(f, forzar) {
   if (!forzar && Array.isArray(S.data[f]) && S.data[f].length) return Promise.resolve();
+  var seq = ++S.reqSeq;
   return fetch("/api/partidos?fecha=" + encodeURIComponent(f))
     .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Error del servidor"); return j; }); })
     .then(function (j) {
       var arrP = hidratarConCacheIA(j.partidos || []);
       registrarCacheIA(arrP);
-      detectarCambiosMarcador(arrP, f);
+      if (seq === S.reqSeq || f === S.fecha) {
+        detectarCambiosMarcador(arrP, f);
+      }
       S.data[f] = arrP;
       if (j.combinada_dia) {
         S.comboApiPorFecha[f] = j.combinada_dia;
@@ -1509,7 +1532,7 @@ function dia() { return S.data[S.fecha] || []; }
 function buscarPartido(id) { return todos().filter(function (x) { return x.id === id; })[0] || null; }
 
 function seleccionesActivas72h() {
-  var ahora = Date.now(), limite = ahora + 72 * 3600 * 1000;
+  var ahoraMs = Date.now(), limite = ahoraMs + 72 * 3600 * 1000;
   return todos().filter(function (p) {
     if (!esSeleccion(p)) return false;
     if (p.estado === "EN VIVO") return true;
@@ -1519,7 +1542,7 @@ function seleccionesActivas72h() {
     var baseMs = Date.parse(fStr + "T00:00:00-04:00");
     if (isNaN(baseMs)) return true;
     var ts = baseMs + mins * 60000;
-    return ts >= (ahora - 4 * 3600 * 1000) && ts <= limite;
+    return ts >= (ahoraMs - 4 * 3600 * 1000) && ts <= limite;
   });
 }
 function haySeleccionesEnVivo() {
@@ -2528,7 +2551,11 @@ function render() {
 }
 
 function irFecha(f) {
-  S.fecha = f; $("#fIn").value = f;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return;
+  S.fecha = f;
+  S.prevScores = {};
+  S.flashedAt = {};
+  $("#fIn").value = f;
   var listo = (Array.isArray(S.data[f]) && S.data[f].length) ? Promise.resolve() : (($("#list").innerHTML = skeletonHTML()), cargar(f, false));
   listo.then(render).catch(function (e) { $("#list").innerHTML = '<div class="loading">❌ No se pudo cargar: ' + esc(e.message) + '</div>'; });
 }
