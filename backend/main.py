@@ -4,7 +4,7 @@ KromoScore · backend/main.py · v6.1 (Súper Versión Definitiva para gemini-3.
 - Prioriza partidos de HOY antes que mañana para maximizar cuota diaria de Gemini.
 - Precarga de previos en 1 sola consulta Firestore (`in`) + limpieza de campos vacíos para ahorrar tokens.
 - Freno inmediato en 429 sin marcar partidos pendientes como error (`con_error=False`).
-- Normalización estricta de mercados y confianza alineada con prompts.py v5.1.
+- Normalización estricta de mercados y confianza alineada con prompts.py v5.2.
 - Aprendizaje determinista automático (`registrar_lecciones_fallos`) sin gastar cuota IA extra.
 - Inyecta `combinada_dia` en `snapshots/<fecha>` para entrega directa en `/api/partidos`.
 """
@@ -98,7 +98,7 @@ ODDS_SPORTS_MAP = {
 
 MERCADOS_VALIDOS = {"Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop"}
 
-ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
+ESPN_BASE = "[https://site.api.espn.com/apis/site/v2/sports/](https://site.api.espn.com/apis/site/v2/sports/)"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 SESSION = requests.Session()
@@ -409,7 +409,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-            f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
+            f"[https://api.the-odds-api.com/v4/sports/](https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
             params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h", "oddsFormat": "american"},
             timeout=12,
         )
@@ -430,7 +430,7 @@ def _consultar_apisports_mlb_fecha(fecha_str):
         return APISPORTS_CACHE[fecha_str]
     try:
         r = SESSION.get(
-            "https://v1.baseball.api-sports.io/games",
+            "[https://v1.baseball.api-sports.io/games](https://v1.baseball.api-sports.io/games)",
             headers={"x-apisports-key": APISPORTS_KEY},
             params={"date": fecha_str},
             timeout=12,
