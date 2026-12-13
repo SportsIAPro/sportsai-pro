@@ -1,7 +1,10 @@
 name: Analizador Deportivo Diario
 on:
   schedule:
-    - cron: '0 14 * * *'
+    # 11:00 AM Venezuela (15:00 UTC) - Fútbol europeo y juegos tempranos
+    - cron: '0 15 * * *'
+    # 1:30 PM Venezuela (17:30 UTC) - MLB, NBA, NHL, NFL y LVBP con abridores/lesiones confirmados
+    - cron: '30 17 * * *'
   workflow_dispatch:
 concurrency:
   group: kromo-main
@@ -22,5 +25,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
           MODELO_IA: gemini-3.5-flash-lite
         run: python backend/main.py --modo full
