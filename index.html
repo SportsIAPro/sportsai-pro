@@ -782,7 +782,7 @@ input[type=file].inp{padding:10px 12px;font-size:13px;color:var(--muted)}
   <label for="tel" class="field-lbl">WhatsApp</label>
   <input class="inp" id="tel" type="tel" maxlength="20" placeholder="Con código de país (ej. 58424...)" autocomplete="tel">
   <label for="ref" class="field-lbl">Nº de referencia</label>
-  <input class="inp" id="ref" maxlength="60" placeholder="Referencia de la operación">
+  <input class="inp" id="ref" maxlength="60" placeholder="Referencia de la operación" style="text-transform:uppercase">
   <label for="cap" class="field-lbl">Comprobante (captura)</label>
   <input class="inp" id="cap" type="file" accept="image/*">
   <img id="prev" class="hidden" alt="Vista previa del comprobante" style="max-width:100%;border-radius:10px;border:1px solid var(--border);margin-bottom:10px">
@@ -815,6 +815,9 @@ function limpio(v) {
 }
 function arr(a) { return (Array.isArray(a) ? a : []).map(limpio).filter(Boolean); }
 function num(v) { return Number(v) || 0; }
+function normalizarRef(v) {
+  return String(v == null ? "" : v).trim().replace(/\s+/g, " ").toUpperCase();
+}
 
 function fechaDe(o) {
   return new Intl.DateTimeFormat("en-CA", {
@@ -1479,9 +1482,9 @@ function pintarVipBanner() {
     vipb.innerHTML = '<div class="vipb-hdr"><div><h2>👑 ZONA VIP</h2><p>Ingresa tu clave para ver mercados exactos, análisis IA y la Combinada del Día.</p></div>' +
       '<button type="button" class="btn" id="bVip2">💳 Planes y Pago</button></div>' +
       '<div class="vip-inline-tiers" id="vipInlineTiers">' +
-        '<div class="vip-tier-mini' + pDiario + '" data-quick-plan="diario" role="button" tabindex="0"><b>DIARIO</b><span>2 USDT</span></div>' +
-        '<div class="vip-tier-mini' + pSem + '" data-quick-plan="semanal" role="button" tabindex="0"><b>SEMANAL</b><span>5 USDT</span></div>' +
-        '<div class="vip-tier-mini' + pMen + '" data-quick-plan="mensual" role="button" tabindex="0"><b>MENSUAL</b><span>15 USDT</span></div>' +
+        '<div class="vip-tier-mini' + pDiario + '" data-quick-plan="diario" role="button" tabindex="0"><b>DIARIO</b><span>' + esc(PLAN_INFO.diario.precio) + '</span></div>' +
+        '<div class="vip-tier-mini' + pSem + '" data-quick-plan="semanal" role="button" tabindex="0"><b>SEMANAL</b><span>' + esc(PLAN_INFO.semanal.precio) + '</span></div>' +
+        '<div class="vip-tier-mini' + pMen + '" data-quick-plan="mensual" role="button" tabindex="0"><b>MENSUAL</b><span>' + esc(PLAN_INFO.mensual.precio) + '</span></div>' +
       '</div>' +
       '<div class="vip-inline-form">' +
         '<input type="text" class="vip-inline-inp" id="vipQuickKey" placeholder="INGRESA TU CLAVE VIP" maxlength="20" autocomplete="off">' +
@@ -2786,6 +2789,23 @@ var PLAN_INFO = {
   mensual: { nombreCorto: "Plan Mensual", tituloCompleto: "Plan Mensual (30 Días)", precio: "15 USDT" }
 };
 
+function sincronizarPreciosPlanesDesdeConfig(cfg) {
+  if (!cfg || !cfg.planes || typeof cfg.planes !== "object") return;
+  ["diario", "semanal", "mensual"].forEach(function (k) {
+    var pl = cfg.planes[k];
+    if (!pl) return;
+    if (pl.monto_usdt != null) PLAN_INFO[k].precio = pl.monto_usdt + " USDT";
+    if (pl.nombre) PLAN_INFO[k].nombreCorto = pl.nombre;
+    var card = document.querySelector('.vip-plan[data-plan="' + k + '"]');
+    if (card) {
+      card.setAttribute("data-precio", PLAN_INFO[k].precio);
+      var prEl = card.querySelector(".vip-plan-price");
+      if (prEl) prEl.textContent = PLAN_INFO[k].precio;
+    }
+  });
+  pintarVipBanner();
+}
+
 function sincronizarEnlacesPlanVip() {
   var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
   var msg = "Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP";
@@ -2876,185 +2896,4 @@ $("#kBtn").onclick = function () {
   var b = $("#kBtn"); b.disabled = true; b.textContent = "⏳ Verificando...";
   pedirVIP(c, false).then(function () { b.disabled = false; b.textContent = "✅ Verificar clave"; });
 };
-$("#bVip").onclick = abrirVIP; $("#kBack").onclick = function (e) { e.preventDefault(); cerrarLock(); };
-$("#kBuy").onclick = function (e) { e.preventDefault(); abrirPagos(); };
-
-var CFG = null;
-function setT(id, v) { var e = document.getElementById(id); if (e) e.textContent = v || ""; }
-function abrirPagos() {
-  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
-  $("#mPago").classList.add("show");
-  sincronizarModalBody();
-  if (CFG) {
-    $$(".monto").forEach(function (e) { e.textContent = info.precio; });
-    return;
-  }
-  fetch("/api/pago").then(function (r) { return r.json(); }).then(function (j) {
-    if (!j.ok) throw new Error("config");
-    CFG = j.config;
-    sincronizarEnlacesPlanVip();
-    setT("aU", CFG.bep20_address); setT("aBa", CFG.pago_movil_banco); setT("aTe", CFG.pago_movil_telefono); setT("aCe", CFG.pago_movil_cedula); setT("aBi", CFG.binance_id); setT("aMa", CFG.binance_email);
-    $$(".monto").forEach(function (e) { e.textContent = info.precio || (CFG.monto_usdt + " USDT"); });
-  }).catch(function () { toast("⚠️ No se pudieron cargar los datos de pago. Recarga o escribe a soporte."); });
-}
-$("#bSop").onclick = function () {
-  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
-  $("#sWa").href = "https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, necesito ayuda con KromoScore");
-  $("#sTg").href = "https://t.me/KromoScoreBot"; $("#sCa").href = "https://t.me/KromoScoreOficial";
-  $("#mSop").classList.add("show");
-  sincronizarModalBody();
-};
-$$(".ov").forEach(function (ov) {
-  ov.addEventListener("click", function (e) {
-    if (e.target === ov || e.target.closest("[data-close]")) {
-      ov.classList.remove("show");
-      sincronizarModalBody();
-    }
-  });
-});
-$$(".ptb").forEach(function (t) {
-  t.onclick = function () {
-    $$(".ptb").forEach(function (x) { x.classList.remove("on"); x.setAttribute("aria-selected", "false"); });
-    t.classList.add("on"); t.setAttribute("aria-selected", "true");
-    ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); });
-    document.getElementById(t.getAttribute("data-p")).classList.remove("hidden");
-  };
-});
-$$("[data-cp]").forEach(function (b) { b.onclick = function () { var t = document.getElementById(b.getAttribute("data-cp")).textContent; copiarSeguro(t); }; });
-function metodo() { return !$("#pU").classList.contains("hidden") ? "usdt_bep20" : !$("#pM").classList.contains("hidden") ? "pago_movil" : "binance"; }
-var CAP = "";
-$("#cap").onchange = function (e) {
-  var f = e.target.files && e.target.files[0]; if (!f) return;
-  var rd = new FileReader();
-  rd.onload = function () {
-    var im = new Image();
-    im.onload = function () {
-      var c = document.createElement("canvas"), k = Math.min(1, 900 / Math.max(im.width, im.height));
-      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-      CAP = c.toDataURL("image/jpeg", 0.7); if (CAP.length > 390000) CAP = c.toDataURL("image/jpeg", 0.4);
-      var p = $("#prev"); p.src = CAP; p.classList.remove("hidden");
-    };
-    im.src = rd.result;
-  };
-  rd.readAsDataURL(f);
-};
-$("#bPay").onclick = function () {
-  var ref = $("#ref").value.trim(), m = metodo(), tx = $("#txid").value.trim();
-  if (ref.length < 4) return toast("⚠️ Referencia inválida (mínimo 4 caracteres)");
-  if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (0x… 66 caracteres)");
-  if (!$("#mail").value.trim() && $("#tel").value.replace(/\D/g, "").length < 7) return toast("⚠️ Indica tu correo o tu WhatsApp");
-  var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
-  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan_id: S.planVip }) })
-    .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
-    .then(function (x) {
-      if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "📤 Reportar pago"; return toast("❌ " + (x.j.error || "Error al reportar")); }
-      var j = x.j;
-      var comando = "/clave " + (j.referencia || ref) + " " + ($("#mail").value.trim() || $("#tel").value.trim());
-      var qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&data=" + encodeURIComponent("https://t.me/KromoScoreBot");
-      var html = '<div class="sheet-grab"></div><button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>'
-        + '<div style="text-align:center;padding:18px 8px">'
-        + '<div style="font-size:2.6em;margin-bottom:6px">✅</div>'
-        + '<h2 style="color:var(--gold);margin-bottom:6px">¡Pago reportado!</h2>'
-        + '<p style="color:var(--muted);margin-bottom:14px;font-size:.86em">Referencia: <b style="color:var(--text)">' + esc(j.referencia || ref) + '</b></p>'
-        + '<p style="color:var(--muted);margin-bottom:12px;font-size:.84em;line-height:1.45">Escanea el QR para abrir el bot de Telegram, luego <b style="color:var(--gold)">pega el comando</b> y envía:</p>'
-        + '<div style="background:#fff;padding:10px;border-radius:12px;display:inline-block;margin-bottom:12px"><img src="' + qrUrl + '" alt="QR Telegram" style="width:180px;height:180px"></div>'
-        + '<div style="background:var(--top);border:1px solid var(--gold);border-radius:10px;padding:10px;margin-bottom:10px;font-family:monospace;font-size:.82em;color:var(--gold);word-break:break-all;max-width:100%" id="cmdTexto">' + esc(comando) + '</div>'
-        + '<button type="button" class="btn" id="btnCopiar" style="margin-bottom:8px;width:100%">📋 Copiar comando</button>'
-        + '<p style="color:var(--muted);font-size:.76em">Cuando el admin apruebe tu pago, recibirás tu clave VIP al instante.</p>'
-        + '<button type="button" class="btn2" style="margin-top:10px;width:100%" id="btnCerrar">Cerrar</button>'
-        + '</div>';
-      $("#mPago").querySelector(".mb").innerHTML = html;
-      $("#mPago").classList.add("show");
-      sincronizarModalBody();
-      document.getElementById("btnCopiar").onclick = function () {
-        copiarSeguro(document.getElementById("cmdTexto").textContent, "📋 Comando copiado");
-      };
-      document.getElementById("btnCerrar").onclick = function () {
-        $("#mPago").classList.remove("show");
-        sincronizarModalBody();
-        location.reload();
-      };
-    }).catch(function () { b.disabled = false; b.textContent = "📤 Reportar pago"; toast("❌ Error de conexión."); });
-};
-$("#bWa").onclick = function () {
-  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
-  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
-  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP · Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank", "noopener");
-};
-$("#bTg").onclick = function () {
-  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
-  window.open("https://t.me/KromoScoreBot?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP"), "_blank", "noopener");
-};
-
-function compartir(id) {
-  var p = buscarPartido(id); if (!p) return;
-  var d = S.vip[id] ? Object.assign({}, p, S.vip[id]) : p;
-  var pick = limpio(((d.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "";
-  var c = document.createElement("canvas"); c.width = 1200; c.height = 630; var x = c.getContext("2d");
-  x.fillStyle = "#00141E"; x.fillRect(0, 0, 1200, 630);
-  x.fillStyle = "#061E2B"; x.fillRect(36, 36, 1128, 558);
-  x.fillStyle = "#f59e0b"; x.fillRect(0, 0, 1200, 12);
-  x.font = "bold 46px Segoe UI, sans-serif"; x.fillText("⚡ KROMOSCORE IA", 72, 112);
-  x.font = "bold 28px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText(String(d.league || d.sport || "").toUpperCase(), 72, 156);
-  x.font = "bold 44px Segoe UI, sans-serif"; x.fillStyle = "#F8FAFC"; x.fillText((String(d.home || "") + "  vs  " + String(d.away || "")).slice(0, 42), 72, 236);
-  x.font = "bold 88px Segoe UI, sans-serif"; x.fillStyle = "#10b981"; x.fillText(num(d.prob_max) + "% probabilidad IA", 72, 355);
-  x.font = "bold 36px Segoe UI, sans-serif"; x.fillStyle = "#f59e0b"; if (pick) x.fillText("🎯 " + pick.slice(0, 56), 72, 435);
-  x.font = "28px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText("kromoscore.vercel.app · +18 · Juega con responsabilidad", 72, 548);
-  var link = location.origin + "/?partido=" + encodeURIComponent(id), txt = "🎯 " + d.home + " vs " + d.away + " · " + num(d.prob_max) + "% IA " + (pick ? "· " + pick + " " : "") + "→ " + link;
-  c.toBlob(function (blob) {
-    if (!blob) return;
-    var file = new File([blob], "kromoscore-pick.png", { type: "image/png" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], text: txt }).catch(function () {}); return; }
-    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "kromoscore-pick.png"; a.click();
-    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank", "noopener");
-  }, "image/png");
-}
-
-function abrirDesdeURL() {
-  var id = new URLSearchParams(location.search).get("partido");
-  if (!id && location.pathname.indexOf("/partido/") === 0) {
-    id = decodeURIComponent(location.pathname.slice("/partido/".length));
-  }
-  if (id) abrirFicha(id, "stats");
-}
-
-function actualizarEstadoRed() {
-  $("#netBar").classList.toggle("hidden", navigator.onLine !== false);
-}
-window.addEventListener("online", actualizarEstadoRed);
-window.addEventListener("offline", actualizarEstadoRed);
-actualizarEstadoRed();
-sincronizarEnlacesPlanVip();
-
-$("#fIn").value = S.fecha;
-if (!Object.keys(S.data).length) $("#list").innerHTML = skeletonHTML();
-else render();
-
-Promise.all([-1, 0, 1].map(function (o) { return cargar(fechaDe(o), true); })).then(function () {
-  render(); abrirDesdeURL();
-  setTimeout(function () {
-    var seq = Promise.resolve();
-    for (var o = -2; o >= -7; o--) (function (f) { seq = seq.then(function () { return cargar(f, true).catch(function () {}); }); })(fechaDe(o));
-    seq.then(function () { pintarAcc(); pintarPickGratis(); pintarBanqueros(); pintarCombinadaDelDia(); if (S.vista === "historial") render(); });
-  }, 1200);
-}).catch(function (e) {
-  if (!todos().length) $("#list").innerHTML = '<div class="loading">❌ No se pudieron cargar los partidos: ' + esc(e.message) + '<br>Recarga la página.</div>';
-});
-
-setInterval(function () {
-  if (document.visibilityState !== "visible" || S.vista === "historial" || navigator.onLine === false) return;
-  var f = S.fecha, antes = JSON.stringify(S.data[f] || []);
-  cargar(f, true).then(function () {
-    if (JSON.stringify(S.data[f] || []) !== antes && S.fecha === f) {
-      render();
-      if (S.modalId) abrirFicha(S.modalId, S.modalTab, { preserveScroll: true });
-    }
-  }).catch(function () {});
-}, 60000);
-
-var g = sessionStorage.getItem("kromo_vip"); if (g) pedirVIP(g, true);
-})();
-</script>
-</body>
-</html>
+$("#b
