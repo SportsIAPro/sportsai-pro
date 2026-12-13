@@ -1,10 +1,10 @@
 """
-KromoScore · backend/fuentes.py · v1.6 (Súper Versión Fusionada)
+KromoScore · backend/fuentes.py · v1.7 (Optimizada y Segura)
 LVBP (TheSportsDB id=5112) con:
-- Toda la sofisticación v1.4: record_local / record_visitante calculados desde el historial,
-  corte cronológico estricto (f < fecha) sin fuga de datos, fallback de temporada y strProgress en vivo.
-- Todas las mejoras v1.5: escudos oficiales (strTeamBadge), conversión exacta UTC -> VZLA (-4)
-  en formato %I:%M %p, claves a_favor_prom / en_contra_prom y ahorro de tokens en Gemini.
+- Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos.
+- Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
+- Caché por temporada para evitar respuestas vacías pegadas.
+- JSON compacto para minimizar tokens enviados a Gemini.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -16,7 +16,7 @@ VZLA = timezone(timedelta(hours=-4))
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
 
-_CACHE_LVBP = None
+_CACHE_TEMPORADAS = {}
 
 
 def _temporada_lvbp(fecha_str=None):
@@ -30,9 +30,14 @@ def _temporada_lvbp(fecha_str=None):
 
 def _estado_tsdb(ev):
     s = (ev.get("strStatus") or "").upper()
-    if ev.get("intHomeScore") is not None and any(k in s for k in ("FT", "FIN", "FINISHED", "POST", "AOT", "AP", "AET", "FINAL")):
+    if ev.get("intHomeScore") is not None and any(
+        k in s for k in ("FT", "FIN", "FINISHED", "POST", "AOT", "AP", "AET", "FINAL")
+    ):
         return "FINALIZADO", "FIN"
-    if any(k in s for k in ("IN", "LIVE", "PROGRESS", "PLAY", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH", "9TH", "HT", "TOP", "BOT")):
+    if any(
+        k in s
+        for k in ("IN", "LIVE", "PROGRESS", "PLAY", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH", "9TH", "HT", "TOP", "BOT")
+    ):
         detalle = (ev.get("strProgress") or ev.get("strStatus") or "EN VIVO").strip()
         return "EN VIVO", detalle
     return "PROGRAMADO", ""
@@ -77,13 +82,11 @@ def _consultar_tsdb_temporada(temp):
 
 
 def _cargar_lvbp(fecha_ref=None):
-    global _CACHE_LVBP
-    if _CACHE_LVBP is not None:
-        return _CACHE_LVBP
-
     temp = _temporada_lvbp(fecha_ref)
-    eventos, tabla = _consultar_tsdb_temporada(temp)
+    if temp in _CACHE_TEMPORADAS:
+        return _CACHE_TEMPORADAS[temp]
 
+    eventos, tabla = _consultar_tsdb_temporada(temp)
     if not eventos:
         temp_respaldo = "2025-2026" if temp != "2025-2026" else "2024-2025"
         eventos, tabla = _consultar_tsdb_temporada(temp_respaldo)
@@ -105,8 +108,10 @@ def _cargar_lvbp(fecha_ref=None):
                 pass
     finalizados.sort(key=lambda x: x["fecha"])
 
-    _CACHE_LVBP = (eventos, tabla, finalizados)
-    return _CACHE_LVBP
+    resultado = (eventos, tabla, finalizados)
+    if eventos:
+        _CACHE_TEMPORADAS[temp] = resultado
+    return resultado
 
 
 def _resumen_historico_hasta(finalizados, fecha_limite):
@@ -146,6 +151,9 @@ def _resumen_historico_hasta(finalizados, fecha_limite):
             stats[h]["loc_p"] += 1
             stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "L", "a_favor": hs, "en_contra": aws})
             stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "W", "a_favor": aws, "en_contra": hs})
+        else:
+            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "D", "a_favor": hs, "en_contra": aws})
+            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "D", "a_favor": aws, "en_contra": hs})
 
     return stats, previos
 
@@ -197,7 +205,11 @@ def lvbp(fecha):
             forma = "".join(x["res"] for x in u5) or t.get("strForm", "")
             g = t.get("intWin", "")
             p = t.get("intLoss", "")
-            rec = f"{g}-{p}" if (g != "" or p != "") else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
+            rec = (
+                f"{g}-{p}"
+                if (g != "" or p != "")
+                else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
+            )
             return {
                 "nombre": nombre,
                 "record_total": rec,
@@ -211,8 +223,6 @@ def lvbp(fecha):
                     "stats_destacadas": {
                         "posicion": t.get("intRank", ""),
                         "juegos_jugados": t.get("intPlayed", jj),
-                        "ganados": t.get("intWin", ""),
-                        "perdidos": t.get("intLoss", ""),
                         "carreras_favor_temp": t.get("intGoalsFor", ""),
                         "carreras_contra_temp": t.get("intGoalsAgainst", ""),
                     } if (t or jj) else {},
