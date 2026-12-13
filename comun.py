@@ -50,7 +50,7 @@ def config():
     global _cfg
     if _cfg is not None:
         return _cfg
-    base = os.path.dirname(os.path.realpath(__file__))
+    base = os.path.dirname(os.path.realpath(_file_))
     for ruta in (os.path.join(base, "..", "pagos_config.json"), os.path.join(os.getcwd(), "pagos_config.json")):
         if os.path.exists(ruta):
             with open(ruta, "r", encoding="utf-8") as f:
@@ -61,10 +61,19 @@ def config():
 
 def config_publica():
     c = config()
-    claves = ("monto_usdt", "dias_vip", "binance_id", "binance_email", "bep20_address",
+    claves = ("monto_usdt", "dias_vip", "planes", "binance_id", "binance_email", "bep20_address",
               "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
               "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web")
     return {k: c.get(k, "") for k in claves}
+
+
+def plan_por_id(plan_id):
+    """Busca un plan por su id en la configuración del servidor. Única fuente de verdad
+    para días y monto: el cliente nunca puede inventar estos valores."""
+    for p in config().get("planes", []):
+        if str(p.get("id", "")) == str(plan_id):
+            return p
+    return None
 
 
 def ahora():
@@ -160,7 +169,7 @@ def _tg(metodo, payload):
             return False
         return True
     except Exception as e:  # no registrar el mensaje: puede contener la URL con el token
-        log.error("Telegram %s falló: %s", metodo, type(e).__name__)
+        log.error("Telegram %s falló: %s", metodo, type(e)._name_)
         return False
 
 
@@ -207,7 +216,7 @@ def notify_whatsapp(numero, texto):
             log.error("WhatsApp -> %s %s", r.status_code, r.text[:200])
         return r.status_code == 200
     except Exception as e:
-        log.error("WhatsApp falló: %s", type(e).__name__)
+        log.error("WhatsApp falló: %s", type(e)._name_)
         return False
 
 
@@ -222,7 +231,7 @@ def _rpc(metodo, params):
                 return j["result"]
             ultimo = j.get("error")
         except Exception as e:
-            ultimo = type(e).__name__
+            ultimo = type(e)._name_
     raise RuntimeError(f"RPC BSC no disponible: {ultimo}")
 
 
@@ -279,11 +288,11 @@ def contacto_coincide(pago, texto):
 
 
 def aprobar_pago(db, pago_id, por="admin"):
-    """Aprobación atómica: dos clics simultáneos nunca generan dos claves."""
+    """Aprobación atómica: dos clics simultáneos nunca generan dos claves.
+    Los días del plan se leen del propio documento del pago (fijados por el servidor
+    al momento de reportarlo, nunca confiados del cliente en este paso)."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return None, "ID inválido"
-    cfg = config()
-    dias = int(cfg.get("dias_vip", 30))
     ref = db.collection("pagos_pendientes").document(pago_id)
 
     @firestore.transactional
@@ -294,12 +303,13 @@ def aprobar_pago(db, pago_id, por="admin"):
         p = snap.to_dict() or {}
         if p.get("estado") != "PENDIENTE":
             return None, f"El pago ya está {p.get('estado')}", None, None
+        dias = int(p.get("dias") or config().get("dias_vip", 30))
         clave = generar_clave()
         vence = (ahora() + timedelta(days=dias)).strftime("%Y-%m-%d")
         tx.set(db.collection("suscriptores_vip").document(clave), {
             "activo": True, "vence": vence, "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
             "email": p.get("email") or "sin-email", "tipo": f"VIP-{dias}DIAS",
-            "origen": p.get("metodo", "manual"),
+            "origen": p.get("metodo", "manual"), "plan_id": p.get("plan_id", ""),
         })
         tx.update(ref, {"estado": "APROBADO", "clave": clave, "clave_vence": vence,
                         "aprobado_en": firestore.SERVER_TIMESTAMP, "aprobado_por": por})
@@ -308,11 +318,13 @@ def aprobar_pago(db, pago_id, por="admin"):
     clave, err, p, vence = _tx(db.transaction())
     if err:
         return None, err
+    plan_txt = f" ({p.get('plan_nombre')})" if p.get("plan_nombre") else ""
     notify_telegram(f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
-                    f"Método: {h(p.get('metodo'))}\nClave: <code>{h(clave)}</code>")
+                    f"Método: {h(p.get('metodo'))}\nPlan: {h(p.get('plan_nombre') or 'N/D')}{h(plan_txt)}\n"
+                    f"Clave: <code>{h(clave)}</code>")
     if p.get("telefono"):
         notify_whatsapp(p["telefono"], f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-                                       f"Válida hasta {vence}. Ingresa en {cfg.get('url_web')}")
+                                       f"Válida hasta {vence}. Ingresa en {config().get('url_web')}")
     return clave, None
 
 
