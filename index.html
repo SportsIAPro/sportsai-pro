@@ -132,7 +132,7 @@ button{color:inherit}
 .sports-bar{background:var(--top);border-top:1px solid var(--border-soft)}
 .pills{max-width:1200px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:10px 16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .pills::-webkit-scrollbar{display:none}
-.pill{background:var(--card);color:var(--muted);border:1px solid transparent;padding:0 12px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;min-height:34px;transition:all .15s}
+.pill{background:var(--card);color:var(--muted);border:1px solid transparent;padding:0 12px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;min-height:34px;transition:all .15s;user-select:none}
 .pill:hover{color:var(--text)}
 .pill b{color:var(--muted);font-weight:600;font-size:12px;font-variant-numeric:tabular-nums}
 .pill.on{background:var(--text);color:var(--bg)}
@@ -142,7 +142,7 @@ button{color:inherit}
 .sub-row{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .sub-row::-webkit-scrollbar{display:none}
 .sub-lbl{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;min-width:62px;flex:none;letter-spacing:.6px}
-.sub-chip{background:transparent;border:1px solid var(--border);color:var(--muted);padding:0 11px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;min-height:30px;transition:all .15s}
+.sub-chip{background:transparent;border:1px solid var(--border);color:var(--muted);padding:0 11px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;min-height:30px;transition:all .15s;user-select:none}
 .sub-chip:hover{color:var(--text)}
 .sub-chip.on{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
 .sub-chip.fifa-on{border-color:var(--red);color:var(--text)}
@@ -231,12 +231,11 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .combo-toggle{background:transparent;color:var(--muted);border:1px solid var(--border);padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;min-height:30px;white-space:nowrap}
 .combo-toggle:hover{color:var(--text)}
 .combo-body{margin-top:12px;display:flex;flex-direction:column;border-top:1px solid var(--border-soft)}
-.combo-row{background:transparent;border:none;border-bottom:1px solid var(--border-soft);border-radius:0;padding:11px 2px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;cursor:pointer;transition:background .15s}
+.combo-row{background:transparent;border:none;border-bottom:1px solid var(--border-soft);border-radius:0;padding:11px 2px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px;cursor:pointer;transition:background .15s}
 .combo-row:hover{background:var(--card)}
 .combo-match{font-weight:600;color:var(--text);min-width:0;flex:1 1 100%;line-height:1.35}
 .combo-right{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:1 1 100%;min-width:0}
 .combo-right>*:first-child{overflow:hidden;text-overflow:ellipsis;max-width:75%}
-.combo-row{gap:6px}
 .combo-mkt-green,.combo-mkt-gold{background:var(--card2);color:var(--text);padding:3px 10px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap}
 .combo-mkt-gold{color:var(--gold)}
 .combo-pct{color:var(--green);font-weight:700;min-width:42px;text-align:right;font-variant-numeric:tabular-nums;font-family:var(--font-display);font-size:18px}
@@ -268,7 +267,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .ok{color:var(--green)!important;font-weight:600}
 .vip-status-tag{display:inline-block;margin-top:6px;color:var(--green);border:1px solid color-mix(in srgb,var(--green) 40%,transparent);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
 .vip-inline-tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
-.vip-tier-mini{background:var(--card);border:1px solid transparent;border-radius:var(--radius-sm);padding:9px 6px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.vip-tier-mini{background:var(--card);border:1px solid transparent;border-radius:var(--radius-sm);padding:9px 6px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;user-select:none}
 .vip-tier-mini:hover{border-color:var(--border)}
 .vip-tier-mini.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 8%,var(--card))}
 .vip-tier-mini b{display:block;font-size:11px;color:var(--muted);letter-spacing:.8px;text-transform:uppercase;font-weight:600}
@@ -372,7 +371,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .ms-status.l{color:var(--red)}
 .ms-tabs{display:flex;background:var(--top);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:0 6px}
 .ms-tabs::-webkit-scrollbar{display:none}
-.ms-tab{flex:1;padding:12px 10px;text-align:center;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.ms-tab{flex:1;padding:12px 10px;text-align:center;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;justify-content:center;user-select:none}
 .ms-tab:hover{color:var(--text)}
 .ms-tab.on{color:var(--text);border-bottom-color:var(--gold)}
 .ms-body{padding:14px}
@@ -445,7 +444,7 @@ body.light .fecha button,body.light .fecha input{color-scheme:light}
 .vip-chk{color:var(--green);flex:none;margin-top:2px;display:inline-flex}
 .vip-plans{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}
 @media(min-width:540px){.vip-plans{grid-template-columns:repeat(3,1fr)}}
-.vip-plan{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;cursor:pointer;transition:border-color .15s,background .15s;display:flex;flex-direction:column;gap:4px;position:relative}
+.vip-plan{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;cursor:pointer;transition:border-color .15s,background .15s;display:flex;flex-direction:column;gap:4px;position:relative;user-select:none}
 .vip-plan:hover{border-color:var(--muted)}
 .vip-plan.selected{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 8%,var(--card));box-shadow:0 0 0 1px var(--gold)}
 .vip-badge{display:inline-block;align-self:flex-start;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;letter-spacing:.6px;text-transform:uppercase;margin-bottom:4px}
@@ -582,13 +581,13 @@ input[type=file].inp{padding:10px 12px;font-size:13px;color:var(--muted)}
     </div>
   </div>
   <nav class="main-tabs" id="mainTabs" role="tablist" aria-label="Secciones">
-    <button type="button" class="mtab on" data-v="partidos" role="tab">
+    <button type="button" class="mtab on" data-v="partidos" role="tab" aria-selected="true">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Resultados
     </button>
-    <button type="button" class="mtab" data-v="noticias" role="tab">
+    <button type="button" class="mtab" data-v="noticias" role="tab" aria-selected="false">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2V5zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg>Noticias
     </button>
-    <button type="button" class="mtab" data-v="historial" role="tab">
+    <button type="button" class="mtab" data-v="historial" role="tab" aria-selected="false">
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Historial 7D
     </button>
   </nav>
@@ -616,10 +615,10 @@ input[type=file].inp{padding:10px 12px;font-size:13px;color:var(--muted)}
 
       <div id="controls" class="controls">
         <div class="filters" id="tabs" role="tablist" aria-label="Filtrar por estado">
-          <button type="button" class="tab on" data-e="IA">Con IA</button>
-          <button type="button" class="tab" data-e="EN VIVO"><span class="dot" aria-hidden="true"></span>En vivo</button>
-          <button type="button" class="tab" data-e="PROGRAMADO">Próximos</button>
-          <button type="button" class="tab" data-e="FINALIZADO">Finalizados</button>
+          <button type="button" class="tab on" data-e="IA" role="tab" aria-selected="true">Con IA</button>
+          <button type="button" class="tab" data-e="EN VIVO" role="tab" aria-selected="false"><span class="dot" aria-hidden="true"></span>En vivo</button>
+          <button type="button" class="tab" data-e="PROGRAMADO" role="tab" aria-selected="false">Próximos</button>
+          <button type="button" class="tab" data-e="FINALIZADO" role="tab" aria-selected="false">Finalizados</button>
         </div>
         <div class="ctrl-row">
           <div class="bar">
@@ -716,19 +715,19 @@ input[type=file].inp{padding:10px 12px;font-size:13px;color:var(--muted)}
   </div>
 
   <div class="vip-plans" id="vipPlans" role="radiogroup" aria-label="Planes VIP">
-    <div class="vip-plan" data-plan="diario" data-nombre="Plan Diario" data-precio="2 USDT" role="radio" tabindex="0">
+    <div class="vip-plan" data-plan="diario" data-nombre="Plan Diario" data-precio="2 USDT" role="radio" aria-checked="false" tabindex="0">
       <span class="vip-badge vip-badge-green">Diario</span>
       <div class="vip-plan-name">1 día</div>
       <div class="vip-plan-price">2 USDT</div>
       <div class="vip-plan-desc">Ideal para probar</div>
     </div>
-    <div class="vip-plan popular selected" data-plan="semanal" data-nombre="Plan Semanal" data-precio="5 USDT" role="radio" tabindex="0">
+    <div class="vip-plan popular selected" data-plan="semanal" data-nombre="Plan Semanal" data-precio="5 USDT" role="radio" aria-checked="true" tabindex="0">
       <span class="vip-badge vip-badge-gold">Más popular</span>
       <div class="vip-plan-name">7 días</div>
       <div class="vip-plan-price">5 USDT</div>
       <div class="vip-plan-desc">Ahorra 25% frente al diario</div>
     </div>
-    <div class="vip-plan" data-plan="mensual" data-nombre="Plan Mensual" data-precio="15 USDT" role="radio" tabindex="0">
+    <div class="vip-plan" data-plan="mensual" data-nombre="Plan Mensual" data-precio="15 USDT" role="radio" aria-checked="false" tabindex="0">
       <span class="vip-badge vip-badge-green">Mejor ahorro</span>
       <div class="vip-plan-name">30 días</div>
       <div class="vip-plan-price">15 USDT</div>
@@ -770,9 +769,9 @@ input[type=file].inp{padding:10px 12px;font-size:13px;color:var(--muted)}
   <h2 id="pagoTitle">Pase VIP · <span class="monto accent">5 USDT</span></h2>
   <p class="modal-sub" id="pagoPlanLbl">Plan seleccionado: Plan Semanal (5 USDT). Paga, reporta tu pago aquí y recibirás tu clave.</p>
   <div class="pt" role="tablist" aria-label="Método de pago">
-    <button type="button" class="ptb on" data-p="pU" role="tab">USDT BEP20</button>
-    <button type="button" class="ptb" data-p="pM" role="tab">Pago Móvil</button>
-    <button type="button" class="ptb" data-p="pB" role="tab">Binance</button>
+    <button type="button" class="ptb on" data-p="pU" role="tab" aria-selected="true">USDT BEP20</button>
+    <button type="button" class="ptb" data-p="pM" role="tab" aria-selected="false">Pago Móvil</button>
+    <button type="button" class="ptb" data-p="pB" role="tab" aria-selected="false">Binance</button>
   </div>
   <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button type="button" class="cp" data-cp="aU">Copiar</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<br><label for="txid" class="sr-only">TXID</label><input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:10px 0 0"></div>
   <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button type="button" class="cp" data-cp="aBa">Copiar</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button type="button" class="cp" data-cp="aTe">Copiar</button><br><b>Cédula:</b> <span id="aCe">...</span> <button type="button" class="cp" data-cp="aCe">Copiar</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
@@ -1460,9 +1459,9 @@ function pintarVipBanner() {
     vipb.innerHTML = '<div class="vipb-hdr"><div><h2>👑 ZONA VIP</h2><p>Ingresa tu clave para ver mercados exactos, análisis IA y la Combinada del Día.</p></div>' +
       '<button type="button" class="btn" id="bVip2">💳 Planes y Pago</button></div>' +
       '<div class="vip-inline-tiers" id="vipInlineTiers">' +
-        '<div class="vip-tier-mini' + pDiario + '" data-quick-plan="diario"><b>DIARIO</b><span>2 USDT</span></div>' +
-        '<div class="vip-tier-mini' + pSem + '" data-quick-plan="semanal"><b>SEMANAL</b><span>5 USDT</span></div>' +
-        '<div class="vip-tier-mini' + pMen + '" data-quick-plan="mensual"><b>MENSUAL</b><span>15 USDT</span></div>' +
+        '<div class="vip-tier-mini' + pDiario + '" data-quick-plan="diario" role="button" tabindex="0"><b>DIARIO</b><span>2 USDT</span></div>' +
+        '<div class="vip-tier-mini' + pSem + '" data-quick-plan="semanal" role="button" tabindex="0"><b>SEMANAL</b><span>5 USDT</span></div>' +
+        '<div class="vip-tier-mini' + pMen + '" data-quick-plan="mensual" role="button" tabindex="0"><b>MENSUAL</b><span>15 USDT</span></div>' +
       '</div>' +
       '<div class="vip-inline-form">' +
         '<input type="text" class="vip-inline-inp" id="vipQuickKey" placeholder="INGRESA TU CLAVE VIP" maxlength="20" autocomplete="off">' +
@@ -1572,7 +1571,8 @@ function pintarPills() {
     if (x[0] === "FÚTBOL" && fifaSel.length > 0) {
       badgeFifa = ' <span class="fifa-tag">' + (fifaLive ? "EN VIVO" : "FECHA FIFA") + '</span>';
     }
-    return '<div class="pill' + (S.dep === x[0] ? " on" : "") + '" data-d="' + esc(x[0]) + '">' + x[1] + badgeFifa + '<b>' + n + '</b></div>';
+    var active = S.dep === x[0];
+    return '<div class="pill' + (active ? " on" : "") + '" data-d="' + esc(x[0]) + '" role="button" tabindex="0" aria-pressed="' + (active ? "true" : "false") + '">' + x[1] + badgeFifa + '<b>' + n + '</b></div>';
   }).join("");
 }
 
@@ -1585,13 +1585,13 @@ function pintarSubnav() {
     var hayFifa = fifaSel.length > 0;
     var fifaBadge = hayFifa ? (' <span class="fifa-tag">' + (haySeleccionesEnVivo() ? "EN VIVO" : "FECHA FIFA") + '</span>') : "";
     var chips = [
-      '<span class="sub-chip' + (S.subFut === "TOP" ? " on" : "") + '" data-sf="TOP">⭐ Top Ligas</span>',
-      '<span class="sub-chip' + (S.subFut === "CHAMPIONS" ? " on" : "") + '" data-sf="CHAMPIONS">🏆 Champions / Copas</span>'
+      '<span class="sub-chip' + (S.subFut === "TOP" ? " on" : "") + '" data-sf="TOP" role="button" tabindex="0">⭐ Top Ligas</span>',
+      '<span class="sub-chip' + (S.subFut === "CHAMPIONS" ? " on" : "") + '" data-sf="CHAMPIONS" role="button" tabindex="0">🏆 Champions / Copas</span>'
     ];
     if (hayFifa) {
-      chips.push('<span class="sub-chip fifa-on' + (S.subFut === "SELECCIONES" ? " on" : "") + '" data-sf="SELECCIONES">🌍 Selecciones' + fifaBadge + '</span>');
+      chips.push('<span class="sub-chip fifa-on' + (S.subFut === "SELECCIONES" ? " on" : "") + '" data-sf="SELECCIONES" role="button" tabindex="0">🌍 Selecciones' + fifaBadge + '</span>');
     } else {
-      chips.push('<span class="sub-chip' + (S.subFut === "SELECCIONES" ? " on" : "") + '" data-sf="SELECCIONES">🌍 Selecciones</span>');
+      chips.push('<span class="sub-chip' + (S.subFut === "SELECCIONES" ? " on" : "") + '" data-sf="SELECCIONES" role="button" tabindex="0">🌍 Selecciones</span>');
     }
     sub.classList.remove("hidden");
     sub.innerHTML = '<div class="sub-row"><span class="sub-lbl">Fútbol</span>' + chips.join("") + '</div>';
@@ -1602,8 +1602,8 @@ function pintarSubnav() {
     var lvbpHoy = dia().filter(esLVBP).length;
     sub.classList.remove("hidden");
     sub.innerHTML = '<div class="sub-row"><span class="sub-lbl">Béisbol</span>' +
-      '<span class="sub-chip' + (S.subBeisbol === "MLB" ? " on" : "") + '" data-sb="MLB">⚾ MLB</span>' +
-      '<span class="sub-chip' + (S.subBeisbol === "LVBP" ? " on" : "") + '" data-sb="LVBP">' + (lvbpHoy ? "🔥 LVBP (" + lvbpHoy + ")" : "⚾ LVBP") + '</span>' +
+      '<span class="sub-chip' + (S.subBeisbol === "MLB" ? " on" : "") + '" data-sb="MLB" role="button" tabindex="0">⚾ MLB</span>' +
+      '<span class="sub-chip' + (S.subBeisbol === "LVBP" ? " on" : "") + '" data-sb="LVBP" role="button" tabindex="0">' + (lvbpHoy ? "🔥 LVBP (" + lvbpHoy + ")" : "⚾ LVBP") + '</span>' +
       '</div>';
     return;
   }
@@ -1702,7 +1702,7 @@ function pintarBanqueros() {
       var d = S.vip[p.id] ? Object.assign({}, p, S.vip[p.id]) : p;
       var pm = num(d.prob_max) || Math.max(num(d.prob_local), num(d.prob_visitante), num(d.prob_empate));
       var sel = esSeleccion(p);
-      return '<div class="b-card" data-id="' + esc(p.id) + '">' +
+      return '<div class="b-card" data-id="' + esc(p.id) + '" role="button" tabindex="0">' +
         '<div class="b-top"><span>' + esc(p.league || p.sport) + ' · ' + esc(p.hora || "Hoy") + '</span><span class="b-prob">' + pm + '% Probabilidad</span></div>' +
         '<div class="b-teams">' +
           '<div class="b-team"><div class="b-team-l">' + iconoParticipante(p.home, p.escudo_local, sel, "row") + '<span>' + esc(p.home) + '</span></div><b>' + esc(p.goles_local == null ? "-" : p.goles_local) + '</b></div>' +
@@ -1813,7 +1813,7 @@ function tarjeta(p) {
   else if (d.resultado_ia === "FALLO") h += '<span class="b miss">❌</span>';
   h += '</div></div>';
 
-  h += '<div class="star' + (S.favs[p.id] ? " on" : "") + '" data-fav="' + esc(p.id) + '">' + (S.favs[p.id] ? "★" : "☆") + '</div></div>';
+  h += '<div class="star' + (S.favs[p.id] ? " on" : "") + '" data-fav="' + esc(p.id) + '" role="button" tabindex="0" aria-label="Marcar favorito">' + (S.favs[p.id] ? "★" : "☆") + '</div></div>';
   h += '<div class="m-foot"><span class="m-insight">🔒 ' + esc(datoClaveEnUnaLinea(p)) + '</span><button type="button" class="btn-sm" data-stats-id="' + esc(p.id) + '">Ver Ficha</button></div></div>';
   return h;
 }
@@ -2090,9 +2090,10 @@ function abrirFicha(id, tab, opts) {
     ["cuotas", "CUOTAS / PICK"],
     ["clasificacion", "CLASIFICACIÓN"]
   ];
-  h += '<div class="ms-tabs">';
+  h += '<div class="ms-tabs" role="tablist">';
   TABS.forEach(function (t) {
-    h += '<div class="ms-tab' + (S.modalTab === t[0] ? " on" : "") + '" data-mtab="' + t[0] + '">' + t[1] + '</div>';
+    var isOn = S.modalTab === t[0];
+    h += '<div class="ms-tab' + (isOn ? " on" : "") + '" data-mtab="' + t[0] + '" role="tab" tabindex="0" aria-selected="' + (isOn ? "true" : "false") + '">' + t[1] + '</div>';
   });
   h += '</div><div class="ms-body">';
 
@@ -2428,7 +2429,7 @@ function renderNoticias(c) {
   if (extItems.length) {
     bodyHtml += '<div class="news-sec-hdr"><h3>📡 Feed Deportivo Externo</h3><span>' + extItems.length + ' titulares</span></div>' +
       extItems.map(function (n) {
-        return '<div class="news-card" data-news-url="' + esc(n.url || "") + '">' +
+        return '<div class="news-card" data-news-url="' + esc(n.url || "") + '" role="button" tabindex="0">' +
           '<div class="news-ico">📰</div>' +
           '<div style="min-width:0"><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
           '<div class="news-t">' + esc(n.titulo) + '</div>' +
@@ -2439,7 +2440,7 @@ function renderNoticias(c) {
   if (locItems.length) {
     bodyHtml += '<div class="news-sec-hdr"><h3>📊 Partes, Bajas y Tendencias de la Jornada</h3><span>' + locItems.length + ' avisos</span></div>' +
       locItems.map(function (n) {
-        return '<div class="news-card" data-news-id="' + esc(n.id) + '" data-news-tab="' + esc(n.tab) + '">' +
+        return '<div class="news-card" data-news-id="' + esc(n.id) + '" data-news-tab="' + esc(n.tab) + '" role="button" tabindex="0">' +
           '<div class="news-ico">' + iconoParticipante(n.nombre, n.escudo, n.sel, "row") + '</div>' +
           '<div style="min-width:0"><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span>' +
           '<div class="news-t">' + esc(n.titulo) + '</div>' +
@@ -2483,7 +2484,7 @@ function renderRes(c) {
     var lock = p.es_vip && !p.pick_gratis && !S.vipActiva && !S.vip[p.id];
     var pick = lock ? "Pick VIP (oculto)" : (limpio(p.pick) || limpio(((p.analisis || {}).seccion7_pronostico || {}).pick_recomendado) || "—");
     var tipo = limpio(p.acierto_tipo);
-    return '<div class="rr" data-id="' + esc(p.id) + '"><span><b>' + esc(p.fecha) + '</b> · ' + esc(p.home) + ' ' + esc(p.goles_local) + ' - ' + esc(p.goles_visitante) + ' ' + esc(p.away) + '<br><span style="color:var(--muted);font-size:.82em">' + esc(pick) + (tipo && tipo !== "GANADOR" ? ' [' + esc(tipo) + ']' : '') + ' · ' + num(p.prob_max) + '%</span></span><span class="b ' + (p.resultado_ia === "ACIERTO" ? "hit" : "miss") + '">' + (p.resultado_ia === "ACIERTO" ? "✅ ACIERTO" : "❌ FALLÓ") + '</span></div>';
+    return '<div class="rr" data-id="' + esc(p.id) + '" role="button" tabindex="0"><span><b>' + esc(p.fecha) + '</b> · ' + esc(p.home) + ' ' + esc(p.goles_local) + ' - ' + esc(p.goles_visitante) + ' ' + esc(p.away) + '<br><span style="color:var(--muted);font-size:.82em">' + esc(pick) + (tipo && tipo !== "GANADOR" ? ' [' + esc(tipo) + ']' : '') + ' · ' + num(p.prob_max) + '%</span></span><span class="b ' + (p.resultado_ia === "ACIERTO" ? "hit" : "miss") + '">' + (p.resultado_ia === "ACIERTO" ? "✅ ACIERTO" : "❌ FALLÓ") + '</span></div>';
   }).join("") + '</div>';
 }
 
@@ -2520,7 +2521,7 @@ function render() {
       return '<div class="lg' + (S.plegadas[n] ? " pl" : "") + (pinned ? " pinned" : "") + '">' +
         '<div class="lh" data-liga="' + esc(n) + '">' +
           '<div class="lh-l"><span>🏆</span><div><span class="lh-sub">' + esc(dep) + '</span><span class="lh-title">' + esc(n) + '</span></div></div>' +
-          '<div class="lh-r"><span class="pin' + (pinned ? " on" : "") + '" data-pin="' + esc(n) + '" title="Fijar liga arriba">📌</span><span>' + g[n].length + ' ▾</span></div>' +
+          '<div class="lh-r"><span class="pin' + (pinned ? " on" : "") + '" data-pin="' + esc(n) + '" title="Fijar liga arriba" role="button" tabindex="0">📌</span><span>' + g[n].length + ' ▾</span></div>' +
         '</div>' + g[n].map(tarjeta).join("") + '</div>';
     }).join("");
   });
@@ -2539,7 +2540,11 @@ $("#bGuia").onclick = function () {
 
 $("#btnPromoCombo").onclick = function () {
   S.vista = "partidos";
-  $$(".mtab").forEach(function (x) { x.classList.toggle("on", x.getAttribute("data-v") === "partidos"); });
+  $$(".mtab").forEach(function (x) {
+    var on = x.getAttribute("data-v") === "partidos";
+    x.classList.toggle("on", on);
+    x.setAttribute("aria-selected", on ? "true" : "false");
+  });
   cerrarLock();
   S.comboAbierta = true;
   render();
@@ -2565,10 +2570,27 @@ $("#bTheme").onclick = function () {
   try { localStorage.setItem("kromo_theme", isLight ? "light" : "dark"); } catch (e) {}
 };
 
-$("#bHome").onclick = function () { S.vista = "partidos"; S.dep = "TODOS"; S.est = "IA"; $$(".mtab").forEach(function (x) { x.classList.toggle("on", x.getAttribute("data-v") === "partidos"); }); cerrarLock(); render(); };
+function activarHome() {
+  S.vista = "partidos"; S.dep = "TODOS"; S.est = "IA";
+  $$(".mtab").forEach(function (x) {
+    var on = x.getAttribute("data-v") === "partidos";
+    x.classList.toggle("on", on);
+    x.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  $$(".tab").forEach(function (x) {
+    var on = x.getAttribute("data-e") === "IA";
+    x.classList.toggle("on", on);
+    x.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  cerrarLock(); render();
+}
+$("#bHome").onclick = activarHome;
+$("#bHome").addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activarHome(); } });
+
 $("#mainTabs").addEventListener("click", function (e) {
   var t = e.target.closest(".mtab"); if (!t) return;
-  $$(".mtab").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on");
+  $$(".mtab").forEach(function (x) { x.classList.remove("on"); x.setAttribute("aria-selected", "false"); });
+  t.classList.add("on"); t.setAttribute("aria-selected", "true");
   S.vista = t.getAttribute("data-v"); cerrarLock();
   if (S.vista === "historial") {
     $("#list").innerHTML = skeletonHTML();
@@ -2641,6 +2663,17 @@ function manejarClickPartido(e) {
 $("#list").addEventListener("click", manejarClickPartido);
 $("#bankersSec").addEventListener("click", manejarClickPartido);
 
+function manejarTeclaActivable(e) {
+  if (e.key === "Enter" || e.key === " ") {
+    var target = e.target.closest("[role='button'], [role='radio'], [role='tab']");
+    if (target) {
+      e.preventDefault();
+      target.click();
+    }
+  }
+}
+document.addEventListener("keydown", manejarTeclaActivable);
+
 $("#mMatch").addEventListener("click", function (e) {
   if (e.target === $("#mMatch") || e.target.closest("#msClose")) {
     $("#mMatch").classList.remove("show");
@@ -2673,7 +2706,12 @@ document.addEventListener("keydown", function (e) {
 });
 
 $("#pills").addEventListener("click", function (e) { var p = e.target.closest(".pill"); if (!p) return; S.dep = p.getAttribute("data-d"); render(); });
-$("#tabs").addEventListener("click", function (e) { var t = e.target.closest(".tab"); if (!t) return; $$(".tab").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); S.est = t.getAttribute("data-e"); render(); });
+$("#tabs").addEventListener("click", function (e) {
+  var t = e.target.closest(".tab"); if (!t) return;
+  $$(".tab").forEach(function (x) { x.classList.remove("on"); x.setAttribute("aria-selected", "false"); });
+  t.classList.add("on"); t.setAttribute("aria-selected", "true");
+  S.est = t.getAttribute("data-e"); render();
+});
 
 var _searchTimer = null;
 $("#q").addEventListener("input", function (e) {
@@ -2745,7 +2783,9 @@ $("#vipPlans").addEventListener("click", function (e) {
   var pKey = card.getAttribute("data-plan") || "semanal";
   S.planVip = pKey;
   $$(".vip-plan").forEach(function (x) {
-    x.classList.toggle("selected", x.getAttribute("data-plan") === pKey);
+    var sel = x.getAttribute("data-plan") === pKey;
+    x.classList.toggle("selected", sel);
+    x.setAttribute("aria-checked", sel ? "true" : "false");
   });
   sincronizarEnlacesPlanVip();
   pintarVipBanner();
@@ -2845,7 +2885,14 @@ $$(".ov").forEach(function (ov) {
     }
   });
 });
-$$(".ptb").forEach(function (t) { t.onclick = function () { $$(".ptb").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on"); ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); }); document.getElementById(t.getAttribute("data-p")).classList.remove("hidden"); }; });
+$$(".ptb").forEach(function (t) {
+  t.onclick = function () {
+    $$(".ptb").forEach(function (x) { x.classList.remove("on"); x.setAttribute("aria-selected", "false"); });
+    t.classList.add("on"); t.setAttribute("aria-selected", "true");
+    ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); });
+    document.getElementById(t.getAttribute("data-p")).classList.remove("hidden");
+  };
+});
 $$("[data-cp]").forEach(function (b) { b.onclick = function () { var t = document.getElementById(b.getAttribute("data-cp")).textContent; copiarSeguro(t); }; });
 function metodo() { return !$("#pU").classList.contains("hidden") ? "usdt_bep20" : !$("#pM").classList.contains("hidden") ? "pago_movil" : "binance"; }
 var CAP = "";
@@ -2906,11 +2953,11 @@ $("#bPay").onclick = function () {
 $("#bWa").onclick = function () {
   var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
   var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
-  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP · Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank");
+  window.open("https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP · Nombre: " + ($("#nom").value.trim() || "N/D") + " · Método: " + metodo() + " · Referencia: " + ($("#ref").value.trim() || "N/D")), "_blank", "noopener");
 };
 $("#bTg").onclick = function () {
   var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
-  window.open("https://t.me/KromoScoreBot?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP"), "_blank");
+  window.open("https://t.me/KromoScoreBot?text=" + encodeURIComponent("Hola, quiero activar el " + info.nombreCorto + " de KromoScore VIP"), "_blank", "noopener");
 };
 
 function compartir(id) {
@@ -2929,10 +2976,11 @@ function compartir(id) {
   x.font = "28px Segoe UI, sans-serif"; x.fillStyle = "#94A3B8"; x.fillText("kromoscore.vercel.app · +18 · Juega con responsabilidad", 72, 548);
   var link = location.origin + "/?partido=" + encodeURIComponent(id), txt = "🎯 " + d.home + " vs " + d.away + " · " + num(d.prob_max) + "% IA " + (pick ? "· " + pick + " " : "") + "→ " + link;
   c.toBlob(function (blob) {
+    if (!blob) return;
     var file = new File([blob], "kromoscore-pick.png", { type: "image/png" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], text: txt }).catch(function () {}); return; }
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "kromoscore-pick.png"; a.click();
-    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank", "noopener");
   }, "image/png");
 }
 
