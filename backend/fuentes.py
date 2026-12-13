@@ -1,10 +1,11 @@
 """
-KromoScore · backend/fuentes.py · v1.7 (Optimizada y Segura)
+KromoScore · backend/fuentes.py · v1.9 (Fusión Definitiva v1.7 + v1.8)
 LVBP (TheSportsDB id=5112) con:
-- Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos.
+- Endpoint oficial completo (`https://www.thesportsdb.com/api/v1/json/3`).
+- Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
-- Caché por temporada para evitar respuestas vacías pegadas.
-- JSON compacto para minimizar tokens enviados a Gemini.
+- Diferencial de carreras promedio y racha activa calculados sobre juegos reales.
+- JSON ultra-compacto sin claves vacías para minimizar tokens enviados a Gemini.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -171,6 +172,21 @@ def _h2h_reciente(previos, home, away):
     return duelos[-5:]
 
 
+def _calcular_racha(u5):
+    if not u5:
+        return ""
+    ultimo = u5[-1].get("res", "")
+    if not ultimo:
+        return ""
+    conteo = 0
+    for j in reversed(u5):
+        if j.get("res") == ultimo:
+            conteo += 1
+        else:
+            break
+    return f"{ultimo}{conteo}"
+
+
 def lvbp(fecha):
     eventos, tabla, finalizados = _cargar_lvbp(fecha)
     if not eventos:
@@ -202,7 +218,9 @@ def lvbp(fecha):
             jj = st.get("jj", 0)
             prom_favor = round(st["cf"] / jj, 2) if jj else None
             prom_contra = round(st["cc"] / jj, 2) if jj else None
+            dif_prom = round((st["cf"] - st["cc"]) / jj, 2) if jj else None
             forma = "".join(x["res"] for x in u5) or t.get("strForm", "")
+            racha = _calcular_racha(u5)
             g = t.get("intWin", "")
             p = t.get("intLoss", "")
             rec = (
@@ -210,7 +228,20 @@ def lvbp(fecha):
                 if (g != "" or p != "")
                 else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
             )
-            return {
+            stats_dest = {}
+            if t or jj:
+                stats_dest = {
+                    k: v for k, v in {
+                        "posicion": t.get("intRank", ""),
+                        "juegos_jugados": t.get("intPlayed", jj),
+                        "racha_actual": racha,
+                        "diferencial_carreras_prom": dif_prom,
+                        "carreras_favor_temp": t.get("intGoalsFor", ""),
+                        "carreras_contra_temp": t.get("intGoalsAgainst", ""),
+                    }.items() if v not in ("", None)
+                }
+
+            bloque = {
                 "nombre": nombre,
                 "record_total": rec,
                 "record_local": f"{st.get('loc_g', 0)}-{st.get('loc_p', 0)}" if jj else "",
@@ -218,19 +249,16 @@ def lvbp(fecha):
                 "forma_reciente": forma,
                 "ultimos_5_juegos": u5,
                 "promedios_reales": {
-                    "a_favor_prom": prom_favor,
-                    "en_contra_prom": prom_contra,
-                    "stats_destacadas": {
-                        "posicion": t.get("intRank", ""),
-                        "juegos_jugados": t.get("intPlayed", jj),
-                        "carreras_favor_temp": t.get("intGoalsFor", ""),
-                        "carreras_contra_temp": t.get("intGoalsAgainst", ""),
-                    } if (t or jj) else {},
+                    k: v for k, v in {
+                        "a_favor_prom": prom_favor,
+                        "en_contra_prom": prom_contra,
+                        "stats_destacadas": stats_dest,
+                    }.items() if v not in ("", {}, None)
                 },
-                "estadisticas_equipo": {"posicion": t.get("intRank", "")},
-                "lideres": [],
-                "titulares_probables": [],
             }
+            if t.get("intRank"):
+                bloque["estadisticas_equipo"] = {"posicion": t["intRank"]}
+            return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
 
         out.append({
             "sport": "LVBP",
@@ -249,9 +277,6 @@ def lvbp(fecha):
             "datos_local": lado(h),
             "datos_visitante": lado(a),
             "h2h_reciente": _h2h_reciente(previos, h, a),
-            "lesiones_local": [],
-            "lesiones_visitante": [],
-            "mercado_apuestas": {},
         })
     return out
 
