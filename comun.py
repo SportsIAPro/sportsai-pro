@@ -50,7 +50,7 @@ def config():
     global _cfg
     if _cfg is not None:
         return _cfg
-    base = os.path.dirname(os.path.realpath(_file_))
+    base = os.path.dirname(os.path.realpath(__file__))
     for ruta in (os.path.join(base, "..", "pagos_config.json"), os.path.join(os.getcwd(), "pagos_config.json")):
         if os.path.exists(ruta):
             with open(ruta, "r", encoding="utf-8") as f:
@@ -61,9 +61,11 @@ def config():
 
 def config_publica():
     c = config()
-    claves = ("monto_usdt", "dias_vip", "planes", "binance_id", "binance_email", "bep20_address",
-              "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
-              "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web")
+    claves = (
+        "monto_usdt", "dias_vip", "planes", "binance_id", "binance_email", "bep20_address",
+        "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
+        "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web",
+    )
     return {k: c.get(k, "") for k in claves}
 
 
@@ -86,14 +88,18 @@ def h(valor):
 
 
 def limpiar(valor):
-    """Convierte fechas/Timestamps a texto para que json.dumps nunca falle."""
+    """Convierte fechas/Timestamps/objetos Firestore a tipos serializables por json.dumps."""
     if isinstance(valor, (datetime, date)):
         return valor.isoformat()
     if isinstance(valor, dict):
-        return {k: limpiar(v) for k, v in valor.items()}
+        return {str(k): limpiar(v) for k, v in valor.items()}
     if isinstance(valor, (list, tuple)):
         return [limpiar(v) for v in valor]
-    return valor
+    if isinstance(valor, (str, int, float, bool)) or valor is None:
+        return valor
+    if hasattr(valor, "path"):
+        return str(valor.path)
+    return str(valor)
 
 
 def parsear_fecha(valor):
@@ -168,8 +174,8 @@ def _tg(metodo, payload):
             log.error("Telegram %s -> %s %s", metodo, r.status_code, r.text[:200])
             return False
         return True
-    except Exception as e:  # no registrar el mensaje: puede contener la URL con el token
-        log.error("Telegram %s falló: %s", metodo, type(e)._name_)
+    except Exception as e:
+        log.error("Telegram %s falló: %s", metodo, type(e).__name__)
         return False
 
 
@@ -189,8 +195,12 @@ def tg_answer(callback_id, texto=""):
 
 
 def tg_edit(chat_id, message_id, texto):
-    return _tg("editMessageText", {"chat_id": chat_id, "message_id": message_id,
-                                   "text": texto[:4000], "parse_mode": "HTML"})
+    return _tg("editMessageText", {
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "text": texto[:4000],
+        "parse_mode": "HTML",
+    })
 
 
 def tg_send(chat_id, texto):
@@ -208,15 +218,19 @@ def notify_whatsapp(numero, texto):
         r = requests.post(
             f"https://graph.facebook.com/v20.0/{phone_id}/messages",
             headers={"Authorization": f"Bearer {token}"},
-            json={"messaging_product": "whatsapp", "to": destino, "type": "text",
-                  "text": {"body": texto[:3500]}},
+            json={
+                "messaging_product": "whatsapp",
+                "to": destino,
+                "type": "text",
+                "text": {"body": texto[:3500]},
+            },
             timeout=8,
         )
         if r.status_code != 200:
             log.error("WhatsApp -> %s %s", r.status_code, r.text[:200])
         return r.status_code == 200
     except Exception as e:
-        log.error("WhatsApp falló: %s", type(e)._name_)
+        log.error("WhatsApp falló: %s", type(e).__name__)
         return False
 
 
@@ -231,7 +245,7 @@ def _rpc(metodo, params):
                 return j["result"]
             ultimo = j.get("error")
         except Exception as e:
-            ultimo = type(e)._name_
+            ultimo = type(e).__name__
     raise RuntimeError(f"RPC BSC no disponible: {ultimo}")
 
 
@@ -256,8 +270,12 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
     destino_topic = "0x" + "0" * 24 + direccion[2:].lower()
     for lg in rec.get("logs", []):
         topics = lg.get("topics") or []
-        if (str(lg.get("address", "")).lower() == USDT_BEP20.lower() and len(topics) >= 3
-                and topics[0].lower() == TRANSFER_TOPIC and topics[2].lower() == destino_topic):
+        if (
+            str(lg.get("address", "")).lower() == USDT_BEP20.lower()
+            and len(topics) >= 3
+            and topics[0].lower() == TRANSFER_TOPIC
+            and topics[2].lower() == destino_topic
+        ):
             monto = int(lg.get("data", "0x0"), 16) / 10 ** 18
             emisor = "0x" + topics[1][-40:]
             if monto >= float(minimo_usdt) - 1e-9:
@@ -288,9 +306,7 @@ def contacto_coincide(pago, texto):
 
 
 def aprobar_pago(db, pago_id, por="admin"):
-    """Aprobación atómica: dos clics simultáneos nunca generan dos claves.
-    Los días del plan se leen del propio documento del pago (fijados por el servidor
-    al momento de reportarlo, nunca confiados del cliente en este paso)."""
+    """Aprobación atómica: dos clics simultáneos nunca generan dos claves."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return None, "ID inválido"
     ref = db.collection("pagos_pendientes").document(pago_id)
@@ -311,20 +327,26 @@ def aprobar_pago(db, pago_id, por="admin"):
             "email": p.get("email") or "sin-email", "tipo": f"VIP-{dias}DIAS",
             "origen": p.get("metodo", "manual"), "plan_id": p.get("plan_id", ""),
         })
-        tx.update(ref, {"estado": "APROBADO", "clave": clave, "clave_vence": vence,
-                        "aprobado_en": firestore.SERVER_TIMESTAMP, "aprobado_por": por})
+        tx.update(ref, {
+            "estado": "APROBADO", "clave": clave, "clave_vence": vence,
+            "aprobado_en": firestore.SERVER_TIMESTAMP, "aprobado_por": por,
+        })
         return clave, None, p, vence
 
     clave, err, p, vence = _tx(db.transaction())
     if err:
         return None, err
-    plan_txt = f" ({p.get('plan_nombre')})" if p.get("plan_nombre") else ""
-    notify_telegram(f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
-                    f"Método: {h(p.get('metodo'))}\nPlan: {h(p.get('plan_nombre') or 'N/D')}{h(plan_txt)}\n"
-                    f"Clave: <code>{h(clave)}</code>")
+    notify_telegram(
+        f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
+        f"Método: {h(p.get('metodo'))}\nPlan: {h(p.get('plan_nombre') or 'N/D')}\n"
+        f"Clave: <code>{h(clave)}</code>"
+    )
     if p.get("telefono"):
-        notify_whatsapp(p["telefono"], f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-                                       f"Válida hasta {vence}. Ingresa en {config().get('url_web')}")
+        notify_whatsapp(
+            p["telefono"],
+            f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
+            f"Válida hasta {vence}. Ingresa en {config().get('url_web')}",
+        )
     return clave, None
 
 
@@ -342,8 +364,10 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
         p = snap.to_dict() or {}
         if p.get("estado") != "PENDIENTE":
             return f"El pago ya está {p.get('estado')}", None
-        tx.update(ref, {"estado": "RECHAZADO", "motivo": motivo,
-                        "rechazado_en": firestore.SERVER_TIMESTAMP, "rechazado_por": por})
+        tx.update(ref, {
+            "estado": "RECHAZADO", "motivo": motivo,
+            "rechazado_en": firestore.SERVER_TIMESTAMP, "rechazado_por": por,
+        })
         return None, p
 
     err, p = _tx(db.transaction())
@@ -351,6 +375,9 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
         return err
     notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
     if p.get("telefono"):
-        notify_whatsapp(p["telefono"], f"❌ KromoScore: tu pago ref {p.get('referencia')} fue rechazado: "
-                                       f"{motivo}. Escríbenos para revisarlo.")
+        notify_whatsapp(
+            p["telefono"],
+            f"❌ KromoScore: tu pago ref {p.get('referencia')} fue rechazado: "
+            f"{motivo}. Escríbenos para revisarlo.",
+        )
     return None
