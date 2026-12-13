@@ -1,9 +1,12 @@
 """
-KromoScore · backend/main.py · v5.8 (Optimizado para Ahorro de Cuota Gemini)
-- Prioriza partidos de HOY antes que mañana para maximizar cuota diaria.
-- Verificación estricta de análisis previo (matches + matches_vip) para 0 duplicados.
-- Freno inmediato en 429 (sin reintentos que quemen ventana RPM/RPD).
-- Inyecta combinada_dia en snapshots/<fecha> para entrega directa en /api/partidos.
+KromoScore · backend/main.py · v6.1 (Súper Versión Definitiva para gemini-3.5-flash-lite)
+- URLs completas y verificadas (ESPN API, The Odds API v4, API-Sports MLB).
+- Prioriza partidos de HOY antes que mañana para maximizar cuota diaria de Gemini.
+- Precarga de previos en 1 sola consulta Firestore (`in`) + limpieza de campos vacíos para ahorrar tokens.
+- Freno inmediato en 429 sin marcar partidos pendientes como error (`con_error=False`).
+- Normalización estricta de mercados y confianza alineada con prompts.py v5.1.
+- Aprendizaje determinista automático (`registrar_lecciones_fallos`) sin gastar cuota IA extra.
+- Inyecta `combinada_dia` en `snapshots/<fecha>` para entrega directa en `/api/partidos`.
 """
 import os
 import re
@@ -92,6 +95,8 @@ ODDS_SPORTS_MAP = {
     "La Liga": "soccer_spain_la_liga",
     "Serie A": "soccer_italy_serie_a",
 }
+
+MERCADOS_VALIDOS = {"Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop"}
 
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -325,7 +330,9 @@ def resumen_competidor(c, ruta="", incluir_historial=False, rival_id="", rival_n
         lideres = []
         for cat in c.get("leaders", [])[:4]:
             for l in cat.get("leaders", [])[:1]:
-                lideres.append(f'{cat.get("displayName", "")}: {l.get("athlete", {}).get("displayName", "")} {l.get("displayValue", "")}')
+                lideres.append(
+                    f'{cat.get("displayName", "")}: {l.get("athlete", {}).get("displayName", "")} {l.get("displayValue", "")}'
+                )
 
         probables = [
             f'{p.get("displayName", "")}: {p.get("athlete", {}).get("displayName", "")} ({p.get("status", {}).get("type", "pendiente")})'
@@ -614,25 +621,26 @@ def obtener_partidos():
 
 def cargar_previos():
     hoy = datetime.now(VZLA)
-    for o in (-1, 0, 1):
-        f = (hoy + timedelta(days=o)).strftime("%Y-%m-%d")
-        for d in db.collection("matches").where("fecha", "==", f).stream():
+    fechas = [(hoy + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
+    try:
+        for d in db.collection("matches").where("fecha", "in", fechas).stream():
             PREV[d.id] = d.to_dict() or {}
-    log.info(f"📚 Documentos previos cargados: {len(PREV)}")
+        log.info(f"📥 Precargados {len(PREV)} partidos previos de Firestore")
+    except Exception as ex:
+        log.warning(f"⚠️ No se pudieron precargar previos: {ex}")
 
 
 def extraer_json(texto):
-    t = (texto or "").strip()
-    if not t:
-        raise ValueError("La IA devolvió texto vacío")
-    if t.startswith("```"):
-        t = t.strip("`")
-        if t.lower().startswith("json"):
-            t = t[4:]
-    ini, fin = t.find("{"), t.rfind("}")
-    if ini == -1 or fin <= ini:
-        raise ValueError("La IA no devolvió JSON")
-    return json.loads(t[ini:fin + 1])
+    if not texto:
+        raise ValueError("Respuesta vacía de Gemini")
+    limpio = re.sub(r"^```(?:json)?\s*|\s*```$", "", texto.strip(), flags=re.IGNORECASE).strip()
+    try:
+        return json.loads(limpio)
+    except Exception:
+        ini, fin = limpio.find("{"), limpio.rfind("}")
+        if ini != -1 and fin > ini:
+            return json.loads(limpio[ini:fin + 1])
+        raise
 
 
 def limpiar_insuficientes(obj):
@@ -643,6 +651,22 @@ def limpiar_insuficientes(obj):
     if isinstance(obj, str) and obj.strip().lower() in {"datos insuficientes", "sin datos", "no disponible", "n/d"}:
         return ""
     return obj
+
+
+def _normalizar_mercado(valor):
+    txt = str(valor or "").strip()
+    if txt in MERCADOS_VALIDOS:
+        return txt
+    low = txt.lower()
+    if any(k in low for k in ("total", "over", "under", "alta", "baja")):
+        return "Totales"
+    if any(k in low for k in ("handicap", "hándicap", "spread", "runline", "puckline")):
+        return "Handicap"
+    if any(k in low for k in ("ambos", "btts")):
+        return "Ambos Anotan"
+    if any(k in low for k in ("prop", "jugador", "player")):
+        return "Player Prop"
+    return "Ganador"
 
 
 def normalizar_probabilidades(pl, pv, pe, deporte, liga=""):
@@ -712,9 +736,15 @@ def validar_y_normalizar(a, deporte, liga=""):
     )
     p["prob_local"], p["prob_visitante"], p["prob_empate"] = pl, pv, pe
     pm = max(pl, pv, pe)
-    p["nivel_confianza"] = "ALTA" if pm > 65 else ("MEDIA" if pm >= 50 else "BAJA")
-    if not str(p.get("mercado", "")).strip():
-        p["mercado"] = "Ganador"
+    conf_ia = str(p.get("nivel_confianza", "")).strip().upper()
+    if pm < 50:
+        p["nivel_confianza"] = "BAJA"
+    elif pm <= 65:
+        p["nivel_confianza"] = "MEDIA"
+    else:
+        p["nivel_confianza"] = "MEDIA" if conf_ia == "MEDIA" else "ALTA"
+
+    p["mercado"] = _normalizar_mercado(p.get("mercado"))
     if not str(p.get("pick_recomendado", "")).strip():
         raise ValueError("Falta pick_recomendado")
     a["seccion7_pronostico"] = p
@@ -748,11 +778,12 @@ def analizar_partido(partido):
         k: v
         for k, v in partido.items()
         if k not in ("solo_marcador", "escudo_local", "escudo_visitante")
+        and v not in ("", [], {}, None)
     }
     datos["home"] = {"nombre": partido["home"]["nombre"]}
     datos["away"] = {"nombre": partido["away"]["nombre"]}
-    prompt = prompts.construir(partido["sport"], fecha_hoy, json.dumps(datos, ensure_ascii=False)) + texto_lecciones(partido["league"])
-    config = types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
+    prompt = prompts.construir(partido["sport"], fecha_hoy, datos) + texto_lecciones(partido["league"])
+    config = types.GenerateContentConfig(response_mime_type="application/json")
     for intento in range(1, MAX_REINTENTOS + 1):
         try:
             resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
@@ -895,7 +926,11 @@ def procesar_y_guardar(partido, modo):
 
     if existe:
         aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, game_id, partido)
-        ya_analizado = bool(prev.get("analisis")) or (es_vip_prev and tiene_vip_doc) or (float(prev.get("prob_max", 0) or 0) > 0 and prev.get("schema_version") == SCHEMA_VERSION)
+        ya_analizado = (
+            bool(prev.get("analisis"))
+            or (es_vip_prev and tiene_vip_doc)
+            or (float(prev.get("prob_max", 0) or 0) > 0 and prev.get("schema_version") == SCHEMA_VERSION)
+        )
         if ya_analizado and not prev.get("analisis_error"):
             return False
         if prev.get("analisis_error") and intentos_prev >= 2:
@@ -903,10 +938,7 @@ def procesar_y_guardar(partido, modo):
         necesita = (
             modo == "full"
             and partido["estado"] != "FINALIZADO"
-            and (
-                not ya_analizado
-                or prev.get("analisis_error")
-            )
+            and (not ya_analizado or prev.get("analisis_error"))
         )
         if not necesita:
             return False
@@ -920,14 +952,14 @@ def procesar_y_guardar(partido, modo):
 
     if CUOTA_AGOTADA:
         if not existe:
-            guardar_minimo(partido, schema=0, con_error=True, intentos_ia=intentos_prev)
+            guardar_minimo(partido, schema=0, con_error=False, intentos_ia=intentos_prev)
         return False
 
     try:
         analisis = analizar_partido(partido)
     except CuotaGeminiAgotada:
         if not existe:
-            guardar_minimo(partido, schema=0, con_error=True, intentos_ia=intentos_prev)
+            guardar_minimo(partido, schema=0, con_error=False, intentos_ia=intentos_prev)
         raise
     except Exception:
         guardar_minimo(partido, schema=SCHEMA_VERSION, con_error=True, intentos_ia=intentos_prev + 1)
@@ -1051,6 +1083,43 @@ def construir_parlay(fecha):
     return parlay_doc
 
 
+def registrar_lecciones_fallos():
+    """Registra lecciones objetivas en `lecciones_liga` a partir de fallos recientes (0 llamadas a Gemini)."""
+    por_liga = {}
+    for gid, m in PREV.items():
+        if m.get("estado") != "FINALIZADO" or m.get("resultado_ia") != "FALLO" or m.get("leccion_registrada"):
+            continue
+        liga = m.get("league") or ""
+        if not liga:
+            continue
+        tipo = m.get("acierto_tipo") or "GANADOR"
+        pm = int(float(m.get("prob_max", 0) or 0))
+        marcador = f"{m.get('goles_local', '-')}-{m.get('goles_visitante', '-')}"
+        if tipo == "TOTALES":
+            regla = f"En {liga}, exigir mayor margen estadístico en líneas de Totales tras desvío ({m.get('home')} vs {m.get('away')} {marcador})."
+        elif tipo == "AMBOS_ANOTAN":
+            regla = f"En {liga}, ponderar más el promedio defensivo reciente antes de proyectar Ambos Anotan ({marcador})."
+        elif pm >= 72:
+            regla = f"En {liga}, moderar probabilidades >70% en mercado Ganador cuando haya varianza en marcador ({m.get('home')} {marcador} {m.get('away')})."
+        else:
+            regla = f"En {liga}, ajustar peso de localía y forma reciente tras fallo en Ganador ({m.get('home')} {marcador} {m.get('away')})."
+        por_liga.setdefault(liga, []).append((gid, regla))
+
+    for liga, items in por_liga.items():
+        doc_id = liga.replace("/", "-")
+        ref = db.collection("lecciones_liga").document(doc_id)
+        snap = ref.get()
+        actuales = list((snap.to_dict() or {}).get("lecciones", [])) if snap.exists else []
+        for gid, regla in items:
+            if regla not in actuales:
+                actuales.append(regla)
+            db.collection("matches").document(gid).set({"leccion_registrada": True}, merge=True)
+            PREV.setdefault(gid, {})["leccion_registrada"] = True
+        ref.set({"liga": liga, "lecciones": actuales[-8:], "actualizado_en": firestore.SERVER_TIMESTAMP}, merge=True)
+        LECC[liga] = actuales[-8:]
+        log.info(f"🧠 Lecciones actualizadas para {liga} ({len(items)} fallo(s) procesado(s))")
+
+
 def archivar_finalizados():
     n = 0
     for gid, m in list(PREV.items()):
@@ -1148,7 +1217,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v5.8 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v6.1 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.warning("⚠️ Sin eventos.")
@@ -1178,6 +1247,7 @@ def main():
         for nombre, fn in (
             ("picks gratis", lambda: elegir_picks_gratis(hoy)),
             ("combinada", lambda: combinadas.update({hoy: construir_parlay(hoy)})),
+            ("lecciones", registrar_lecciones_fallos),
             ("archivo", archivar_finalizados),
         ):
             try:
@@ -1193,9 +1263,10 @@ def main():
             log.info(f"⏭️ Poda omitida (hora VZLA={ahora_vzla.hour:02d}h; ventana 02-04h)")
     else:
         try:
+            registrar_lecciones_fallos()
             archivar_finalizados()
         except Exception as e:
-            log.error(f"⚠️ Archivo: {e}")
+            log.error(f"⚠️ Archivo/lecciones: {e}")
     try:
         escribir_snapshots(combinadas)
     except Exception as e:
