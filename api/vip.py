@@ -12,6 +12,7 @@ from comun import get_db, limpiar, exceso_limite, ip_hash, ahora, parsear_fecha
 
 CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{10}$")
 MAX_BODY = 2048
+MAX_VIP_PICKS = 300
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app,https://sportsai-pro-backend.vercel.app"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 
@@ -20,6 +21,8 @@ def serializar(doc):
     data = doc.to_dict() or {}
     data.pop("actualizado_en", None)
     data.pop("creado_en", None)
+    if not data.get("game_id"):
+        data["game_id"] = doc.id
     return limpiar(data)
 
 
@@ -71,18 +74,26 @@ class handler(BaseHTTPRequestHandler):
             vence = parsear_fecha(sub.get("vence"))
             if vence is None:
                 return self._json(401, {"ok": False, "error": "Clave sin fecha de vencimiento"})
+
             hoy_dt = ahora()
             if vence < hoy_dt.date():
                 return self._json(401, {"ok": False, "error": "Clave vencida (" + vence.isoformat() + ")"})
 
             fechas = [(hoy_dt + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
-            picks = [serializar(d) for d in db.collection("matches_vip").where("fecha", "in", fechas).stream()]
+            picks = [
+                serializar(d)
+                for d in db.collection("matches_vip")
+                .where("fecha", "in", fechas)
+                .limit(MAX_VIP_PICKS)
+                .stream()
+            ]
             parlay = None
             for f in (fechas[1], fechas[2]):
                 p = db.collection("parlays_vip").document(f).get()
                 if p.exists:
                     parlay = serializar(p)
                     break
+
             return self._json(200, {"ok": True, "vence": vence.isoformat(), "picks": picks, "parlay": parlay})
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
