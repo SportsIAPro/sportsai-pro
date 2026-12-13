@@ -410,7 +410,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-    f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
+    "https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
     params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h", "oddsFormat": "american"},
     timeout=12,
 )
