@@ -8,13 +8,15 @@ from datetime import datetime, timezone, timedelta
 import requests
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 VZLA = timezone(timedelta(hours=-4))
 WEB = "https://kromoscore.vercel.app"
 info = json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"])
 if isinstance(info.get("private_key"), str):
     info["private_key"] = info["private_key"].replace("\\n", "\n")
-firebase_admin.initialize_app(credentials.Certificate(info))
+if not firebase_admin._apps:
+    firebase_admin.initialize_app(credentials.Certificate(info))
 db = firestore.client()
 
 
@@ -32,7 +34,12 @@ def main():
     hoy = hoy_dt.strftime("%Y-%m-%d")
     ayer = (hoy_dt - timedelta(days=1)).strftime("%Y-%m-%d")
 
-    fin = [d.to_dict() for d in db.collection("historial").where("fecha", "==", ayer).stream()]
+    fin = [
+        d.to_dict()
+        for d in db.collection("historial")
+        .where(filter=FieldFilter("fecha", "==", ayer))
+        .stream()
+    ]
     fin = [d for d in fin if d.get("resultado_ia")]
     aciertos = [d for d in fin if d["resultado_ia"] == "ACIERTO"]
     lineas = ["📊 <b>KromoScore · Resumen del día</b>", ""]
@@ -46,7 +53,12 @@ def main():
         lineas.append("🎯 Ayer sin partidos finalizados registrados.")
     lineas.append("")
 
-    gratis = [d.to_dict() for d in db.collection("matches").where("fecha", "==", hoy).stream()]
+    gratis = [
+        d.to_dict()
+        for d in db.collection("matches")
+        .where(filter=FieldFilter("fecha", "==", hoy))
+        .stream()
+    ]
     gratis = [d for d in gratis if d.get("pick_gratis")]
     if gratis:
         lineas.append("🎁 <b>PICK GRATIS DEL DÍA</b>")
@@ -58,10 +70,21 @@ def main():
     lineas += ["", f"👑 Todos los picks de alta probabilidad: {WEB}",
                "⚠️ Análisis estadístico informativo. +18. Juega con responsabilidad."]
     texto = "\n".join(lineas)[:4000]
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": canal, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=15)
+
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": canal, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True},
+            timeout=15,
+        )
+    except requests.RequestException as err:
+        detalle = str(err).replace(token, "***")
+        print(f"❌ Error de red enviando mensaje a Telegram ({type(err).__name__}): {detalle}")
+        sys.exit(1)
+
     if r.status_code != 200:
-        print(f"❌ Telegram respondió {r.status_code}: {r.text[:300]}")
+        resp_segura = r.text[:300].replace(token, "***")
+        print(f"❌ Telegram respondió {r.status_code}: {resp_segura}")
         sys.exit(1)
     print("✅ Publicado")
 
