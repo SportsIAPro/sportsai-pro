@@ -7,8 +7,8 @@ on:
     - cron: '*/15 0-5 * * *'
   workflow_dispatch:
 concurrency:
-  group: kromo-vivo
-  cancel-in-progress: true
+  group: kromo-main
+  cancel-in-progress: false
 jobs:
   vivo:
     runs-on: ubuntu-latest
@@ -25,7 +25,5 @@ jobs:
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
           MODELO_IA: gemini-3.5-flash-lite
         run: python backend/main.py --modo vivo
