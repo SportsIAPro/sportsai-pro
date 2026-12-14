@@ -6,8 +6,10 @@ import sys
 import traceback
 from http.server import BaseHTTPRequestHandler
 
-from comun import (get_db, config, aprobar_pago, rechazar_pago, nueva_clave, limpiar,
-                   exceso_limite, ip_hash, seguro_igual)
+from comun import (
+    get_db, config, aprobar_pago, rechazar_pago, nueva_clave, limpiar,
+    exceso_limite, ip_hash, seguro_igual
+)
 
 CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{10}$")
@@ -37,9 +39,12 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(401, {"ok": False, "error": "No autorizado"})
 
             n = int(self.headers.get("Content-Length", 0) or 0)
-            if n > 4096:
-                return self._json(413, {"ok": False, "error": "Solicitud demasiado grande"})
+            if n < 0 or n > 4096:
+                return self._json(413 if n > 4096 else 400, {"ok": False, "error": "Solicitud inválida"})
             d = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(d, dict):
+                return self._json(400, {"ok": False, "error": "JSON inválido"})
+
             accion = str(d.get("accion", ""))
             pid = d.get("id", "")
 
@@ -78,14 +83,18 @@ class handler(BaseHTTPRequestHandler):
 
             if accion == "claves":
                 claves = []
-                for doc in db.collection("suscriptores_vip").stream():
+                for doc in db.collection("suscriptores_vip").limit(200).stream():
                     c = doc.to_dict() or {}
                     c["clave"] = doc.id
                     claves.append(limpiar(c))
+                claves.sort(key=lambda x: str(x.get("creado", "")), reverse=True)
                 return self._json(200, {"ok": True, "claves": claves})
 
             if accion == "crear_clave":
-                dias = int(d.get("dias", 30))
+                try:
+                    dias = int(d.get("dias", 30))
+                except (TypeError, ValueError):
+                    return self._json(400, {"ok": False, "error": "Días inválidos"})
                 if not 1 <= dias <= 365:
                     return self._json(400, {"ok": False, "error": "Días entre 1 y 365"})
                 clave, vence = nueva_clave(db, dias, str(d.get("email", "sin-email"))[:80], origen="admin")
@@ -95,7 +104,10 @@ class handler(BaseHTTPRequestHandler):
                 clave = str(d.get("clave", "")).strip().upper()
                 if not CLAVE_RE.match(clave):
                     return self._json(400, {"ok": False, "error": "Clave inválida"})
-                db.collection("suscriptores_vip").document(clave).update({"activo": False})
+                ref = db.collection("suscriptores_vip").document(clave)
+                if not ref.get().exists:
+                    return self._json(404, {"ok": False, "error": "Clave no encontrada"})
+                ref.update({"activo": False})
                 return self._json(200, {"ok": True})
 
             return self._json(400, {"ok": False, "error": "Acción desconocida"})
