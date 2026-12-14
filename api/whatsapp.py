@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import traceback
 from http.server import BaseHTTPRequestHandler
@@ -11,8 +12,10 @@ from urllib.parse import urlparse, parse_qs
 from google.api_core.exceptions import AlreadyExists
 from firebase_admin import firestore
 
-from comun import (get_db, config, notify_whatsapp, buscar_pago_por_referencia,
-                   contacto_coincide, exceso_limite, seguro_igual)
+from comun import (
+    get_db, config, notify_whatsapp, buscar_pago_por_referencia,
+    contacto_coincide, exceso_limite, seguro_igual
+)
 
 MAX_BODY = 200000
 
@@ -35,34 +38,45 @@ def _texto_planes(cfg):
     )
 
 
+def _normalizar_ref(texto):
+    limpio = re.sub(r"^(?:/clave|clave|referencia|ref)[:\s#-]*", "", texto.strip(), flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", limpio).strip().upper()
+
+
 class handler(BaseHTTPRequestHandler):
     def _text(self, code, body):
         self.send_response(code)
-        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
-        self.wfile.write(str(body).encode())
+        self.wfile.write(str(body).encode("utf-8"))
 
     def do_GET(self):
         q = parse_qs(urlparse(self.path).query)
         token = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
-        if (token and q.get("hub.mode", [""])[0] == "subscribe"
-                and seguro_igual(q.get("hub.verify_token", [""])[0], token)):
+        if (
+            token
+            and q.get("hub.mode", [""])[0] == "subscribe"
+            and seguro_igual(q.get("hub.verify_token", [""])[0], token)
+        ):
             return self._text(200, q.get("hub.challenge", [""])[0])
         return self._text(403, "forbidden")
 
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length", 0) or 0)
-            if n > MAX_BODY:
+            if n < 0 or n > MAX_BODY:
                 return self._text(200, "EVENT_RECEIVED")
             raw = self.rfile.read(n) if n else b"{}"
             secreto = os.environ.get("WHATSAPP_APP_SECRET", "")
             firma = self.headers.get("X-Hub-Signature-256", "")
-            esperado = "sha256=" + hmac.new(secreto.encode(), raw, hashlib.sha256).hexdigest() if secreto else ""
+            esperado = "sha256=" + hmac.new(secreto.encode("utf-8"), raw, hashlib.sha256).hexdigest() if secreto else ""
             if not secreto or not hmac.compare_digest(firma.encode("utf-8"), esperado.encode("utf-8")):
                 return self._text(403, "forbidden")
 
             data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):
+                return self._text(200, "EVENT_RECEIVED")
+
             db = get_db()
             cfg = config()
             for entry in data.get("entry", []):
@@ -72,8 +86,9 @@ class handler(BaseHTTPRequestHandler):
                         origen = str(msg.get("from", ""))
                         if not mid or not origen:
                             continue
+                        mid_doc = re.sub(r"[^A-Za-z0-9._\-]", "_", mid)[:120]
                         try:
-                            db.collection("wa_procesados").document(mid).create({"t": firestore.SERVER_TIMESTAMP})
+                            db.collection("wa_procesados").document(mid_doc).create({"t": firestore.SERVER_TIMESTAMP})
                         except AlreadyExists:
                             continue
                         if exceso_limite(db, "wa", origen, 15, 600):
@@ -83,10 +98,19 @@ class handler(BaseHTTPRequestHandler):
                             continue
                         texto = ((msg.get("text") or {}).get("body") or "").strip()[:200]
                         bajo = texto.lower()
-                        p = buscar_pago_por_referencia(db, texto) if len(texto) >= 4 else None
+                        ref_candidata = _normalizar_ref(texto)
+                        p = buscar_pago_por_referencia(db, ref_candidata) if len(ref_candidata) >= 4 else None
                         if p and contacto_coincide(p, origen):
                             if p.get("estado") == "APROBADO" and p.get("clave"):
-                                notify_whatsapp(origen, f"👑 KromoScore: tu clave VIP es {p['clave']} (vence {p.get('clave_vence', 'ver web')}). Ingresa en {cfg.get('url_web')}")
+                                notify_whatsapp(
+                                    origen,
+                                    f"👑 KromoScore: tu clave VIP es {p['clave']} (vence {p.get('clave_vence', 'ver web')}). Ingresa en {cfg.get('url_web')}",
+                                )
+                            elif p.get("estado") == "RECHAZADO":
+                                notify_whatsapp(
+                                    origen,
+                                    f"❌ KromoScore: tu pago ref {ref_candidata} fue rechazado ({p.get('motivo') or 'No verificado'}). Escríbenos para revisarlo.",
+                                )
                             else:
                                 notify_whatsapp(origen, f"⏳ Tu pago está {p.get('estado')}. Te avisaremos al aprobarse.")
                         elif any(k in bajo for k in ("precio", "cuanto", "costo", "vip", "plan")):
