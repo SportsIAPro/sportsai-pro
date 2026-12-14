@@ -98,7 +98,7 @@ ODDS_SPORTS_MAP = {
 
 MERCADOS_VALIDOS = {"Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop"}
 
-ESPN_BASE = "https://ESPN_BASE/apis/site/v2/sports/"
+ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 
@@ -135,6 +135,14 @@ CUOTA_AGOTADA = False
 
 class CuotaGeminiAgotada(Exception):
     pass
+
+
+def _censurar_secretos(texto):
+    msg = str(texto or "")
+    for secreto in (ODDS_API_KEY, APISPORTS_KEY, api_key):
+        if secreto:
+            msg = msg.replace(secreto, "*")
+    return msg
 
 
 def _es_error_429(err):
@@ -395,7 +403,7 @@ def lesiones_liga(ruta):
                     items.append(txt)
                 mapa[team.get("displayName", "")] = items
     except Exception as ex:
-        log.warning(f"⚠️ Lesiones no disponibles {ruta}: {ex}")
+        log.warning(f"⚠️ Lesiones no disponibles {ruta}: {_censurar_secretos(ex)}")
     LESIONES_CACHE[ruta] = mapa
     return mapa
 
@@ -410,16 +418,19 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-    f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
-    params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h", "oddsFormat": "american"},
-    timeout=12,
-)
+            f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
+            params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h", "oddsFormat": "american"},
+            timeout=12,
+        )
         if r.ok:
             data = r.json() or []
             ODDS_CACHE[sport_key] = data
             return data
+        else:
+            log.warning(f"⚠️ The Odds API respondió {r.status_code} para {liga}")
     except Exception as ex:
-        log.warning(f"⚠️ The Odds API no disponible para {liga}: {ex}")
+        msg = _censurar_secretos(ex)
+        log.warning(f"⚠️ The Odds API no disponible para {liga}: {msg}")
     ODDS_CACHE[sport_key] = []
     return []
 
@@ -431,17 +442,17 @@ def _consultar_apisports_mlb_fecha(fecha_str):
         return APISPORTS_CACHE[fecha_str]
     try:
         r = SESSION.get(
-    "https://v1.baseball.api-sports.io/games",
-    headers={"x-apisports-key": APISPORTS_KEY},
-    params={"date": fecha_str},
-    timeout=12,
-)
+            "https://v1.baseball.api-sports.io/games",
+            headers={"x-apisports-key": APISPORTS_KEY},
+            params={"date": fecha_str},
+            timeout=12,
+        )
         if r.ok:
             data = (r.json() or {}).get("response") or []
             APISPORTS_CACHE[fecha_str] = data
             return data
     except Exception as ex:
-        log.warning(f"⚠️ API-Sports MLB no disponible ({fecha_str}): {ex}")
+        log.warning(f"⚠️ API-Sports MLB no disponible ({fecha_str}): {_censurar_secretos(ex)}")
     APISPORTS_CACHE[fecha_str] = []
     return []
 
@@ -561,7 +572,10 @@ def obtener_partidos():
                         goles_h = "-" if estado == "PROGRAMADO" else int(home.get("score", 0) or 0)
                         goles_a = "-" if estado == "PROGRAMADO" else int(away.get("score", 0) or 0)
                         try:
-                            dt_utc = datetime.fromisoformat(e.get("date", "").replace("Z", "+00:00"))
+                            fecha_iso = (e.get("date") or "").strip()
+                            if fecha_iso.endswith("Z"):
+                                fecha_iso = fecha_iso[:-1] + "+00:00"
+                            dt_utc = datetime.fromisoformat(fecha_iso)
                             hora_vzla = dt_utc.astimezone(VZLA).strftime("%I:%M %p")
                             fecha_evento = dt_utc.astimezone(VZLA).strftime("%Y-%m-%d")
                         except Exception:
@@ -601,9 +615,9 @@ def obtener_partidos():
                             "mercado_apuestas": resumen_mercado(comp) if analizar_evento else {},
                         })
                     except Exception as ex:
-                        log.warning(f"⚠️ Evento saltado: {ex}")
+                        log.warning(f"⚠️ Evento saltado: {_censurar_secretos(ex)}")
             except Exception as ex:
-                log.error(f"❌ Error {nombre_liga}: {ex}")
+                log.error(f"❌ Error {nombre_liga}: {_censurar_secretos(ex)}")
         try:
             for lv in fuentes.obtener("LVBP", fecha_consulta):
                 if lv["game_id"] in vistos:
@@ -613,7 +627,7 @@ def obtener_partidos():
                     lv["solo_marcador"] = True
                 partidos.append(lv)
         except Exception as ex:
-            log.warning(f"⚠️ LVBP no disponible: {ex}")
+            log.warning(f"⚠️ LVBP no disponible: {_censurar_secretos(ex)}")
 
     partidos = _enriquecer_top_partidos(partidos)
     log.info(f"📊 Total eventos procesados: {len(partidos)}")
@@ -628,7 +642,7 @@ def cargar_previos():
             PREV[d.id] = d.to_dict() or {}
         log.info(f"📥 Precargados {len(PREV)} partidos previos de Firestore")
     except Exception as ex:
-        log.warning(f"⚠️ No se pudieron precargar previos: {ex}")
+        log.warning(f"⚠️ No se pudieron precargar previos: {_censurar_secretos(ex)}")
 
 
 def extraer_json(texto):
@@ -796,7 +810,7 @@ def analizar_partido(partido):
                 CUOTA_AGOTADA = True
                 log.error(f"🛑 Cuota Gemini agotada (429) en {partido['game_id']}: freno inmediato sin reintentos.")
                 raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
-            log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {e}")
+            log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {_censurar_secretos(e)}")
             if intento < MAX_REINTENTOS:
                 time.sleep(4 * intento)
     raise Exception(f"Falló IA {partido['game_id']} tras {MAX_REINTENTOS} intentos")
@@ -1184,6 +1198,15 @@ def escribir_snapshots(combinadas_por_fecha=None):
             x = {k: v for k, v in m.items() if k != "actualizado_en"}
             x["id"] = gid
             lista.append(x)
+        if not lista:
+            try:
+                for d in db.collection("matches").where("fecha", "==", f).stream():
+                    doc_dict = d.to_dict() or {}
+                    doc_dict.pop("actualizado_en", None)
+                    doc_dict["id"] = d.id
+                    lista.append(doc_dict)
+            except Exception as ex:
+                log.warning(f"⚠️ Fallback snapshot {f}: {_censurar_secretos(ex)}")
         for quitar in (None, "analisis_publico", "analisis"):
             if quitar:
                 for x in lista:
@@ -1220,12 +1243,15 @@ def main():
     args = parser.parse_args()
     log.info(f"🚀 KromoScore v6.1 · modo={args.modo}")
     partidos = obtener_partidos()
-    if not partidos:
-        log.warning("⚠️ Sin eventos.")
-        return
+    total_eventos = len(partidos)
+    if total_eventos == 0:
+        log.error("Sin eventos: abortando para NO publicar datos vacíos")
+        sys.exit(1)
     cargar_previos()
     exitos, fallos, llamadas_ia = 0, 0, 0
     for p in partidos:
+        if CUOTA_AGOTADA and not p.get("solo_marcador") and p.get("game_id") not in PREV:
+            continue
         try:
             uso_ia = procesar_y_guardar(p, args.modo)
             exitos += 1
@@ -1236,7 +1262,7 @@ def main():
         except CuotaGeminiAgotada:
             fallos += 1
         except Exception as e:
-            log.error(f"❌ Falló {p['game_id']}: {e}")
+            log.error(f"❌ Falló {p['game_id']}: {_censurar_secretos(e)}")
             fallos += 1
             if not p.get("solo_marcador") and not CUOTA_AGOTADA and PAUSA_ENTRE_IA > 0:
                 time.sleep(PAUSA_ENTRE_IA)
@@ -1254,12 +1280,12 @@ def main():
             try:
                 fn()
             except Exception as e:
-                log.error(f"⚠️ Post-proceso {nombre}: {e}")
+                log.error(f"⚠️ Post-proceso {nombre}: {_censurar_secretos(e)}")
         if 2 <= ahora_vzla.hour <= 4:
             try:
                 podar_antiguos()
             except Exception as e:
-                log.error(f"⚠️ Post-proceso poda: {e}")
+                log.error(f"⚠️ Post-proceso poda: {_censurar_secretos(e)}")
         else:
             log.info(f"⏭️ Poda omitida (hora VZLA={ahora_vzla.hour:02d}h; ventana 02-04h)")
     else:
@@ -1267,11 +1293,11 @@ def main():
             registrar_lecciones_fallos()
             archivar_finalizados()
         except Exception as e:
-            log.error(f"⚠️ Archivo/lecciones: {e}")
+            log.error(f"⚠️ Archivo/lecciones: {_censurar_secretos(e)}")
     try:
         escribir_snapshots(combinadas)
     except Exception as e:
-        log.error(f"⚠️ Snapshots: {e}")
+        log.error(f"⚠️ Snapshots: {_censurar_secretos(e)}")
     log.info(f"🏁 FIN | Procesados: {exitos} | Llamadas Gemini: {llamadas_ia} | Fallos: {fallos}")
 
 
