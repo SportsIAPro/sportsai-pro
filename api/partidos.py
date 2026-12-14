@@ -8,6 +8,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
+from google.cloud.firestore_v1.base_query import FieldFilter
 from comun import get_db, limpiar, ahora, parsear_fecha
 
 FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -18,7 +19,7 @@ ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
 def _leer_coleccion_fecha(db, coleccion, fecha):
     docs = list(
         db.collection(coleccion)
-        .where("fecha", "==", fecha)
+        .where(filter=FieldFilter("fecha", "==", fecha))
         .limit(MAX_DOCS_FALLBACK)
         .stream()
     )
