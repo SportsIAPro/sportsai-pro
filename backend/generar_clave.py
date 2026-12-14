@@ -1,5 +1,5 @@
 """Panel de claves VIP KromoScore. Ejecutar en tu PC: python backend/generar_clave.py
-Necesita la variable de entorno FIREBASE_CREDENTIALS_JSON (JSON de la cuenta de servicio)."""
+Acepta FIREBASE_CREDENTIALS_JSON en el entorno o un archivo local serviceAccountKey.json."""
 import os
 import sys
 import json
@@ -14,17 +14,41 @@ BASE_DIR = os.path.dirname(os.path.realpath(sys.argv[0]))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-info = json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"])
-if isinstance(info.get("private_key"), str):
-    info["private_key"] = info["private_key"].replace("\\n", "\n")
-firebase_admin.initialize_app(credentials.Certificate(info))
-db = firestore.client()
+
+def _conectar_firestore():
+    raw_env = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
+    if raw_env:
+        info = json.loads(raw_env)
+        if isinstance(info.get("private_key"), str):
+            info["private_key"] = info["private_key"].replace("\\n", "\n")
+        cred = credentials.Certificate(info)
+    else:
+        posibles_rutas = [
+            os.path.join(BASE_DIR, "serviceAccountKey.json"),
+            os.path.join(os.path.dirname(BASE_DIR), "serviceAccountKey.json"),
+        ]
+        ruta = next((p for p in posibles_rutas if os.path.isfile(p)), None)
+        if not ruta:
+            raise RuntimeError(
+                "Falta FIREBASE_CREDENTIALS_JSON en el entorno o serviceAccountKey.json local."
+            )
+        cred = credentials.Certificate(ruta)
+
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(cred)
+    return firestore.client()
+
+
+db = _conectar_firestore()
 VZLA = timezone(timedelta(hours=-4))
 
 
 def generar_clave(longitud=10):
     chars = string.ascii_uppercase + string.digits
-    return "KROMO-" + "".join(secrets.choice(chars) for _ in range(longitud))
+    while True:
+        clave = "KROMO-" + "".join(secrets.choice(chars) for _ in range(longitud))
+        if not db.collection("suscriptores_vip").document(clave).get().exists:
+            return clave
 
 
 def crear_clave_vip(dias_validez=30, email=None):
@@ -47,33 +71,41 @@ def crear_clave_vip(dias_validez=30, email=None):
 
 def listar_claves():
     hoy = datetime.now(VZLA).strftime("%Y-%m-%d")
-    print("\n📋 CLAVES VIP:")
-    print("-" * 70)
+    print("\n📋 CLAVES VIP ACTIVAS:")
+    print("-" * 75)
     count = 0
     for doc in db.collection("suscriptores_vip").stream():
-        d = doc.to_dict()
+        d = doc.to_dict() or {}
         if not d.get("activo"):
             continue
         estado = "VIGENTE" if str(d.get("vence", "")) >= hoy else "VENCIDA"
         print(f"🔑 {doc.id} | {estado} | Vence: {d.get('vence', 'N/A')} | {d.get('email', 'N/A')}")
         count += 1
-    print(f"\nTotal activas: {count}")
+    print("-" * 75)
+    print(f"Total activas: {count}")
 
 
 def desactivar_clave(clave):
-    db.collection("suscriptores_vip").document(clave).update({"activo": False})
-    print(f"❌ Clave {clave} desactivada")
+    if not clave:
+        print("❌ Debes ingresar una clave.")
+        return
+    ref = db.collection("suscriptores_vip").document(clave)
+    if not ref.get().exists:
+        print(f"⚠️ La clave {clave} no existe en Firestore.")
+        return
+    ref.update({"activo": False})
+    print(f"❌ Clave {clave} desactivada correctamente.")
 
 
 def purgar_vencidas():
     hoy = datetime.now(VZLA).strftime("%Y-%m-%d")
     n = 0
     for doc in db.collection("suscriptores_vip").stream():
-        d = doc.to_dict()
+        d = doc.to_dict() or {}
         if d.get("activo") and str(d.get("vence", "")) < hoy:
             doc.reference.update({"activo": False})
             n += 1
-    print(f"🧹 {n} claves vencidas desactivadas")
+    print(f"🧹 {n} claves vencidas desactivadas.")
 
 
 if __name__ == "__main__":
@@ -84,7 +116,7 @@ if __name__ == "__main__":
     opcion = input("\nElige opción (1/2/3/4): ").strip()
     if opcion == "1":
         dias = input("Días de validez (default 30): ").strip()
-        dias = int(dias) if dias.isdigit() else 30
+        dias = int(dias) if dias.isdigit() and int(dias) > 0 else 30
         email = input("Email del cliente (opcional): ").strip()
         crear_clave_vip(dias, email if email else None)
     elif opcion == "2":
