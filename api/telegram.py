@@ -1,12 +1,15 @@
 """KromoScore · /api/telegram — webhook del bot (botones aprobar/rechazar + consulta de clave)."""
 import json
 import os
+import re
 import sys
 import traceback
 from http.server import BaseHTTPRequestHandler
 
-from comun import (get_db, aprobar_pago, rechazar_pago, tg_answer, tg_edit, tg_send, config, h,
-                   buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual)
+from comun import (
+    get_db, aprobar_pago, rechazar_pago, tg_answer, tg_edit, tg_send, config, h,
+    buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual
+)
 
 
 def _texto_planes(cfg):
@@ -29,9 +32,9 @@ def _texto_planes(cfg):
 
 class handler(BaseHTTPRequestHandler):
     def _json(self, code, payload):
-        body = json.dumps(payload).encode()
+        body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.end_headers()
         self.wfile.write(body)
 
@@ -44,9 +47,12 @@ class handler(BaseHTTPRequestHandler):
             return self._json(403, {"ok": False})
         try:
             n = int(self.headers.get("Content-Length", 0) or 0)
-            if n > 20000:
+            if n <= 0 or n > 20000:
                 return self._json(200, {"ok": True})
             upd = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(upd, dict):
+                return self._json(200, {"ok": True})
+
             db = get_db()
             admin_id = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
 
@@ -80,27 +86,33 @@ class handler(BaseHTTPRequestHandler):
 
             web = config().get("url_web", "")
             bajo = texto.lower()
-            if bajo.startswith("/start"):
-                tg_send(chat_id, "👋 <b>KromoScore Bot</b>\nPara recibir tu clave VIP escribe:\n"
-                                 "<code>/clave TU_REFERENCIA TU_CORREO_O_WHATSAPP</code>\n\n"
-                                 "Escribe <b>precio</b> para ver los planes VIP.")
+            if bajo.startswith("/start") or bajo.startswith("/ayuda"):
+                tg_send(
+                    chat_id,
+                    "👋 <b>KromoScore Bot</b>\nPara recibir tu clave VIP escribe:\n"
+                    "<code>/clave TU_REFERENCIA TU_CORREO_O_WHATSAPP</code>\n\n"
+                    "Escribe <b>precio</b> o <code>/planes</code> para ver los planes VIP.",
+                )
             elif bajo.startswith("/clave"):
                 partes = texto.split(None, 2)
                 if len(partes) < 3:
                     tg_send(chat_id, "Escribe: <code>/clave REFERENCIA CORREO_O_WHATSAPP</code> (los mismos datos con los que reportaste el pago).")
                 else:
-                    ref, contacto = partes[1], partes[2]
+                    ref = re.sub(r"\s+", " ", partes[1].strip()).upper()
+                    contacto = partes[2].strip()
                     p = buscar_pago_por_referencia(db, ref)
                     if not p or not contacto_coincide(p, contacto):
                         tg_send(chat_id, "🔎 No encuentro un pago con esos datos. Revisa la referencia y el correo/WhatsApp.")
                     elif p.get("estado") == "APROBADO" and p.get("clave"):
                         tg_send(chat_id, f"👑 Tu clave VIP: <code>{h(p['clave'])}</code>\nVence: {h(p.get('clave_vence', 'ver web'))}\nIngresa en {h(web)}")
+                    elif p.get("estado") == "RECHAZADO":
+                        tg_send(chat_id, f"❌ Tu pago ref <code>{h(ref)}</code> fue rechazado: {h(p.get('motivo') or 'No verificado')}.")
                     else:
                         tg_send(chat_id, f"⏳ Tu pago está {h(p.get('estado'))}. Te avisaremos al aprobarse.")
             elif any(k in bajo for k in ("precio", "costo", "cuanto", "vip", "plan")):
                 tg_send(chat_id, _texto_planes(config()))
             else:
-                tg_send(chat_id, f"🤖 Comandos: /clave REFERENCIA CORREO · Escribe <b>precio</b> · Web: {h(web)}")
+                tg_send(chat_id, f"🤖 Comandos: <code>/clave REFERENCIA CORREO</code> · Escribe <b>precio</b> · Web: {h(web)}")
             return self._json(200, {"ok": True})
         except Exception:
             traceback.print_exc(file=sys.stderr)
