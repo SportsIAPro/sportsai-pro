@@ -8,6 +8,7 @@ import traceback
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler
 
+from google.cloud.firestore_v1.base_query import FieldFilter
 from comun import get_db, limpiar, exceso_limite, ip_hash, ahora, parsear_fecha
 
 CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{10}$")
@@ -151,7 +152,7 @@ class handler(BaseHTTPRequestHandler):
             picks_raw = [
                 serializar(d)
                 for d in db.collection("matches_vip")
-                .where("fecha", "in", fechas)
+                .where(filter=FieldFilter("fecha", "in", fechas))
                 .limit(MAX_VIP_PICKS)
                 .stream()
             ]
