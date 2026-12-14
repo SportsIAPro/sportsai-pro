@@ -14,6 +14,7 @@ from datetime import date, datetime, timezone, timedelta
 import requests
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 log = logging.getLogger("kromo")
 logging.basicConfig(level=logging.INFO)
@@ -286,7 +287,7 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
 
 # ---------- Pagos ----------
 def buscar_pago_por_referencia(db, referencia):
-    for doc in db.collection("pagos_pendientes").where("referencia", "==", referencia).limit(1).stream():
+    for doc in db.collection("pagos_pendientes").where(filter=FieldFilter("referencia", "==", referencia)).limit(1).stream():
         d = doc.to_dict() or {}
         d["id"] = doc.id
         return d
