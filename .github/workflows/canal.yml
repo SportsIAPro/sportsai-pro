@@ -1,7 +1,8 @@
 name: Resumen Canal Telegram
 on:
   schedule:
-    - cron: '0 13 * * *'
+    # 12:00 PM Venezuela (16:00 UTC) - 1 hora después del análisis diario (11:00 AM) con Gemini 3.5 Flash-Lite
+    - cron: '0 16 * * *'
   workflow_dispatch:
 concurrency:
   group: kromo-canal
@@ -18,9 +19,10 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r backend/requirements.txt
-      - name: Publicar resumen en el canal
+      - name: Publicar resumen en el canal (picks de Gemini 3.5 Flash-Lite)
         env:
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          MODELO_IA: gemini-3.5-flash-lite
         run: python backend/publicar_canal.py
