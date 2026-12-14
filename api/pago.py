@@ -42,8 +42,8 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length", 0) or 0)
-            if n > MAX_BODY:
-                return self._json(413, {"ok": False, "error": "Comprobante demasiado grande"})
+            if n <= 0 or n > MAX_BODY:
+                return self._json(413 if n > MAX_BODY else 400, {"ok": False, "error": "Cuerpo inválido o demasiado grande"})
             d = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(d, dict):
                 return self._json(400, {"ok": False, "error": "JSON inválido"})
@@ -55,13 +55,13 @@ class handler(BaseHTTPRequestHandler):
             telefono = re.sub(r"\D", "", str(d.get("telefono", "")))[:20]
             capture = str(d.get("capture", ""))
             txid = str(d.get("txid", "")).strip().lower()
-            plan_id = str(d.get("plan_id", "")).strip().lower()
+            plan_id = str(d.get("plan_id") or "7d").strip().lower()
 
-            # --- Validación del plan: el cliente SOLO elige un id, el servidor decide días y precio ---
+            # --- Validación del plan: el servidor es la única fuente de verdad ---
             plan = plan_por_id(plan_id)
             if not plan:
                 return self._json(400, {"ok": False, "error": "Selecciona un plan VIP válido"})
-            dias = int(plan.get("dias", 30))
+            dias = int(plan.get("dias", 7))
             monto_usdt = float(plan.get("monto_usdt", 5))
             plan_nombre = str(plan.get("nombre", plan_id))
 
@@ -84,16 +84,19 @@ class handler(BaseHTTPRequestHandler):
             if exceso_limite(db, "pago", ip_hash(self.headers), 8, 3600):
                 return self._json(429, {"ok": False, "error": "Demasiados reportes. Intenta más tarde."})
 
-            # --- Candado atómico de referencia ---
+            # --- Candado atómico de referencia (permite reintentar si el anterior fue RECHAZADO) ---
             previo = buscar_pago_por_referencia(db, referencia)
             if previo and previo.get("estado") in ("APROBADO", "PENDIENTE"):
                 return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
             ref_lock = db.collection("referencias_usadas").document(referencia)
-            try:
-                ref_lock.create({"creado": firestore.SERVER_TIMESTAMP})
-            except AlreadyExists:
-                return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
+            if previo and previo.get("estado") == "RECHAZADO":
+                ref_lock.set({"creado": firestore.SERVER_TIMESTAMP, "reintento": True})
+            else:
+                try:
+                    ref_lock.create({"creado": firestore.SERVER_TIMESTAMP})
+                except AlreadyExists:
+                    return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
             # Si el TXID ya está usado, liberamos ref_lock para no dejar basura huérfana
             if txid and db.collection("txids_usados").document(txid).get().exists:
