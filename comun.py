@@ -52,7 +52,12 @@ def config():
     if _cfg is not None:
         return _cfg
     base = os.path.dirname(os.path.realpath(__file__))
-    for ruta in (os.path.join(base, "..", "pagos_config.json"), os.path.join(os.getcwd(), "pagos_config.json")):
+    rutas = (
+        os.path.join(base, "pagos_config.json"),
+        os.path.join(base, "..", "pagos_config.json"),
+        os.path.join(os.getcwd(), "pagos_config.json"),
+    )
+    for ruta in rutas:
         if os.path.exists(ruta):
             with open(ruta, "r", encoding="utf-8") as f:
                 _cfg = json.load(f)
@@ -63,7 +68,8 @@ def config():
 def config_publica():
     c = config()
     claves = (
-        "monto_usdt", "dias_vip", "planes", "binance_id", "binance_email", "bep20_address",
+        "moneda", "monto_usdt", "dias_vip", "planes",
+        "binance_id", "binance_email", "bep20_address", "bep20_red",
         "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
         "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web",
     )
@@ -277,7 +283,8 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
             and topics[0].lower() == TRANSFER_TOPIC
             and topics[2].lower() == destino_topic
         ):
-            monto = int(lg.get("data", "0x0"), 16) / 10 ** 18
+            raw_data = str(lg.get("data") or "0x0")
+            monto = (int(raw_data, 16) if raw_data != "0x" else 0) / 10 ** 18
             emisor = "0x" + topics[1][-40:]
             if monto >= float(minimo_usdt) - 1e-9:
                 return True, f"{monto:.2f} USDT recibidos on-chain", emisor
@@ -334,7 +341,11 @@ def aprobar_pago(db, pago_id, por="admin"):
         })
         return clave, None, p, vence
 
-    clave, err, p, vence = _tx(db.transaction())
+    try:
+        clave, err, p, vence = _tx(db.transaction())
+    except Exception:
+        log.exception("Error aprobando pago %s", pago_id)
+        return None, "Error interno al aprobar el pago, reintenta"
     if err:
         return None, err
     notify_telegram(
@@ -371,7 +382,11 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
         })
         return None, p
 
-    err, p = _tx(db.transaction())
+    try:
+        err, p = _tx(db.transaction())
+    except Exception:
+        log.exception("Error rechazando pago %s", pago_id)
+        return "Error interno al rechazar el pago, reintenta"
     if err:
         return err
     notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
