@@ -1,6 +1,7 @@
 """
-KromoScore · backend/autoaprendizaje.py · v2.1 (Súper Versión Fusionada)
-- Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga en matches e historial.
+KromoScore · backend/autoaprendizaje.py · v2.2 (Súper Versión Fusionada)
+- Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
+- Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga en matches e historial usando FieldFilter.
 - Recupera el análisis previo desde matches o matches_vip (incluyendo marcador_estimado y razonamiento).
 - Hace 1 sola llamada a Gemini por liga con response_mime_type="application/json" y orden Local vs Visitante.
 - Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga> bajo la clave "lecciones".
@@ -14,13 +15,14 @@ from datetime import datetime, timezone, timedelta
 
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 from google import genai
 from google.genai import types
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("autoaprendizaje")
 
-MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
+MODELO_IA = "gemini-3.5-flash-lite"
 VZLA = timezone(timedelta(hours=-4))
 PAUSA_ENTRE_LIGAS = float(os.environ.get("PAUSA_ENTRE_IA", "5"))
 MAX_FALLOS_POR_LIGA = 10
@@ -97,7 +99,7 @@ def recolectar_fallos_por_liga():
     limite_fecha = (datetime.now(VZLA) - timedelta(days=7)).strftime("%Y-%m-%d")
 
     for col in ("matches", "historial"):
-        docs = db.collection(col).where("resultado_ia", "==", "FALLO").stream()
+        docs = db.collection(col).where(filter=FieldFilter("resultado_ia", "==", "FALLO")).stream()
         for snap in docs:
             d = snap.to_dict() or {}
             gid = d.get("game_id") or snap.id
@@ -172,7 +174,7 @@ def generar_lecciones_liga(liga, fallos):
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.1 · modelo={MODELO_IA}")
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.2 · modelo={MODELO_IA}")
     por_liga, sin_analisis = recolectar_fallos_por_liga()
 
     for gid in sin_analisis:
