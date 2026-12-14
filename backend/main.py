@@ -20,6 +20,7 @@ from datetime import datetime, timezone, timedelta
 import requests
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 from google import genai
 from google.genai import types
 
@@ -33,7 +34,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 log = logging.getLogger("main")
 
 SCHEMA_VERSION = 6
-MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
+MODELO_IA = "gemini-3.5-flash-lite"
 VZLA = timezone(timedelta(hours=-4))
 MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "16"))
 SOLO_HOY_IA = (os.environ.get("SOLO_HOY_IA", "1").strip() == "1")
@@ -638,7 +639,7 @@ def cargar_previos():
     hoy = datetime.now(VZLA)
     fechas = [(hoy + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
     try:
-        for d in db.collection("matches").where("fecha", "in", fechas).stream():
+        for d in db.collection("matches").where(filter=FieldFilter("fecha", "in", fechas)).stream():
             PREV[d.id] = d.to_dict() or {}
         log.info(f"📥 Precargados {len(PREV)} partidos previos de Firestore")
     except Exception as ex:
@@ -1033,7 +1034,7 @@ def procesar_y_guardar(partido, modo):
 
 
 def elegir_picks_gratis(fecha):
-    docs = [d.to_dict() for d in db.collection("matches").where("fecha", "==", fecha).stream()]
+    docs = [d.to_dict() for d in db.collection("matches").where(filter=FieldFilter("fecha", "==", fecha)).stream()]
     cupo = MAX_GRATIS_POR_DIA - len([d for d in docs if d.get("pick_gratis")])
     if cupo <= 0:
         return
@@ -1059,7 +1060,7 @@ def elegir_picks_gratis(fecha):
 
 
 def construir_parlay(fecha):
-    docs = [d.to_dict() for d in db.collection("matches_vip").where("fecha", "==", fecha).stream()]
+    docs = [d.to_dict() for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "==", fecha)).stream()]
     legs = sorted(
         [d for d in docs if float(d.get("prob_max", 0)) >= UMBRAL_PARLAY and d.get("analisis")],
         key=lambda d: float(d.get("prob_max", 0)),
@@ -1181,7 +1182,7 @@ def archivar_finalizados():
 def podar_antiguos():
     limite = (datetime.now(VZLA) - timedelta(days=8)).strftime("%Y-%m-%d")
     for col in ("matches", "matches_vip", "parlays_vip"):
-        for d in db.collection(col).where("fecha", "<", limite).stream():
+        for d in db.collection(col).where(filter=FieldFilter("fecha", "<", limite)).stream():
             d.reference.delete()
     log.info(f"🧹 Poda anterior a {limite}. El historial se conserva.")
 
@@ -1200,7 +1201,7 @@ def escribir_snapshots(combinadas_por_fecha=None):
             lista.append(x)
         if not lista:
             try:
-                for d in db.collection("matches").where("fecha", "==", f).stream():
+                for d in db.collection("matches").where(filter=FieldFilter("fecha", "==", f)).stream():
                     doc_dict = d.to_dict() or {}
                     doc_dict.pop("actualizado_en", None)
                     doc_dict["id"] = d.id
