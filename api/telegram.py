@@ -9,6 +9,24 @@ from comun import (get_db, aprobar_pago, rechazar_pago, tg_answer, tg_edit, tg_s
                    buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual)
 
 
+def _texto_planes(cfg):
+    planes = cfg.get("planes") or []
+    web = h(cfg.get("url_web", ""))
+    if planes:
+        lineas = ["👑 <b>Planes VIP KromoScore:</b>"]
+        for p in planes:
+            nombre = h(p.get("nombre") or p.get("id", "VIP"))
+            dias = h(p.get("dias", ""))
+            monto = h(p.get("monto_usdt", ""))
+            lineas.append(f"• <b>{nombre}</b> ({dias} días): <b>{monto} USDT</b>")
+        lineas.append(f"\nPaga por USDT BEP20, Binance o Pago Móvil en {web}")
+        return "\n".join(lineas)
+    return (
+        f"👑 VIP: {h(cfg.get('monto_usdt', 5))} USDT por {h(cfg.get('dias_vip', 30))} días. "
+        f"Paga por USDT BEP20, Binance o Pago Móvil en {web}"
+    )
+
+
 class handler(BaseHTTPRequestHandler):
     def _json(self, code, payload):
         body = json.dumps(payload).encode()
@@ -65,7 +83,7 @@ class handler(BaseHTTPRequestHandler):
             if bajo.startswith("/start"):
                 tg_send(chat_id, "👋 <b>KromoScore Bot</b>\nPara recibir tu clave VIP escribe:\n"
                                  "<code>/clave TU_REFERENCIA TU_CORREO_O_WHATSAPP</code>\n\n"
-                                 "Escribe <b>precio</b> para ver el plan VIP.")
+                                 "Escribe <b>precio</b> para ver los planes VIP.")
             elif bajo.startswith("/clave"):
                 partes = texto.split(None, 2)
                 if len(partes) < 3:
@@ -79,12 +97,10 @@ class handler(BaseHTTPRequestHandler):
                         tg_send(chat_id, f"👑 Tu clave VIP: <code>{h(p['clave'])}</code>\nVence: {h(p.get('clave_vence', 'ver web'))}\nIngresa en {h(web)}")
                     else:
                         tg_send(chat_id, f"⏳ Tu pago está {h(p.get('estado'))}. Te avisaremos al aprobarse.")
-            elif any(k in bajo for k in ("precio", "costo", "cuanto", "vip")):
-                cfg = config()
-                tg_send(chat_id, f"👑 VIP: {h(cfg.get('monto_usdt', 5))} USDT por {h(cfg.get('dias_vip', 30))} días. "
-                                 f"Paga por USDT BEP20, Binance o Pago Móvil en {h(web)}")
+            elif any(k in bajo for k in ("precio", "costo", "cuanto", "vip", "plan")):
+                tg_send(chat_id, _texto_planes(config()))
             else:
-                tg_send(chat_id, f"🤖 Comandos: /clave REFERENCIA CORREO · Web: {h(web)}")
+                tg_send(chat_id, f"🤖 Comandos: /clave REFERENCIA CORREO · Escribe <b>precio</b> · Web: {h(web)}")
             return self._json(200, {"ok": True})
         except Exception:
             traceback.print_exc(file=sys.stderr)
