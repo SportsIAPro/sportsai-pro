@@ -1,5 +1,5 @@
 """
-KromoScore · backend/main.py · v7.0
+KromoScore · backend/main.py · v7.1
 - Cobertura ampliada (MAX_PARTIDOS_IA=28 por defecto) con cupo equilibrado por liga (incluyendo LVBP).
 - Evaluación automática de aciertos en GANAR, RL (-1.5/+1.5), SPREAD, OVER, UNDER y BTTS.
 - Selector Multi-Deporte VIP: garantiza los mejores picks de distintos deportes en `parlays_vip` y `combinada_dia`.
@@ -1176,6 +1176,7 @@ def construir_parlay(fecha):
             "tipo_mercado": tipo_mkt,
             "pick": pick,
             "prob": prob_val,
+            "edge_pct": pron.get("edge_pct", d.get("edge_pct", 0)),
         })
         probs.append(prob_val)
     prob_media = round(sum(probs) / len(patas))
@@ -1326,20 +1327,23 @@ def escribir_snapshots(combinadas_por_fecha=None):
             "actualizado": datetime.now(timezone.utc).isoformat(),
         }
         if combinadas_por_fecha.get(f):
+            jugadas_pub = []
+            for idx_p, p in enumerate(combinadas_por_fecha[f].get("patas", [])):
+                abierta = idx_p < 2
+                jugadas_pub.append({
+                    "game_id": p.get("game_id", ""),
+                    "sport": p.get("sport", ""),
+                    "league": p.get("league", ""),
+                    "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
+                    "tipo_mercado": p.get("tipo_mercado", "GANAR") if abierta else "VIP",
+                    "mercado": (p.get("pick") or p.get("mercado", "")) if abierta else "",
+                    "prob": p.get("prob", 0),
+                    "edge_pct": p.get("edge_pct", 0),
+                })
             payload_snap["combinada_dia"] = {
                 "fecha": f,
                 "prob_promedio": combinadas_por_fecha[f].get("prob_combinada", 0),
-                "jugadas": [
-                    {
-                        "game_id": p.get("game_id", ""),
-                        "sport": p.get("sport", ""),
-                        "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
-                        "tipo_mercado": p.get("tipo_mercado", "GANAR"),
-                        "mercado": p.get("pick") or p.get("mercado", ""),
-                        "prob": p.get("prob", 0),
-                    }
-                    for p in combinadas_por_fecha[f].get("patas", [])
-                ],
+                "jugadas": jugadas_pub,
             }
         db.collection("snapshots").document(f).set(payload_snap)
     log.info("📸 Snapshots escritos")
@@ -1349,7 +1353,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.0 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.1 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
