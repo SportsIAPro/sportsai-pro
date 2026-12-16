@@ -1,4 +1,4 @@
-"""KromoScore · /api/partidos?fecha=YYYY-MM-DD (v2.0)
+"""KromoScore · /api/partidos?fecha=YYYY-MM-DD (v2.1)
 Lee 1 documento (snapshots/<fecha>) y responde con caché de borde:
 miles de visitas = muy pocas lecturas de Firestore (0 llamadas a Gemini)."""
 import json
@@ -40,18 +40,23 @@ def _leer_combinada_fallback(db, fecha):
     patas = pdata.get("patas") or []
     if not patas:
         return None
+    jugadas_pub = []
+    for idx, p in enumerate(patas):
+        abierta = idx < 2
+        jugadas_pub.append({
+            "game_id": p.get("game_id", ""),
+            "sport": p.get("sport", ""),
+            "league": p.get("league", ""),
+            "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
+            "tipo_mercado": p.get("tipo_mercado", "GANAR") if abierta else "VIP",
+            "mercado": (p.get("pick") or p.get("mercado", "")) if abierta else "",
+            "prob": p.get("prob", 0),
+            "edge_pct": p.get("edge_pct", 0),
+        })
     return {
         "fecha": fecha,
         "prob_promedio": pdata.get("prob_combinada", 0),
-        "jugadas": [
-            {
-                "game_id": p.get("game_id", ""),
-                "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
-                "mercado": p.get("pick") or p.get("mercado", ""),
-                "prob": p.get("prob", 0),
-            }
-            for p in patas
-        ],
+        "jugadas": jugadas_pub,
     }
 
 
@@ -61,6 +66,8 @@ def _sanear_partido(item):
     if copia.get("es_vip") and not copia.get("pick_gratis"):
         copia.pop("analisis", None)
         copia.pop("marcador_estimado", None)
+        copia.pop("pick", None)
+        copia.pop("tipo_mercado", None)
     return limpiar(copia)
 
 
