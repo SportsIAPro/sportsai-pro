@@ -2,9 +2,9 @@
 KromoScore · backend/fuentes.py · v2.1
 LVBP (TheSportsDB id=5112) con:
 - Cascada inteligente de temporadas (2026-2027 -> 2026 -> 2025-2026) para que nunca quede vacío.
-- Normalización de nombres de equipo y escudos desde tabla oficial + evento.
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
-- Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p.
+- Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
+- Diferencial de carreras promedio, splits Local/Visita y racha activa sobre juegos reales.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -76,10 +76,9 @@ def _consultar_tsdb_temporada(temp):
         rt = SESSION.get(f"{TSDB}/lookuptable.php?l=5112&s={temp}", timeout=15)
         if rt.ok:
             for row in (rt.json() or {}).get("table") or []:
-                eq = (row.get("strTeam") or "").strip()
+                eq = row.get("strTeam", "")
                 if eq:
                     tabla[eq] = row
-                    tabla[eq.lower()] = row
     except Exception as ex:
         log.warning(f"⚠️ LVBP tabla no disponible ({temp}): {ex}")
 
@@ -108,8 +107,8 @@ def _cargar_lvbp(fecha_ref=None):
                 _, fecha_vzla = _convertir_hora_vzla(e.get("dateEvent", ""), e.get("strTime", ""), e.get("dateEvent", ""))
                 finalizados.append({
                     "fecha": fecha_vzla or e.get("dateEvent", ""),
-                    "home": (e.get("strHomeTeam") or "").strip(),
-                    "away": (e.get("strAwayTeam") or "").strip(),
+                    "home": e.get("strHomeTeam", ""),
+                    "away": e.get("strAwayTeam", ""),
                     "gl": int(e["intHomeScore"]),
                     "gv": int(e["intAwayScore"]),
                 })
@@ -195,10 +194,6 @@ def _calcular_racha(u5):
     return f"{ultimo}{conteo}"
 
 
-def _buscar_fila_tabla(tabla, nombre):
-    return tabla.get(nombre) or tabla.get((nombre or "").lower()) or {}
-
-
 def lvbp(fecha):
     eventos, tabla, finalizados = _cargar_lvbp(fecha)
     if not eventos:
@@ -213,45 +208,43 @@ def lvbp(fecha):
         if fecha_vzla != fecha and e.get("dateEvent", "") != fecha:
             continue
 
-        h = (e.get("strHomeTeam") or "").strip()
-        a = (e.get("strAwayTeam") or "").strip()
+        h, a = e.get("strHomeTeam", ""), e.get("strAwayTeam", "")
         if not h or not a:
             continue
 
         gl = "-" if est == "PROGRAMADO" else int(e.get("intHomeScore") or 0)
         gv = "-" if est == "PROGRAMADO" else int(e.get("intAwayScore") or 0)
 
-        fila_h = _buscar_fila_tabla(tabla, h)
-        fila_a = _buscar_fila_tabla(tabla, a)
-        escudo_h = fila_h.get("strTeamBadge", "") or e.get("strHomeTeamBadge", "") or e.get("strSquare", "")
-        escudo_a = fila_a.get("strTeamBadge", "") or e.get("strAwayTeamBadge", "") or e.get("strSquare", "")
+        escudo_h = tabla.get(h, {}).get("strTeamBadge", "") or e.get("strHomeTeamBadge", "")
+        escudo_a = tabla.get(a, {}).get("strTeamBadge", "") or e.get("strAwayTeamBadge", "")
 
-        def lado(nombre, fila_t):
+        def lado(nombre):
+            t = tabla.get(nombre, {})
             st = hist_stats.get(nombre, {})
             u5 = st.get("ultimos_5", [])[-5:]
             jj = st.get("jj", 0)
             prom_favor = round(st["cf"] / jj, 2) if jj else None
             prom_contra = round(st["cc"] / jj, 2) if jj else None
             dif_prom = round((st["cf"] - st["cc"]) / jj, 2) if jj else None
-            forma = "".join(x["res"] for x in u5) or fila_t.get("strForm", "")
+            forma = "".join(x["res"] for x in u5) or t.get("strForm", "")
             racha = _calcular_racha(u5)
-            g = fila_t.get("intWin", "")
-            p = fila_t.get("intLoss", "")
+            g = t.get("intWin", "")
+            p = t.get("intLoss", "")
             rec = (
                 f"{g}-{p}"
                 if (g != "" or p != "")
                 else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
             )
             stats_dest = {}
-            if fila_t or jj:
+            if t or jj:
                 stats_dest = {
                     k: v for k, v in {
-                        "posicion": fila_t.get("intRank", ""),
-                        "juegos_jugados": fila_t.get("intPlayed", jj),
+                        "posicion": t.get("intRank", ""),
+                        "juegos_jugados": t.get("intPlayed", jj),
                         "racha_actual": racha,
                         "diferencial_carreras_prom": dif_prom,
-                        "carreras_favor_temp": fila_t.get("intGoalsFor", ""),
-                        "carreras_contra_temp": fila_t.get("intGoalsAgainst", ""),
+                        "carreras_favor_temp": t.get("intGoalsFor", ""),
+                        "carreras_contra_temp": t.get("intGoalsAgainst", ""),
                     }.items() if v not in ("", None)
                 }
 
@@ -270,8 +263,8 @@ def lvbp(fecha):
                     }.items() if v not in ("", {}, None)
                 },
             }
-            if fila_t.get("intRank"):
-                bloque["estadisticas_equipo"] = {"posicion": fila_t["intRank"]}
+            if t.get("intRank"):
+                bloque["estadisticas_equipo"] = {"posicion": t["intRank"]}
             return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
 
         out.append({
@@ -288,8 +281,8 @@ def lvbp(fecha):
             "hora": hora_vzla,
             "fecha": fecha_vzla,
             "venue": e.get("strVenue") or "Estadio LVBP",
-            "datos_local": lado(h, fila_h),
-            "datos_visitante": lado(a, fila_a),
+            "datos_local": lado(h),
+            "datos_visitante": lado(a),
             "h2h_reciente": _h2h_reciente(previos, h, a),
         })
     return out
