@@ -97,7 +97,7 @@ ODDS_SPORTS_MAP = {
 MERCADOS_VALIDOS = {"Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop"}
 TIPOS_MERCADO_VALIDOS = {"GANAR", "OVER", "UNDER", "RL", "SPREAD", "BTTS"}
 
-ESPN_BASE = "[https://site.api.espn.com/apis/site/v2/sports/](https://site.api.espn.com/apis/site/v2/sports/)"
+ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 SESSION = requests.Session()
@@ -434,7 +434,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-            f"[https://api.the-odds-api.com/v4/sports/](https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
+            f"https://api.the-odds-api.com/v4/sports/(https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
             params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american"},
             timeout=12,
         )
