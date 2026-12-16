@@ -1,11 +1,10 @@
 """
-KromoScore · backend/fuentes.py · v1.9 (Fusión Definitiva v1.7 + v1.8)
+KromoScore · backend/fuentes.py · v2.0
 LVBP (TheSportsDB id=5112) con:
-- Endpoint oficial completo (`https://www.thesportsdb.com/api/v1/json/3`).
+- Cascada inteligente de temporadas: prueba 2026-2027 -> 2026 -> 2025-2026 para garantizar cartelera activa.
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
-- Diferencial de carreras promedio y racha activa calculados sobre juegos reales.
-- JSON ultra-compacto sin claves vacías para minimizar tokens enviados a Gemini.
+- Diferencial de carreras promedio, splits Local/Visita y H2H calculados sobre juegos reales.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -20,13 +19,27 @@ SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)
 _CACHE_TEMPORADAS = {}
 
 
-def _temporada_lvbp(fecha_str=None):
+def _temporadas_candidatas_lvbp(fecha_str=None):
     try:
         dt = datetime.strptime(fecha_str, "%Y-%m-%d") if fecha_str else datetime.now(VZLA)
     except Exception:
         dt = datetime.now(VZLA)
     anio = dt.year if dt.month >= 8 else dt.year - 1
-    return f"{anio}-{anio + 1}"
+    candidatas = [
+        f"{anio}-{anio + 1}",
+        str(anio),
+        str(dt.year),
+        f"{anio - 1}-{anio}",
+        "2026-2027",
+        "2026",
+        "2025-2026",
+    ]
+    vistas, ordenadas = set(), []
+    for c in candidatas:
+        if c not in vistas:
+            vistas.add(c)
+            ordenadas.append(c)
+    return ordenadas
 
 
 def _estado_tsdb(ev):
@@ -83,14 +96,29 @@ def _consultar_tsdb_temporada(temp):
 
 
 def _cargar_lvbp(fecha_ref=None):
-    temp = _temporada_lvbp(fecha_ref)
-    if temp in _CACHE_TEMPORADAS:
-        return _CACHE_TEMPORADAS[temp]
+    candidatas = _temporadas_candidatas_lvbp(fecha_ref)
+    clave_cache = candidatas[0]
+    if clave_cache in _CACHE_TEMPORADAS:
+        return _CACHE_TEMPORADAS[clave_cache]
 
-    eventos, tabla = _consultar_tsdb_temporada(temp)
-    if not eventos:
-        temp_respaldo = "2025-2026" if temp != "2025-2026" else "2024-2025"
-        eventos, tabla = _consultar_tsdb_temporada(temp_respaldo)
+    eventos, tabla, temp_usada = [], {}, ""
+    for temp in candidatas:
+        ev_try, tab_try = _consultar_tsdb_temporada(temp)
+        if ev_try:
+            eventos, tabla, temp_usada = ev_try, tab_try, temp
+            if fecha_ref:
+                tiene_fecha = any(
+                    _convertir_hora_vzla(e.get("dateEvent", ""), e.get("strTime", ""), fecha_ref)[1] == fecha_ref
+                    or e.get("dateEvent", "") == fecha_ref
+                    for e in ev_try
+                )
+                if tiene_fecha:
+                    break
+            else:
+                break
+
+    if temp_usada:
+        log.info(f"⚾ LVBP cargada desde temporada TheSportsDB: {temp_usada} ({len(eventos)} juegos)")
 
     finalizados = []
     for e in eventos:
@@ -111,7 +139,7 @@ def _cargar_lvbp(fecha_ref=None):
 
     resultado = (eventos, tabla, finalizados)
     if eventos:
-        _CACHE_TEMPORADAS[temp] = resultado
+        _CACHE_TEMPORADAS[clave_cache] = resultado
     return resultado
 
 
