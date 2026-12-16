@@ -1,10 +1,11 @@
 """
-KromoScore · backend/fuentes.py · v2.0
+KromoScore · backend/fuentes.py · v1.9 (Fusión Definitiva v1.7 + v1.8)
 LVBP (TheSportsDB id=5112) con:
-- Cascada inteligente de temporadas (2026-2027 -> 2026 -> 2025-2026) para que nunca quede vacío.
+- Endpoint oficial completo (`https://www.thesportsdb.com/api/v1/json/3`).
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
-- Diferencial de carreras promedio, splits Local/Visita y racha activa sobre juegos reales.
+- Diferencial de carreras promedio y racha activa calculados sobre juegos reales.
+- JSON ultra-compacto sin claves vacías para minimizar tokens enviados a Gemini.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -19,17 +20,13 @@ SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)
 _CACHE_TEMPORADAS = {}
 
 
-def _candidatos_temporada_lvbp(fecha_str=None):
+def _temporada_lvbp(fecha_str=None):
     try:
         dt = datetime.strptime(fecha_str, "%Y-%m-%d") if fecha_str else datetime.now(VZLA)
     except Exception:
         dt = datetime.now(VZLA)
     anio = dt.year if dt.month >= 8 else dt.year - 1
-    return [
-        f"{anio}-{anio + 1}",
-        str(anio),
-        f"{anio - 1}-{anio}",
-    ]
+    return f"{anio}-{anio + 1}"
 
 
 def _estado_tsdb(ev):
@@ -86,18 +83,14 @@ def _consultar_tsdb_temporada(temp):
 
 
 def _cargar_lvbp(fecha_ref=None):
-    candidatos = _candidatos_temporada_lvbp(fecha_ref)
-    clave_cache = candidatos[0]
-    if clave_cache in _CACHE_TEMPORADAS:
-        return _CACHE_TEMPORADAS[clave_cache]
+    temp = _temporada_lvbp(fecha_ref)
+    if temp in _CACHE_TEMPORADAS:
+        return _CACHE_TEMPORADAS[temp]
 
-    eventos, tabla = [], {}
-    for temp in candidatos:
-        ev_tmp, tb_tmp = _consultar_tsdb_temporada(temp)
-        if ev_tmp:
-            eventos, tabla = ev_tmp, tb_tmp
-            log.info(f"⚾ LVBP cargada desde temporada {temp} ({len(eventos)} eventos)")
-            break
+    eventos, tabla = _consultar_tsdb_temporada(temp)
+    if not eventos:
+        temp_respaldo = "2025-2026" if temp != "2025-2026" else "2024-2025"
+        eventos, tabla = _consultar_tsdb_temporada(temp_respaldo)
 
     finalizados = []
     for e in eventos:
@@ -118,7 +111,7 @@ def _cargar_lvbp(fecha_ref=None):
 
     resultado = (eventos, tabla, finalizados)
     if eventos:
-        _CACHE_TEMPORADAS[clave_cache] = resultado
+        _CACHE_TEMPORADAS[temp] = resultado
     return resultado
 
 
