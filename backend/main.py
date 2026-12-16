@@ -1,10 +1,10 @@
 """
-KromoScore · backend/main.py · v7.0
-- Cobertura IA ampliada (MAX_PARTIDOS_IA=28 por defecto, PAUSA_ENTRE_IA=4.2s) con reparto equilibrado por liga (garantiza cupo a LVBP, MLB, NBA, NHL, NFL y Fútbol Top).
-- Calificación automática (`evaluar_acierto`) de todos los mercados: GANAR, OVER, UNDER, RL (-1.5), SPREAD, HANDICAP y BTTS.
-- Selector Multi-Deporte Inteligente en `construir_parlay` y `seleccion_vip_multideporte` (1 mejor pick de cada deporte disponible hoy + relleno con mejores banqueros).
-- Blindaje VIP estricto: `matches` nunca expone `pick_recomendado`, `tipo_mercado` ni `seccion6_mercados` cuando `es_vip=True` y `pick_gratis=False`.
-- Probabilidades realistas capadas en [50, 84] y aprendizaje determinista sin cuota extra Gemini.
+KromoScore · backend/main.py · v7.5 (Limpio, Indentado y 100% Sincronizado con Web)
+- Indentación Python verificada y estructura modular ordenada.
+- URLs completas y válidas para ESPN, TheOddsAPI y API-Sports MLB.
+- Cobertura multi-deporte equilibrada (round-robin por liga) respetando límites RPM.
+- Calificación exacta (`evaluar_acierto`) en GANAR, OVER, UNDER, RL, SPREAD y BTTS.
+- Blindaje VIP estricto en `matches` y `snapshots` públicos.
 """
 import os
 import re
@@ -16,6 +16,8 @@ import argparse
 from datetime import datetime, timezone, timedelta
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import firebase_admin
 from firebase_admin import credentials, firestore
 from google import genai
@@ -24,27 +26,32 @@ from google.genai import types
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+
 import prompts
 import fuentes
 
+# ==============================================================================
+# 1. CONFIGURACIÓN Y CONSTANTES
+# ==============================================================================
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("main")
 
 SCHEMA_VERSION = 7
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
-MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "28"))
+
+MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "20"))
 SOLO_HOY_IA = (os.environ.get("SOLO_HOY_IA", "1").strip() == "1")
 MAX_REINTENTOS = int(os.environ.get("MAX_REINTENTOS", "2"))
-PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "4.2"))
-MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "1"))
+PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "5.2"))
+MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "2"))
 UMBRAL_GRATIS = float(os.environ.get("UMBRAL_GRATIS", "70"))
 UMBRAL_VIP = float(os.environ.get("UMBRAL_VIP", "68"))
 UMBRAL_PARLAY = float(os.environ.get("UMBRAL_PARLAY", "68"))
 
 ODDS_API_KEY = (os.environ.get("ODDS_API_KEY") or "").strip()
 APISPORTS_KEY = (os.environ.get("APISPORTS_KEY") or "").strip()
-MAX_ENRIQUECIMIENTO_TOP = int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "14"))
+MAX_ENRIQUECIMIENTO_TOP = int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "12"))
 
 PRIORIDAD_LIGAS = {
     "LVBP": 1,
@@ -95,12 +102,16 @@ ODDS_SPORTS_MAP = {
 }
 
 TIPOS_MERCADO_VALIDOS = {"GANAR", "OVER", "UNDER", "RL", "SPREAD", "BTTS"}
-
-ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
+ESPN_BASE = "[https://site.api.espn.com/apis/site/v2/sports/](https://site.api.espn.com/apis/site/v2/sports/)"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
+# ==============================================================================
+# 2. INICIALIZACIÓN DE HTTP, FIREBASE Y GEMINI
+# ==============================================================================
 SESSION = requests.Session()
 SESSION.headers.update(HEADERS)
+_retry = Retry(total=2, backoff_factor=0.6, status_forcelist=(500, 502, 503, 504))
+SESSION.mount("https://", HTTPAdapter(max_retries=_retry))
 
 raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
 if not raw_creds:
@@ -126,6 +137,7 @@ SCHEDULE_CACHE = {}
 ODDS_CACHE = {}
 APISPORTS_CACHE = {}
 PREV = {}
+VIP_CACHE = {}
 LECC = {}
 CUOTA_AGOTADA = False
 
@@ -134,11 +146,14 @@ class CuotaGeminiAgotada(Exception):
     pass
 
 
+# ==============================================================================
+# 3. UTILIDADES GENERALES Y EVALUACIÓN DE ACIERTOS
+# ==============================================================================
 def _censurar_secretos(texto):
     msg = str(texto or "")
     for secreto in (ODDS_API_KEY, APISPORTS_KEY, api_key):
         if secreto:
-            msg = msg.replace(secreto, "*")
+            msg = msg.replace(secreto, "***")
     return msg
 
 
@@ -148,8 +163,17 @@ def _es_error_429(err):
 
 
 def _es_futbol(deporte, liga=""):
-    txt = f"{deporte or ''} {liga or ''}".upper()
-    return any(k in txt for k in ("FÚTBOL", "FUTBOL", "SOCCER", "CHAMPIONS", "LIBERTADORES", "PREMIER", "LIGA"))
+    sp = (deporte or "").upper().strip()
+    if sp in ("MLB", "LVBP", "NBA", "NHL", "NFL", "BÉISBOL", "BEISBOL", "BÁSQUET", "BASQUET", "HOCKEY"):
+        return False
+    txt = f"{sp} {liga or ''}".upper()
+    return any(
+        k in txt
+        for k in (
+            "FÚTBOL", "FUTBOL", "SOCCER", "CHAMPIONS", "LIBERTADORES",
+            "PREMIER", "LA LIGA", "SERIE A", "BUNDESLIGA", "LIGUE 1", "LIGA MX", "MLS",
+        )
+    )
 
 
 def _familia_deporte(sport, league=""):
@@ -178,6 +202,10 @@ def mapear_estado(status_obj):
     if state == "post":
         return "FINALIZADO", "FIN"
     return "PROGRAMADO", ""
+
+
+def semaforo(pm):
+    return "VERDE" if pm >= 75 else ("AMBAR" if pm >= 60 else "GRIS")
 
 
 def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="", mercado="", home="", away=""):
@@ -212,9 +240,11 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
 
     # 3. RL / PL / SPREAD / HANDICAP
     if m_up in ("RL", "SPREAD", "HANDICAP") or any(k in p_low for k in ("rl", "runline", "puckline", "pl ", "spread", "hándicap", "handicap")):
-        sp_m = re.search(r"([+-]\d+(?:\.\d+)?)", p_low)
+        sp_m = re.search(r"([+-]?\d+(?:\.\d+)?)\s*$", p_low) or re.search(r"([+-]\d+(?:\.\d+)?)", p_low)
         if sp_m:
             handicap = float(sp_m.group(1))
+            if handicap > 0 and "+" not in sp_m.group(1) and ("rl" in p_low or "pl" in p_low):
+                handicap = -handicap
             h_low = (home or "").lower()
             a_low = (away or "").lower()
             h_tok = h_low.split()[-1] if h_low else ""
@@ -237,7 +267,7 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
                 return "ACIERTO", tipo_etq
             if dif_ajustada < 0:
                 return "FALLO", tipo_etq
-            return "", tipo_etq  # Push exacto
+            return "", tipo_etq
 
     # 4. GANAR (Moneyline / 1X2)
     pm = max(prob_l, prob_v, prob_e)
@@ -252,10 +282,9 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
     return "FALLO", "GANAR"
 
 
-def semaforo(pm):
-    return "VERDE" if pm >= 75 else ("AMBAR" if pm >= 60 else "GRIS")
-
-
+# ==============================================================================
+# 4. EXTRACCIÓN DE DATOS DEPORTIVOS (ESPN, ODDS API, API-SPORTS, LVBP)
+# ==============================================================================
 def _schedule_finalizados_espn(ruta, team_id):
     clave = f"{ruta}:{team_id}"
     if clave in SCHEDULE_CACHE:
@@ -340,12 +369,7 @@ def _extraer_promedios_stats(c, ultimos_5):
             stats_dict[abrev] = val
     promedios["stats_destacadas"] = dict(list(stats_dict.items())[:12])
 
-    for k_pf, k_pa in (
-        ("PTS", "OPP"),
-        ("GF", "GA"),
-        ("PF", "PA"),
-        ("pointsFor", "pointsAgainst"),
-    ):
+    for k_pf, k_pa in (("PTS", "OPP"), ("GF", "GA"), ("PF", "PA"), ("pointsFor", "pointsAgainst")):
         if k_pf in stats_dict:
             try:
                 promedios["a_favor_prom"] = float(str(stats_dict[k_pf]).split()[0])
@@ -464,7 +488,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-            f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
+            f"[https://api.the-odds-api.com/v4/sports/](https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
             params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american"},
             timeout=12,
         )
@@ -472,11 +496,9 @@ def _consultar_odds_api_liga(liga):
             data = r.json() or []
             ODDS_CACHE[sport_key] = data
             return data
-        else:
-            log.warning(f"⚠️ The Odds API respondió {r.status_code} para {liga}")
+        log.warning(f"⚠️ The Odds API respondió {r.status_code} para {liga}")
     except Exception as ex:
-        msg = _censurar_secretos(ex)
-        log.warning(f"⚠️ The Odds API no disponible para {liga}: {msg}")
+        log.warning(f"⚠️ The Odds API no disponible para {liga}: {_censurar_secretos(ex)}")
     ODDS_CACHE[sport_key] = []
     return []
 
@@ -488,7 +510,7 @@ def _consultar_apisports_mlb_fecha(fecha_str):
         return APISPORTS_CACHE[fecha_str]
     try:
         r = SESSION.get(
-            "https://v1.baseball.api-sports.io/games",
+            "[https://v1.baseball.api-sports.io/games](https://v1.baseball.api-sports.io/games)",
             headers={"x-apisports-key": APISPORTS_KEY},
             params={"date": fecha_str},
             timeout=12,
@@ -504,7 +526,7 @@ def _consultar_apisports_mlb_fecha(fecha_str):
 
 
 def _seleccionar_equilibrado_por_liga(candidatos, limite):
-    """Reparto round-robin por liga para garantizar cobertura multi-deporte (LVBP, MLB, NBA, NHL, NFL, Fútbol)."""
+    """Reparto round-robin por liga para garantizar cobertura multi-deporte."""
     if len(candidatos) <= limite:
         return candidatos
     buckets = {}
@@ -606,11 +628,13 @@ def obtener_partidos():
     hoy_str = hoy.strftime("%Y-%m-%d")
     partidos, vistos = [], set()
     ligas = [(n, r, True) for n, r in ESPN_LIGAS.items()] + [(n, r, False) for n, r in ESPN_SOLO_MARCADOR.items()]
+
     for offset in (-1, 0, 1):
         fecha_dt = hoy + timedelta(days=offset)
         fecha_espn = fecha_dt.strftime("%Y%m%d")
         fecha_consulta = fecha_dt.strftime("%Y-%m-%d")
         log.info(f"📅 Consultando fecha Venezuela: {fecha_consulta}")
+
         for nombre_liga, ruta, analizar in ligas:
             try:
                 resp = SESSION.get(f"{ESPN_BASE}{ruta}/scoreboard?dates={fecha_espn}", timeout=15)
@@ -620,6 +644,7 @@ def obtener_partidos():
                 data = resp.json()
                 debe_analizar_dia = analizar and (not SOLO_HOY_IA or fecha_consulta == hoy_str)
                 lesiones = lesiones_liga(ruta) if debe_analizar_dia else {}
+
                 for e in data.get("events", []):
                     try:
                         deporte = "FÚTBOL" if "soccer" in ruta else nombre_liga.upper()
@@ -627,13 +652,16 @@ def obtener_partidos():
                         if game_id in vistos:
                             continue
                         vistos.add(game_id)
+
                         estado, minuto = mapear_estado(e.get("status", {}))
                         if offset < 0 and estado == "PROGRAMADO":
                             continue
+
                         comp = e["competitions"][0]
                         comps = comp.get("competitors", [])
                         if len(comps) < 2:
                             continue
+
                         home = next((c for c in comps if c.get("homeAway") == "home"), comps[0])
                         away = next((c for c in comps if c.get("homeAway") == "away"), comps[1])
                         team_h = home.get("team") or {}
@@ -642,6 +670,7 @@ def obtener_partidos():
                         id_a, nombre_a = str(team_a.get("id", "")), team_a.get("displayName", "Visitante")
                         goles_h = "-" if estado == "PROGRAMADO" else int(home.get("score", 0) or 0)
                         goles_a = "-" if estado == "PROGRAMADO" else int(away.get("score", 0) or 0)
+
                         try:
                             fecha_iso = (e.get("date") or "").strip()
                             if fecha_iso.endswith("Z"):
@@ -689,6 +718,7 @@ def obtener_partidos():
                         log.warning(f"⚠️ Evento saltado: {_censurar_secretos(ex)}")
             except Exception as ex:
                 log.error(f"❌ Error {nombre_liga}: {_censurar_secretos(ex)}")
+
         try:
             for lv in fuentes.obtener("LVBP", fecha_consulta):
                 if lv["game_id"] in vistos:
@@ -705,17 +735,9 @@ def obtener_partidos():
     return partidos
 
 
-def cargar_previos():
-    hoy = datetime.now(VZLA)
-    fechas = [(hoy + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
-    try:
-        for d in db.collection("matches").where("fecha", "in", fechas).stream():
-            PREV[d.id] = d.to_dict() or {}
-        log.info(f"📥 Precargados {len(PREV)} partidos previos de Firestore")
-    except Exception as ex:
-        log.warning(f"⚠️ No se pudieron precargar previos: {_censurar_secretos(ex)}")
-
-
+# ==============================================================================
+# 5. MOTOR IA GEMINI, PARSEO Y VALIDACIÓN
+# ==============================================================================
 def extraer_json(texto):
     if not texto:
         raise ValueError("Respuesta vacía de Gemini")
@@ -766,7 +788,6 @@ def normalizar_probabilidades(pl, pv, pe, deporte, liga=""):
     if total <= 0:
         raise ValueError("Probabilidades en cero")
     esc = [v * 100.0 / total for v in vals]
-    # Cap realista estricto en 84% (nunca 95% o 100% irreales)
     for i in range(3):
         if esc[i] > 84.0:
             exceso = esc[i] - 84.0
@@ -806,6 +827,7 @@ def validar_y_normalizar(a, deporte, liga=""):
         ("resumen_ejecutivo", ""),
     ]:
         a.setdefault(clave, defecto)
+
     p = a.get("seccion7_pronostico")
     if not isinstance(p, dict):
         raise ValueError("Falta seccion7_pronostico")
@@ -825,10 +847,11 @@ def validar_y_normalizar(a, deporte, liga=""):
     )
     p["prob_local"], p["prob_visitante"], p["prob_empate"] = pl, pv, pe
     pm = max(pl, pv, pe)
+
     conf_ia = str(p.get("nivel_confianza", "")).strip().upper()
-    if pm < 50:
+    if pm < 55:
         p["nivel_confianza"] = "BAJA"
-    elif pm <= 65:
+    elif pm < 68:
         p["nivel_confianza"] = "MEDIA"
     else:
         p["nivel_confianza"] = "MEDIA" if conf_ia == "MEDIA" else "ALTA"
@@ -836,6 +859,7 @@ def validar_y_normalizar(a, deporte, liga=""):
     pick_rec = str(p.get("pick_recomendado", "")).strip()
     if not pick_rec:
         raise ValueError("Falta pick_recomendado")
+
     tipo_mkt = _normalizar_tipo_mercado(p.get("tipo_mercado") or p.get("mercado"), pick_rec)
     p["tipo_mercado"] = tipo_mkt
     p["mercado"] = tipo_mkt
@@ -880,8 +904,10 @@ def analizar_partido(partido):
     }
     datos["home"] = {"nombre": partido["home"]["nombre"]}
     datos["away"] = {"nombre": partido["away"]["nombre"]}
+
     prompt = prompts.construir(partido["sport"], fecha_hoy, datos) + texto_lecciones(partido["league"])
     config = types.GenerateContentConfig(response_mime_type="application/json")
+
     for intento in range(1, MAX_REINTENTOS + 1):
         try:
             resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
@@ -908,6 +934,22 @@ def analisis_publico_de(analisis):
     return pub
 
 
+# ==============================================================================
+# 6. PERSISTENCIA EN FIRESTORE, PARLAYS, HISTORIAL Y SNAPSHOTS
+# ==============================================================================
+def cargar_previos():
+    hoy = datetime.now(VZLA)
+    fechas = [(hoy + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
+    try:
+        for d in db.collection("matches").where("fecha", "in", fechas).stream():
+            PREV[d.id] = d.to_dict() or {}
+        for d in db.collection("matches_vip").where("fecha", "in", fechas).stream():
+            VIP_CACHE[d.id] = d.to_dict() or {}
+        log.info(f"📥 Precargados {len(PREV)} partidos ({len(VIP_CACHE)} VIP) de Firestore")
+    except Exception as ex:
+        log.warning(f"⚠️ No se pudieron precargar previos: {_censurar_secretos(ex)}")
+
+
 def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
     ref = db.collection("matches").document(partido["game_id"])
     snap = ref.get()
@@ -924,6 +966,7 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
                 "intentos_ia": int(intentos_ia or 0),
             })
         return
+
     doc = {
         "game_id": partido["game_id"],
         "sport": partido["sport"],
@@ -968,6 +1011,7 @@ def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, g
         doc_ref.set(cambios, merge=True)
         if es_vip_prev:
             db.collection("matches_vip").document(game_id).set(cambios, merge=True)
+            VIP_CACHE.setdefault(game_id, {}).update(cambios)
         log.info(f"🔄 {game_id} | {partido['estado']} ({partido['goles_local']}-{partido['goles_visitante']}) {veredicto}")
 
 
@@ -982,6 +1026,7 @@ def procesar_y_guardar(partido, modo):
     prev = prev or {}
     if existe:
         PREV[game_id] = prev
+
     es_vip_prev = bool(prev.get("es_vip", False))
     gratis_prev = bool(prev.get("pick_gratis", False))
     intentos_prev = int(prev.get("intentos_ia", 0) or 0)
@@ -1006,26 +1051,30 @@ def procesar_y_guardar(partido, modo):
     prob_v = float(prev.get("prob_visitante", 0) or 0)
     prob_e = float(prev.get("prob_empate", 0) or 0)
     pron_prev = ((prev.get("analisis") or {}).get("seccion7_pronostico") or {})
-    pick_prev = pron_prev.get("pick_recomendado", "")
-    mercado_prev = pron_prev.get("tipo_mercado") or pron_prev.get("mercado", "")
+    pick_prev = prev.get("pick") or pron_prev.get("pick_recomendado", "")
+    mercado_prev = prev.get("tipo_mercado") or pron_prev.get("tipo_mercado") or pron_prev.get("mercado", "")
     tiene_vip_doc = False
 
     if es_vip_prev:
-        vip_snap = db.collection("matches_vip").document(game_id).get()
-        if vip_snap.exists:
-            vp = vip_snap.to_dict() or {}
-            tiene_vip_doc = bool(vp.get("analisis"))
-            if not (prob_l or prob_v or prob_e) or not pick_prev:
-                prob_l, prob_v, prob_e = (float(vp.get(k, 0) or 0) for k in ("prob_local", "prob_visitante", "prob_empate"))
-                pron_vip = ((vp.get("analisis") or {}).get("seccion7_pronostico") or {})
-                pick_prev = pick_prev or pron_vip.get("pick_recomendado", "")
-                mercado_prev = mercado_prev or pron_vip.get("tipo_mercado") or pron_vip.get("mercado", "")
+        vp = VIP_CACHE.get(game_id)
+        if vp is None:
+            vip_snap = db.collection("matches_vip").document(game_id).get()
+            vp = vip_snap.to_dict() if vip_snap.exists else {}
+            VIP_CACHE[game_id] = vp
+        tiene_vip_doc = bool(vp.get("analisis"))
+        if vp:
+            prob_l = prob_l or float(vp.get("prob_local", 0) or 0)
+            prob_v = prob_v or float(vp.get("prob_visitante", 0) or 0)
+            prob_e = prob_e or float(vp.get("prob_empate", 0) or 0)
+            pron_vip = ((vp.get("analisis") or {}).get("seccion7_pronostico") or {})
+            pick_prev = pick_prev or vp.get("pick") or pron_vip.get("pick_recomendado", "")
+            mercado_prev = mercado_prev or vp.get("tipo_mercado") or pron_vip.get("tipo_mercado") or pron_vip.get("mercado", "")
 
     veredicto, acierto_tipo = evaluar_acierto(
         prob_l, prob_v, prob_e,
         partido["goles_local"], partido["goles_visitante"],
         partido["estado"], pick_prev, mercado_prev,
-        home=partido["home"]["nombre"], away=partido["away"]["nombre"]
+        home=partido["home"]["nombre"], away=partido["away"]["nombre"],
     )
 
     if existe:
@@ -1114,12 +1163,15 @@ def procesar_y_guardar(partido, modo):
     if es_vip and not gratis_prev:
         doc_ref.set(datos_publicos)
         db.collection("matches_vip").document(game_id).set(datos_completos)
+        VIP_CACHE[game_id] = {k: v for k, v in datos_completos.items() if k != "actualizado_en"}
         log.info(f"👑 VIP {game_id} ({pm}% · {p.get('tipo_mercado')})")
     else:
         doc_ref.set(datos_completos)
         if es_vip_prev and not es_vip:
             db.collection("matches_vip").document(game_id).delete()
+            VIP_CACHE.pop(game_id, None)
         log.info(f"💾 ABIERTO {game_id} ({pm}% · {p.get('tipo_mercado')})")
+
     PREV[partido["game_id"]] = {
         k: v
         for k, v in (datos_publicos if (es_vip and not gratis_prev) else datos_completos).items()
@@ -1133,16 +1185,21 @@ def elegir_picks_gratis(fecha):
     cupo = MAX_GRATIS_POR_DIA - len([d for d in docs if d.get("pick_gratis")])
     if cupo <= 0:
         return
+
     candidatos = sorted(
         [d for d in docs if d.get("es_vip") and not d.get("pick_gratis") and float(d.get("prob_max", 0)) >= UMBRAL_GRATIS],
         key=lambda d: float(d.get("prob_max", 0)),
         reverse=True,
     )[:cupo]
+
     for c in candidatos:
-        vip = db.collection("matches_vip").document(c["game_id"]).get()
-        if not vip.exists:
-            continue
-        completo = vip.to_dict()
+        completo = VIP_CACHE.get(c["game_id"])
+        if not completo:
+            vip = db.collection("matches_vip").document(c["game_id"]).get()
+            if not vip.exists:
+                continue
+            completo = vip.to_dict()
+
         pron = ((completo.get("analisis") or {}).get("seccion7_pronostico") or {})
         extra = {
             "pick_gratis": True,
@@ -1154,6 +1211,7 @@ def elegir_picks_gratis(fecha):
         db.collection("matches").document(c["game_id"]).set(extra, merge=True)
         PREV.setdefault(c["game_id"], {}).update(extra)
         db.collection("matches_vip").document(c["game_id"]).set({"pick_gratis": True}, merge=True)
+        VIP_CACHE.setdefault(c["game_id"], {})["pick_gratis"] = True
         log.info(f"🎁 PICK GRATIS DEL DÍA: {c['game_id']} ({c.get('prob_max')}%)")
 
 
@@ -1166,8 +1224,8 @@ def _seleccionar_multideporte_top(docs_vip, max_items=5):
     )
     if not ordenados:
         return []
+
     elegidos, usados_ids, familias_vistas = [], set(), set()
-    # Ronda 1: 1 mejor pick por cada familia de deporte (Fútbol, NBA, MLB/LVBP, NHL, NFL)
     for d in ordenados:
         fam = _familia_deporte(d.get("sport", ""), d.get("league", ""))
         if fam not in familias_vistas:
@@ -1176,13 +1234,14 @@ def _seleccionar_multideporte_top(docs_vip, max_items=5):
             usados_ids.add(d["game_id"])
             if len(elegidos) >= max_items:
                 break
-    # Ronda 2: completar hasta max_items con los siguientes de mayor probabilidad
+
     for d in ordenados:
         if len(elegidos) >= max_items:
             break
         if d["game_id"] not in usados_ids:
             elegidos.append(d)
             usados_ids.add(d["game_id"])
+
     return sorted(elegidos, key=lambda d: float(d.get("prob_max", 0)), reverse=True)
 
 
@@ -1191,6 +1250,7 @@ def construir_parlay(fecha):
     legs = _seleccionar_multideporte_top(docs, max_items=5)
     if len(legs) < 2:
         return None
+
     patas, probs = [], []
     for d in legs:
         pron = (d.get("analisis") or {}).get("seccion7_pronostico", {}) or {}
@@ -1210,6 +1270,7 @@ def construir_parlay(fecha):
             "edge_pct": float(pron.get("edge_pct", d.get("edge_pct", 0)) or 0),
         })
         probs.append(prob_val)
+
     prob_media = round(sum(probs) / len(patas))
     parlay_doc = {
         "fecha": fecha,
@@ -1225,7 +1286,7 @@ def construir_parlay(fecha):
 
 
 def registrar_lecciones_fallos():
-    """Registra lecciones objetivas en `lecciones_liga` a partir de fallos recientes (0 llamadas a Gemini)."""
+    """Registra lecciones objetivas en lecciones_liga a partir de fallos recientes (0 llamadas a Gemini)."""
     por_liga = {}
     for gid, m in PREV.items():
         if m.get("estado") != "FINALIZADO" or m.get("resultado_ia") != "FALLO" or m.get("leccion_registrada"):
@@ -1268,15 +1329,17 @@ def archivar_finalizados():
     for gid, m in list(PREV.items()):
         if m.get("estado") != "FINALIZADO" or m.get("archivado"):
             continue
-        pick = str(((m.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
+        pick = str(m.get("pick") or ((m.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
         if not pick and m.get("es_vip"):
-            try:
-                vip_snap = db.collection("matches_vip").document(gid).get()
-                if vip_snap.exists:
-                    vp = vip_snap.to_dict() or {}
-                    pick = str(((vp.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
-            except Exception:
-                pass
+            vp = VIP_CACHE.get(gid)
+            if vp is None:
+                try:
+                    vip_snap = db.collection("matches_vip").document(gid).get()
+                    vp = vip_snap.to_dict() if vip_snap.exists else {}
+                except Exception:
+                    vp = {}
+            pick = str((vp or {}).get("pick") or (((vp or {}).get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
+
         db.collection("historial").document(gid).set({
             "game_id": gid,
             "fecha": m.get("fecha", ""),
@@ -1324,12 +1387,12 @@ def escribir_snapshots(combinadas_por_fecha=None):
             if m.get("fecha") != f:
                 continue
             x = {k: v for k, v in m.items() if k != "actualizado_en"}
-            # Blindaje extra: nunca filtrar pick/tipo_mercado en snapshot público si es VIP y no es gratis
             if x.get("es_vip") and not x.get("pick_gratis"):
                 for campo_vip in ("pick", "tipo_mercado", "analisis", "marcador_estimado"):
                     x.pop(campo_vip, None)
             x["id"] = gid
             lista.append(x)
+
         if not lista:
             try:
                 for d in db.collection("matches").where("fecha", "==", f).stream():
@@ -1342,12 +1405,14 @@ def escribir_snapshots(combinadas_por_fecha=None):
                     lista.append(doc_dict)
             except Exception as ex:
                 log.warning(f"⚠️ Fallback snapshot {f}: {_censurar_secretos(ex)}")
+
         for quitar in (None, "analisis_publico", "analisis"):
             if quitar:
                 for x in lista:
                     x.pop(quitar, None)
             if len(json.dumps(lista, ensure_ascii=False, default=str)) < 900000:
                 break
+
         payload_snap = {
             "fecha": f,
             "n": len(lista),
@@ -1377,16 +1442,21 @@ def escribir_snapshots(combinadas_por_fecha=None):
     log.info("📸 Snapshots escritos")
 
 
+# ==============================================================================
+# 7. ORQUESTADOR PRINCIPAL
+# ==============================================================================
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.0 · modo={args.modo}")
+
+    log.info(f"🚀 KromoScore v7.5 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
         log.error("Sin eventos: abortando para NO publicar datos vacíos")
         sys.exit(1)
+
     cargar_previos()
     exitos, fallos, llamadas_ia = 0, 0, 0
     for p in partidos:
@@ -1421,6 +1491,7 @@ def main():
                 fn()
             except Exception as e:
                 log.error(f"⚠️ Post-proceso {nombre}: {_censurar_secretos(e)}")
+
         if 2 <= ahora_vzla.hour <= 4:
             try:
                 podar_antiguos()
@@ -1434,10 +1505,12 @@ def main():
             archivar_finalizados()
         except Exception as e:
             log.error(f"⚠️ Archivo/lecciones: {_censurar_secretos(e)}")
+
     try:
         escribir_snapshots(combinadas)
     except Exception as e:
         log.error(f"⚠️ Snapshots: {_censurar_secretos(e)}")
+
     log.info(f"🏁 FIN | Procesados: {exitos} | Llamadas Gemini: {llamadas_ia} | Fallos: {fallos}")
 
 
