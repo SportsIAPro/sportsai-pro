@@ -1,11 +1,10 @@
 """
-KromoScore · backend/fuentes.py · v2.0
+KromoScore · backend/fuentes.py · v2.1 (Fusión Optimizada v1.9 + v2.0 + Sync prompts.py v6.5)
 LVBP (TheSportsDB id=5112) con:
-- Endpoint oficial completo (`https://www.thesportsdb.com/api/v1/json/3`).
-- Cascada inteligente de temporadas: prueba 2026-2027 -> 2026 -> 2025-2026 para garantizar cartelera activa.
-- Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
+- Cascada inteligente de temporadas con caché negativa (evita repetir 14 peticiones HTTP en días sin juego).
+- Cálculo cronológico estricto (fecha < fecha_limite) ordenado por fecha y hora (soporta doubleheaders).
+- Métricas sincronizadas con prompts.py v6.5: `total_carreras_juego_prom`, `pct_victorias`, `racha_actual`.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
-- Diferencial de carreras promedio, splits Local/Visita y H2H calculados sobre juegos reales.
 - JSON ultra-compacto sin claves vacías para minimizar tokens enviados a Gemini.
 """
 import logging
@@ -13,12 +12,13 @@ from datetime import datetime, timezone, timedelta
 import requests
 
 log = logging.getLogger("fuentes")
-TSDB = "https://www.thesportsdb.com/api/v1/json/3"
+TSDB = "https://thesportsdb.com"
 VZLA = timezone(timedelta(hours=-4))
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
 
 _CACHE_TEMPORADAS = {}
+_CACHE_VACIAS = set()
 
 
 def _temporadas_candidatas_lvbp(fecha_str=None):
@@ -76,6 +76,9 @@ def _convertir_hora_vzla(date_event, str_time, fecha_fallback):
 
 
 def _consultar_tsdb_temporada(temp):
+    if temp in _CACHE_VACIAS:
+        return [], {}
+
     eventos, tabla = [], {}
     try:
         r = SESSION.get(f"{TSDB}/eventsseason.php?id=5112&s={temp}", timeout=15)
@@ -83,6 +86,10 @@ def _consultar_tsdb_temporada(temp):
             eventos = (r.json() or {}).get("events") or []
     except Exception as ex:
         log.warning(f"⚠️ LVBP calendario no disponible ({temp}): {ex}")
+
+    if not eventos:
+        _CACHE_VACIAS.add(temp)
+        return [], {}
 
     try:
         rt = SESSION.get(f"{TSDB}/lookuptable.php?l=5112&s={temp}", timeout=15)
@@ -99,7 +106,7 @@ def _consultar_tsdb_temporada(temp):
 
 def _cargar_lvbp(fecha_ref=None):
     candidatas = _temporadas_candidatas_lvbp(fecha_ref)
-    clave_cache = candidatas[0]
+    clave_cache = f"{candidatas[0]}_{fecha_ref or 'hoy'}"
     if clave_cache in _CACHE_TEMPORADAS:
         return _CACHE_TEMPORADAS[clave_cache]
 
@@ -130,6 +137,7 @@ def _cargar_lvbp(fecha_ref=None):
                 _, fecha_vzla = _convertir_hora_vzla(e.get("dateEvent", ""), e.get("strTime", ""), e.get("dateEvent", ""))
                 finalizados.append({
                     "fecha": fecha_vzla or e.get("dateEvent", ""),
+                    "hora_ord": (e.get("strTime") or "00:00:00").strip(),
                     "home": e.get("strHomeTeam", ""),
                     "away": e.get("strAwayTeam", ""),
                     "gl": int(e["intHomeScore"]),
@@ -137,7 +145,7 @@ def _cargar_lvbp(fecha_ref=None):
                 })
             except Exception:
                 pass
-    finalizados.sort(key=lambda x: x["fecha"])
+    finalizados.sort(key=lambda x: (x["fecha"], x["hora_ord"]))
 
     resultado = (eventos, tabla, finalizados)
     if eventos:
