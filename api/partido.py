@@ -1,87 +1,174 @@
-"""KromoScore · /partido/<id> — página server-side indexable por Google."""
-import html
-import json
+"""
+KromoScore · /api/partidos?fecha=YYYY-MM-DD (v2.1 · Sincronizado con main.py v7.5)
+Lee 1 documento (snapshots/<fecha>) y responde con caché de borde:
+miles de visitas = muy pocas lecturas de Firestore (0 llamadas a Gemini).
+"""
+import os
 import re
 import sys
+import json
 import traceback
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import unquote, quote
+from urllib.parse import urlparse, parse_qs
 
-from comun import get_db, config
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
 
-GID_RE = re.compile(r"^[A-Za-z0-9ÚÉÍÓÁúéíóá_\-]{3,60}$")
+from google.cloud.firestore_v1.base_query import FieldFilter
+from comun import get_db, limpiar, ahora, parsear_fecha
+
+FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_DOCS_FALLBACK = 500
+ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
+CAMPOS_VIP_PRIVADOS = ("pick", "tipo_mercado", "analisis", "marcador_estimado")
 
 
-def entero(v):
-    try:
-        return max(0, min(100, int(float(v))))
-    except (TypeError, ValueError):
-        return 0
+def _leer_coleccion_fecha(db, coleccion, fecha):
+    docs = list(
+        db.collection(coleccion)
+        .where(filter=FieldFilter("fecha", "==", fecha))
+        .limit(MAX_DOCS_FALLBACK)
+        .stream()
+    )
+    items = []
+    for d in docs:
+        x = d.to_dict() or {}
+        if not x.get("id"):
+            x["id"] = d.id
+        if not x.get("game_id"):
+            x["game_id"] = d.id
+        items.append(x)
+    return items
+
+
+def _leer_combinada_fallback(db, fecha):
+    parlay_snap = db.collection("parlays_vip").document(fecha).get()
+    if not parlay_snap.exists:
+        return None
+    pdata = parlay_snap.to_dict() or {}
+    patas = pdata.get("patas") or []
+    if not patas:
+        return None
+    return {
+        "fecha": fecha,
+        "prob_promedio": pdata.get("prob_combinada", 0),
+        "jugadas": [
+            {
+                "game_id": p.get("game_id", ""),
+                "sport": p.get("sport", ""),
+                "league": p.get("league", ""),
+                "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
+                "tipo_mercado": p.get("tipo_mercado", "GANAR"),
+                "mercado": p.get("pick") or p.get("mercado", ""),
+                "prob": p.get("prob", 0),
+                "edge_pct": p.get("edge_pct", 0),
+            }
+            for p in patas
+        ],
+    }
+
+
+def _sanear_partido(item):
+    if not isinstance(item, dict):
+        return None
+    copia = dict(item)
+    copia.pop("actualizado_en", None)
+
+    gid = copia.get("id") or copia.get("game_id") or ""
+    if gid:
+        copia["id"] = gid
+        copia["game_id"] = gid
+
+    if copia.get("es_vip") and not copia.get("pick_gratis"):
+        for campo in CAMPOS_VIP_PRIVADOS:
+            copia.pop(campo, None)
+
+    return limpiar(copia)
+
+
+def _ordenar_partidos(lista):
+    return sorted(
+        lista,
+        key=lambda x: (
+            ORDEN_ESTADO.get(str(x.get("estado", "")).upper(), 3),
+            str(x.get("league", "")),
+            str(x.get("hora", "99:99")),
+            str(x.get("id", "")),
+        ),
+    )
 
 
 class handler(BaseHTTPRequestHandler):
-    def _html(self, code, cuerpo, cache="no-store"):
+    def _json(self, code, payload, cache="no-store"):
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(code)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(cuerpo.encode("utf-8"))
+        self.wfile.write(body)
 
     def do_GET(self):
         try:
-            web = config().get("url_web", "https://kromoscore.vercel.app")
-            gid = unquote(self.path.split("?")[0].rstrip("/").split("/partido/")[-1])
-            if not GID_RE.match(gid):
-                return self._html(404, f'<meta charset="utf-8"><p>Partido no encontrado. <a href="{web}">Ir a KromoScore</a></p>')
-            snap = get_db().collection("matches").document(gid).get()
-            if not snap.exists:
-                return self._html(404, f'<meta charset="utf-8"><meta name="robots" content="noindex"><p>Este partido ya no está disponible. <a href="{web}">Ver partidos de hoy en KromoScore</a></p>')
-            d = snap.to_dict() or {}
-            away = html.escape(str(d.get("away", "")))
-            home = html.escape(str(d.get("home", "")))
-            fecha = html.escape(str(d.get("fecha", "")))
-            liga = html.escape(str(d.get("league", "")))
-            estado = html.escape(str(d.get("estado", "")))
-            pl, pe, pv, pm = (entero(d.get(k)) for k in ("prob_local", "prob_empate", "prob_visitante", "prob_max"))
-            sport_up = str(d.get("sport", "")).upper()
-            futbol = any(k in sport_up for k in ("FÚTBOL", "FUTBOL", "SOCCER"))
-            titulo = f"Pronóstico {away} vs {home} ({fecha}) - IA | KromoScore"
-            partes = f"Local {pl}%" + (f", Empate {pe}%" if futbol else "") + f", Visitante {pv}%"
-            desc = f"Análisis IA de {away} vs {home} ({fecha}): {partes}. Estadísticas y pronóstico deportivo."
-            abierto = (not d.get("es_vip")) or bool(d.get("pick_gratis"))
-            pick = ""
-            if abierto:
-                raw_pick = ((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado") or d.get("pick", "")
-                pick = html.escape(str(raw_pick))
-            cuerpo_pick = (f'<p class="pick">🎯 Pick IA: <b>{pick}</b></p>' if pick else
-                           '<p class="lock">🔒 El pick exacto y los mercados están en la Zona VIP. El porcentaje sí es público.</p>')
-            url = f"{web}/partido/{quote(gid)}"
-            ld = json.dumps({"@context": "https://schema.org", "@type": "SportsEvent",
-                             "name": f"{d.get('away', '')} vs {d.get('home', '')}",
-                             "startDate": str(d.get("fecha", "")),
-                             "location": {"@type": "Place", "name": str(d.get("venue", "") or liga)},
-                             "url": url}, ensure_ascii=False).replace("<", "\\u003c")
-            barra_e = f'<span class="e" style="width:{pe}%"></span>' if futbol else ""
-            empate = f" · Empate <b>{pe}%</b>" if futbol else ""
-            pagina = f"""<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{titulo}</title>
-<meta name="description" content="{html.escape(desc)}">
-<link rel="canonical" href="{url}">
-<meta property="og:title" content="{titulo}"><meta property="og:description" content="{html.escape(desc)}"><meta property="og:type" content="website"><meta property="og:url" content="{url}">
-<script type="application/ld+json">{ld}</script>
-<style>body{{font-family:Segoe UI,Roboto,sans-serif;background:#090D16;color:#F8FAFC;margin:0;padding:24px}}.box{{max-width:720px;margin:auto;background:#111827;border:1px solid #F5B800;border-radius:14px;padding:24px}}h1{{color:#F5B800;font-size:1.3em}}.bar{{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:14px 0}}.l{{background:#00E676}}.e{{background:#FBBF24}}.v{{background:#FF0046}}.pick{{background:#161F33;padding:12px;border-radius:8px}}.lock{{color:#94A3B8}}a.btn{{display:inline-block;margin-top:14px;background:#F5B800;color:#000;font-weight:800;padding:10px 18px;border-radius:8px;text-decoration:none}}.pie{{color:#94A3B8;font-size:.8em;margin-top:18px}}</style>
-</head><body><div class="box">
-<h1>⚡ {away} vs {home}</h1>
-<p>📅 {fecha} · 🏆 {liga} · Estado: {estado}</p>
-<div class="bar"><span class="l" style="width:{pl}%"></span>{barra_e}<span class="v" style="width:{pv}%"></span></div>
-<p>Local <b>{pl}%</b>{empate} · Visitante <b>{pv}%</b> · Confianza IA <b>{pm}%</b></p>
-{cuerpo_pick}
-<a class="btn" href="{web}/?partido={quote(gid)}">Ver análisis completo en KromoScore</a>
-<p class="pie">© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. +18. Juega con responsabilidad.</p>
-</div></body></html>"""
-            return self._html(200, pagina, cache="public, s-maxage=300, stale-while-revalidate=600")
+            qs = parse_qs(urlparse(self.path).query)
+            fecha_raw = (qs.get("fecha") or [""])[0].strip()
+            fecha = fecha_raw or ahora().date().isoformat()
+            f = parsear_fecha(fecha) if FECHA_RE.match(fecha) else None
+            if f is None:
+                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"})
+
+            db = get_db()
+            dias = (f - ahora().date()).days
+            origen = "snapshot"
+            partidos = []
+            combinada_dia = None
+
+            snap = db.collection("snapshots").document(fecha).get()
+            if snap.exists:
+                snap_data = snap.to_dict() or {}
+                partidos = snap_data.get("partidos") or []
+                combinada_dia = snap_data.get("combinada_dia")
+                if not combinada_dia and dias >= 0:
+                    combinada_dia = _leer_combinada_fallback(db, fecha)
+            else:
+                origen = "matches"
+                partidos = _leer_coleccion_fecha(db, "matches", fecha)
+                if partidos and dias >= 0:
+                    combinada_dia = _leer_combinada_fallback(db, fecha)
+                if not partidos:
+                    origen = "historial"
+                    partidos = _leer_coleccion_fecha(db, "historial", fecha)
+
+            limpios = []
+            for item in partidos:
+                limpio_item = _sanear_partido(item)
+                if limpio_item:
+                    limpios.append(limpio_item)
+            limpios = _ordenar_partidos(limpios)
+
+            if not limpios:
+                cache = "public, s-maxage=30, stale-while-revalidate=60"
+            elif abs(dias) <= 1:
+                cache = "public, s-maxage=60, stale-while-revalidate=120"
+            elif dias < -1:
+                cache = "public, s-maxage=86400, stale-while-revalidate=3600"
+            else:
+                cache = "public, s-maxage=300, stale-while-revalidate=60"
+
+            payload = {
+                "ok": True,
+                "fecha": fecha,
+                "origen": origen,
+                "total": len(limpios),
+                "partidos": limpios,
+            }
+            if combinada_dia:
+                combinada_limpia = limpiar(combinada_dia)
+                if combinada_limpia:
+                    payload["combinada_dia"] = combinada_limpia
+
+            return self._json(200, payload, cache=cache)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return self._html(500, "<meta charset='utf-8'><p>Error temporal. Intenta de nuevo.</p>")
+            return self._json(500, {"ok": False, "error": "Error interno"})
