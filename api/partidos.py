@@ -1,179 +1,158 @@
-import os
+"""KromoScore · /api/partidos?fecha=YYYY-MM-DD (v2.1)
+Lee 1 documento (snapshots/<fecha>) y responde con caché de borde:
+miles de visitas = muy pocas lecturas de Firestore (0 llamadas a Gemini)."""
+import json
 import re
-import time
-import urllib.parse
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import sys
+import traceback
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
 
-from fuentes import (
-    DEPORTE_POR_LIGA,
-    NOMBRE_LIGA,
-    TZ_VZLA,
-    _clave_match,
-    _normalizar_texto,
-    obtener_partidos_y_contexto,
-)
+from google.cloud.firestore_v1.base_query import FieldFilter
+from comun import get_db, limpiar, ahora, parsear_fecha
 
-try:
-    import firebase_admin
-    from firebase_admin import credentials, firestore
-except Exception:
-    firebase_admin = None
-    firestore = None
+FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_DOCS_FALLBACK = 500
+ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
 
 
-def _crear_sesion_http() -> requests.Session:
-    s = requests.Session()
-    retry = Retry(
-        total=2,
-        backoff_factor=0.5,
-        status_forcelist=[429, 500, 502, 503, 504],
-        allowed_methods=["GET"],
+def _leer_coleccion_fecha(db, coleccion, fecha):
+    docs = list(
+        db.collection(coleccion)
+        .where(filter=FieldFilter("fecha", "==", fecha))
+        .limit(MAX_DOCS_FALLBACK)
+        .stream()
     )
-    adapter = HTTPAdapter(max_retries=retry)
-    s.mount("https://", adapter)
-    s.mount("http://", adapter)
-    s.headers.update({"User-Agent": "KromoScore-Partidos/7.4"})
-    return s
+    items = []
+    for d in docs:
+        x = d.to_dict() or {}
+        if not x.get("id"):
+            x["id"] = d.id
+        items.append(x)
+    return items
 
 
-HTTP = _crear_sesion_http()
-
-_CACHE_PARTIDOS: Dict[str, Tuple[float, Dict[str, Any]]] = {}
-
-
-def _init_firestore_lectura() -> Optional[Any]:
-    if not firebase_admin or not firestore:
+def _leer_combinada_fallback(db, fecha):
+    parlay_snap = db.collection("parlays_vip").document(fecha).get()
+    if not parlay_snap.exists:
         return None
-    if firebase_admin._apps:
-        return firestore.client()
-    sa_json = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-    try:
-        if sa_json:
-            cred = credentials.Certificate(json.loads(sa_json))
-            firebase_admin.initialize_app(cred)
-        else:
-            firebase_admin.initialize_app()
-        return firestore.client()
-    except Exception:
+    pdata = parlay_snap.to_dict() or {}
+    patas = pdata.get("patas") or []
+    if not patas:
         return None
-
-
-def _leer_partidos_firestore(db: Optional[Any], fecha_ve: str) -> List[Dict[str, Any]]:
-    if not db:
-        return []
-    salida: List[Dict[str, Any]] = []
-    try:
-        docs = db.collection("matches").where("fecha", "==", fecha_ve).stream()
-        for doc in docs:
-            d = doc.to_dict() or {}
-            d.setdefault("id", doc.id)
-            salida.append(d)
-    except Exception:
-        pass
-    return salida
-
-
-def _leer_historial_firestore(db: Optional[Any], limite: int = 7) -> List[Dict[str, Any]]:
-    if not db:
-        return []
-    filas: List[Dict[str, Any]] = []
-    try:
-        docs = db.collection("historial").order_by("fecha", direction=firestore.Query.DESCENDING).limit(limite).stream()
-        for doc in docs:
-            d = doc.to_dict() or {}
-            d.setdefault("fecha", doc.id)
-            filas.append(d)
-    except Exception:
-        try:
-            for doc in db.collection("historial").stream():
-                d = doc.to_dict() or {}
-                d.setdefault("fecha", doc.id)
-                filas.append(d)
-        except Exception:
-            pass
-    filas.sort(key=lambda x: str(x.get("fecha", "")))
-    return filas[-limite:]
-
-
-def _sanitizar_partido_publico(p: Dict[str, Any]) -> Dict[str, Any]:
-    copia = dict(p)
-    es_vip = bool(copia.get("es_vip"))
-    es_gratis = bool(copia.get("pick_gratis"))
-    if es_vip and not es_gratis:
-        copia["pick"] = ""
-        copia["pick_recomendado"] = ""
-        copia["tipo_mercado"] = ""
-        copia["marcador_estimado"] = ""
-        copia["edge_pct"] = None
-        copia["bloqueado_vip"] = True
-    else:
-        copia["bloqueado_vip"] = False
-    return copia
-
-
-def obtener_payload_partidos(fecha_arg: Optional[str] = None, forzar_refresco: bool = False) -> Dict[str, Any]:
-    ahora_ve = datetime.now(TZ_VZLA)
-    fecha_ve = fecha_arg or ahora_ve.strftime("%Y-%m-%d")
-    clave_cache = f"payload:{fecha_ve}"
-
-    if not forzar_refresco and clave_cache in _CACHE_PARTIDOS:
-        ts, cached = _CACHE_PARTIDOS[clave_cache]
-        if (time.time() - ts) < 120:
-            return cached
-
-    db = _init_firestore_lectura()
-    partidos_fs = _leer_partidos_firestore(db, fecha_ve)
-    historial_fs = _leer_historial_firestore(db, limite=7)
-
-    if partidos_fs:
-        publicos = [_sanitizar_partido_publico(p) for p in partidos_fs]
-        payload = {
-            "fecha": fecha_ve,
-            "total": len(publicos),
-            "partidos": publicos,
-            "historial": historial_fs,
-            "fuente": "firestore",
-        }
-        _CACHE_PARTIDOS[clave_cache] = (time.time(), payload)
-        return payload
-
-    partidos_vivo, _ = obtener_partidos_y_contexto(
-        fecha_yyyymmdd=fecha_ve.replace("-", ""),
-        incluir_historial_previo=True,
-    )
-
-    normalizados: List[Dict[str, Any]] = []
-    for idx, p in enumerate(partidos_vivo):
-        dep = p.get("deporte") or DEPORTE_POR_LIGA.get(p.get("liga", ""), "Fútbol")
-        sin_empate = dep.upper() in ("NBA", "MLB", "LVBP", "NHL", "NFL")
-        p_loc = 58 if not sin_empate else 56
-        p_emp = 0 if sin_empate else 22
-        p_vis = 100 - p_loc - p_emp
-        normalizados.append(
-            {
-                **p,
-                "deporte": dep,
-                "nombre_liga": p.get("nombre_liga") or NOMBRE_LIGA.get(p.get("liga", ""), p.get("liga", "")),
-                "prob_local": p_loc,
-                "prob_empate": p_emp,
-                "prob_visitante": p_vis,
-                "confianza_pct": max(p_loc, p_vis),
-                "pick_gratis": idx == 0,
-                "es_vip": False,
-                "bloqueado_vip": False,
-            }
-        )
-
-    payload = {
-        "fecha": fecha_ve,
-        "total": len(normalizados),
-        "partidos": normalizados,
-        "historial": historial_fs,
-        "fuente": "en_vivo_sin_ia",
+    jugadas_pub = []
+    for idx, p in enumerate(patas):
+        abierta = idx < 2
+        jugadas_pub.append({
+            "game_id": p.get("game_id", ""),
+            "sport": p.get("sport", ""),
+            "league": p.get("league", ""),
+            "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
+            "tipo_mercado": p.get("tipo_mercado", "GANAR") if abierta else "VIP",
+            "mercado": (p.get("pick") or p.get("mercado", "")) if abierta else "",
+            "prob": p.get("prob", 0),
+            "edge_pct": p.get("edge_pct", 0),
+        })
+    return {
+        "fecha": fecha,
+        "prob_promedio": pdata.get("prob_combinada", 0),
+        "jugadas": jugadas_pub,
     }
-    _CACHE_PARTIDOS[clave_cache] = (time.time(), payload)
-    return payload
+
+
+def _sanear_partido(item):
+    copia = dict(item)
+    copia.pop("actualizado_en", None)
+    if copia.get("es_vip") and not copia.get("pick_gratis"):
+        copia.pop("analisis", None)
+        copia.pop("marcador_estimado", None)
+        copia.pop("pick", None)
+        copia.pop("tipo_mercado", None)
+    return limpiar(copia)
+
+
+def _ordenar_partidos(lista):
+    return sorted(
+        lista,
+        key=lambda x: (
+            ORDEN_ESTADO.get(str(x.get("estado", "")).upper(), 3),
+            str(x.get("league", "")),
+            str(x.get("hora", "99:99")),
+            str(x.get("id", "")),
+        ),
+    )
+
+
+class handler(BaseHTTPRequestHandler):
+    def _json(self, code, payload, cache="no-store"):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        try:
+            qs = parse_qs(urlparse(self.path).query)
+            fecha_raw = (qs.get("fecha") or [""])[0].strip()
+            fecha = fecha_raw or ahora().date().isoformat()
+            f = parsear_fecha(fecha) if FECHA_RE.match(fecha) else None
+            if f is None:
+                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"})
+
+            db = get_db()
+            dias = (f - ahora().date()).days
+            origen = "snapshot"
+            partidos = []
+            combinada_dia = None
+
+            snap = db.collection("snapshots").document(fecha).get()
+            if snap.exists:
+                snap_data = snap.to_dict() or {}
+                partidos = snap_data.get("partidos") or []
+                combinada_dia = snap_data.get("combinada_dia")
+                if not combinada_dia and dias >= 0:
+                    combinada_dia = _leer_combinada_fallback(db, fecha)
+            else:
+                origen = "matches"
+                partidos = _leer_coleccion_fecha(db, "matches", fecha)
+                if partidos and dias >= 0:
+                    combinada_dia = _leer_combinada_fallback(db, fecha)
+                if not partidos:
+                    origen = "historial"
+                    partidos = _leer_coleccion_fecha(db, "historial", fecha)
+
+            limpios = []
+            for item in partidos:
+                limpio_item = _sanear_partido(item)
+                if limpio_item:
+                    limpios.append(limpio_item)
+            limpios = _ordenar_partidos(limpios)
+
+            if not limpios:
+                cache = "public, s-maxage=30, stale-while-revalidate=60"
+            elif abs(dias) <= 1:
+                cache = "public, s-maxage=60, stale-while-revalidate=120"
+            elif dias < -1:
+                cache = "public, s-maxage=86400, stale-while-revalidate=3600"
+            else:
+                cache = "public, s-maxage=300, stale-while-revalidate=60"
+
+            payload = {
+                "ok": True,
+                "fecha": fecha,
+                "origen": origen,
+                "total": len(limpios),
+                "partidos": limpios,
+            }
+            if combinada_dia:
+                combinada_limpia = limpiar(combinada_dia)
+                if combinada_limpia:
+                    payload["combinada_dia"] = combinada_limpia
+
+            return self._json(200, payload, cache=cache)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            return self._json(500, {"ok": False, "error": "Error interno"})
