@@ -1,5 +1,5 @@
 """
-KromoScore · backend/main.py · v7.1
+KromoScore · backend/main.py · v7.2
 - Cobertura ampliada (MAX_PARTIDOS_IA=28 por defecto) con cupo equilibrado por liga (incluyendo LVBP).
 - Evaluación automática de aciertos en GANAR, RL (-1.5/+1.5), SPREAD, OVER, UNDER y BTTS.
 - Selector Multi-Deporte VIP: garantiza los mejores picks de distintos deportes en `parlays_vip` y `combinada_dia`.
@@ -217,7 +217,7 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
         return "ACIERTO", "GANADOR"
     if prob_v == pm and gv > gl:
         return "ACIERTO", "GANADOR"
-    if prob_e == pm and gl == gv:
+    if prob_e > 0 and prob_e == pm and gl == gv:
         return "ACIERTO", "GANADOR"
     return "FALLO", "GANADOR"
 
@@ -434,7 +434,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-            f"https://api.the-odds-api.com/v4/sports/(https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
+            f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
             params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american"},
             timeout=12,
         )
@@ -458,7 +458,7 @@ def _consultar_apisports_mlb_fecha(fecha_str):
         return APISPORTS_CACHE[fecha_str]
     try:
         r = SESSION.get(
-            "[https://v1.baseball.api-sports.io/games](https://v1.baseball.api-sports.io/games)",
+            "https://v1.baseball.api-sports.io/games",
             headers={"x-apisports-key": APISPORTS_KEY},
             params={"date": fecha_str},
             timeout=12,
@@ -483,7 +483,6 @@ def _enriquecer_top_partidos(partidos):
         and (not SOLO_HOY_IA or p.get("fecha") == hoy_str)
     ]
 
-    # Selección round-robin por liga para garantizar cobertura multi-deporte (LVBP, MLB, NBA, Fútbol, NHL, NFL)
     por_liga = {}
     for p in candidatos:
         por_liga.setdefault(p.get("league", "Otros"), []).append(p)
@@ -869,12 +868,20 @@ def analizar_partido(partido):
     raise Exception(f"Falló IA {partido['game_id']} tras {MAX_REINTENTOS} intentos")
 
 
-def analisis_publico_de(analisis):
-    return {
+def analisis_publico_de(analisis, partido=None):
+    pub = {
         k: analisis[k]
         for k in ("seccion1_estadisticas", "seccion2_bajas", "jugadores_clave_evaluacion", "seccion3_tendencias")
         if k in analisis
     }
+    if isinstance(partido, dict):
+        if partido.get("datos_local"):
+            pub["datos_local"] = partido["datos_local"]
+        if partido.get("datos_visitante"):
+            pub["datos_visitante"] = partido["datos_visitante"]
+        if partido.get("h2h_reciente"):
+            pub["h2h_reciente"] = partido["h2h_reciente"]
+    return pub
 
 
 def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
@@ -1045,7 +1052,6 @@ def procesar_y_guardar(partido, modo):
     conf = p["nivel_confianza"]
     es_vip = conf == "ALTA" or pm >= UMBRAL_VIP
 
-    # Documento público: estadísticas, probabilidades y bajas/claves abiertas; pick y mercados bajo llave VIP
     datos_publicos = {
         "game_id": game_id,
         "sport": partido["sport"],
@@ -1067,7 +1073,7 @@ def procesar_y_guardar(partido, modo):
         "prob_empate": prob_e,
         "prob_visitante": prob_v,
         "edge_pct": p.get("edge_pct", 0),
-        "analisis_publico": analisis_publico_de(analisis),
+        "analisis_publico": analisis_publico_de(analisis, partido),
         "schema_version": SCHEMA_VERSION,
         "analisis_error": False,
         "intentos_ia": nuevo_intento,
@@ -1140,7 +1146,6 @@ def construir_parlay(fecha):
 
     legs = []
     deportes_usados = set()
-    # Fase 1: 1 pick estrella por deporte para máxima diversidad multi-deporte
     for d in elegibles:
         dep = (d.get("sport") or "").upper()
         if dep and dep not in deportes_usados:
@@ -1149,7 +1154,6 @@ def construir_parlay(fecha):
             if len(legs) >= 5:
                 break
 
-    # Fase 2: Rellenar hasta 5 con los siguientes mejores banqueros
     if len(legs) < 5:
         ids_ya = {x["game_id"] for x in legs}
         for d in elegibles:
@@ -1294,7 +1298,6 @@ def escribir_snapshots(combinadas_por_fecha=None):
                 continue
             x = {k: v for k, v in m.items() if k != "actualizado_en"}
             x["id"] = gid
-            # Seguridad extra: jamás exponer pick ni analisis completo en snapshot público si es VIP y no gratis
             if x.get("es_vip") and not x.get("pick_gratis"):
                 x.pop("analisis", None)
                 x.pop("pick", None)
@@ -1353,7 +1356,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.1 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.2 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
