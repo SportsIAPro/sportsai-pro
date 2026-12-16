@@ -43,14 +43,16 @@ class handler(BaseHTTPRequestHandler):
             liga = html.escape(str(d.get("league", "")))
             estado = html.escape(str(d.get("estado", "")))
             pl, pe, pv, pm = (entero(d.get(k)) for k in ("prob_local", "prob_empate", "prob_visitante", "prob_max"))
-            futbol = d.get("sport") == "FÚTBOL"
+            sport_up = str(d.get("sport", "")).upper()
+            futbol = any(k in sport_up for k in ("FÚTBOL", "FUTBOL", "SOCCER"))
             titulo = f"Pronóstico {away} vs {home} ({fecha}) - IA | KromoScore"
             partes = f"Local {pl}%" + (f", Empate {pe}%" if futbol else "") + f", Visitante {pv}%"
             desc = f"Análisis IA de {away} vs {home} ({fecha}): {partes}. Estadísticas y pronóstico deportivo."
-            abierto = (not d.get("es_vip")) or d.get("pick_gratis")
+            abierto = (not d.get("es_vip")) or bool(d.get("pick_gratis"))
             pick = ""
             if abierto:
-                pick = html.escape(str(((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", "")))
+                raw_pick = ((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado") or d.get("pick", "")
+                pick = html.escape(str(raw_pick))
             cuerpo_pick = (f'<p class="pick">🎯 Pick IA: <b>{pick}</b></p>' if pick else
                            '<p class="lock">🔒 El pick exacto y los mercados están en la Zona VIP. El porcentaje sí es público.</p>')
             url = f"{web}/partido/{quote(gid)}"
