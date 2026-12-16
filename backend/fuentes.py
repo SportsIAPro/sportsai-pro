@@ -1,5 +1,5 @@
 """
-KromoScore · backend/fuentes.py · v2.1
+KromoScore · backend/fuentes.py · v2.0
 LVBP (TheSportsDB id=5112) con:
 - Cascada inteligente de temporadas (2026-2027 -> 2026 -> 2025-2026) para que nunca quede vacío.
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
