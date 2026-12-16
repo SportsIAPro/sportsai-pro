@@ -1,10 +1,12 @@
 """
 KromoScore · backend/fuentes.py · v2.0
 LVBP (TheSportsDB id=5112) con:
+- Endpoint oficial completo (`https://www.thesportsdb.com/api/v1/json/3`).
 - Cascada inteligente de temporadas: prueba 2026-2027 -> 2026 -> 2025-2026 para garantizar cartelera activa.
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
 - Diferencial de carreras promedio, splits Local/Visita y H2H calculados sobre juegos reales.
+- JSON ultra-compacto sin claves vacías para minimizar tokens enviados a Gemini.
 """
 import logging
 from datetime import datetime, timezone, timedelta
