@@ -1,1019 +1,1995 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KromoScore IA — Pronósticos y Estadísticas Deportivas</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #0b0f17;
-      --surface: #111827;
-      --surface-2: #162033;
-      --border: rgba(255, 255, 255, 0.09);
-      --gold: #f59e0b;
-      --gold-light: #fcd34d;
-      --gold-border: rgba(245, 158, 11, 0.42);
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --green: #10b981;
-      --red: #ef4444;
-      --blue: #38bdf8;
-    }
+<meta name="google-site-verification" content="0Upm6NJvfmt0-lXqUoDy20ceguIqRHoPVpudzpERR5g" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070A0F">
+<title>KromoScore · Marcadores en Vivo, Banqueros y Pronósticos IA</title>
+<meta name="description" content="Estadísticas reales, acierto verificado, banqueros +75% y la combinada IA del día para tus parleys de fútbol, NBA, MLB, LVBP, NHL y NFL.">
+<link rel="canonical" href="https://kromoscore.vercel.app/">
+<meta property="og:title" content="KromoScore · Pronósticos IA para tus parleys">
+<meta property="og:description" content="Tendencias reales, porcentajes de acierto verificados y una combinada nueva cada día.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kromoscore.vercel.app/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23F5B800'/%3E%3Ctext x='50' y='72' font-size='62' text-anchor='middle'%3E⚡%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070A0F;
+  --top:#0B0F17;
+  --panel:#0E131D;
+  --card:#131A27;
+  --card2:#192233;
+  --border:#1F2A3D;
+  --border-soft:#161E2C;
+  --text:#F8FAFC;
+  --muted:#8E9BAE;
+  --gold:#F5B800;
+  --gold-hover:#FFCA28;
+  --gold-ink:#140E00;
+  --green:#10B981;
+  --teal:#14B8A6;
+  --red:#F43F5E;
+  --cyan:#38BDF8;
+  --shadow-gold:0 10px 30px -8px rgba(245,184,0,.28);
+  --shadow-card:0 16px 40px -12px rgba(0,0,0,.65);
+  --skel1:#111722;
+  --skel2:#1A2333;
+  --radius:16px;
+  --radius-sm:11px;
+  --font-sans:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-display:'Barlow Condensed','Inter',system-ui,sans-serif;
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+body.light{
+  --bg:#F4F6F9;
+  --top:#FFFFFF;
+  --panel:#FFFFFF;
+  --card:#F8FAFC;
+  --card2:#EEF2F6;
+  --border:#DCE3EC;
+  --border-soft:#E8EDF3;
+  --text:#090D16;
+  --muted:#5B687A;
+  --gold:#D99B00;
+  --gold-hover:#B88200;
+  --gold-ink:#140E00;
+  --green:#059669;
+  --teal:#0D9488;
+  --red:#E11D48;
+  --cyan:#0284C7;
+  --shadow-gold:0 10px 25px -8px rgba(217,155,0,.22);
+  --shadow-card:0 12px 30px -10px rgba(15,23,42,.08);
+  --skel1:#E6EBF1;
+  --skel2:#D8E0E9;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth}
+html,body{overflow-x:hidden;max-width:100vw}
+body{font-family:var(--font-sans);font-size:15px;background:var(--bg);color:var(--text);line-height:1.5;min-height:100vh;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;transition:background .2s,color .2s}
+body.modal-open{overflow:hidden}
+button,input,select{font-family:inherit}
+button{color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.hidden{display:none!important}
+.ico{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.num{font-variant-numeric:tabular-nums}
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif; }
-    body { background: var(--bg); min-height: 100vh; overflow-x: hidden; line-height: 1.5; }
-    a { color: inherit; text-decoration: none; }
-    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
-    img { display: block; max-width: 100%; }
+.net-bar{background:var(--red);color:#fff;text-align:center;font-size:13px;font-weight:700;padding:7px 12px;letter-spacing:.3px}
 
-    .container { max-width: 1220px; margin: 0 auto; padding: 0 20px; }
+/* ---------- Header ---------- */
+.nav{background:color-mix(in srgb,var(--top) 88%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:120}
+.nav-in{max-width:1280px;margin:0 auto;height:66px;padding:0 20px;display:flex;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;text-decoration:none}
+.brand-mark{width:36px;height:36px;border-radius:10px;background:var(--gold);color:var(--gold-ink);display:inline-flex;align-items:center;justify-content:center;flex:none;box-shadow:var(--shadow-gold)}
+.brand-mark svg{width:20px;height:20px;fill:currentColor;stroke:none}
+.brand-title{font-family:var(--font-display);font-size:24px;font-weight:800;letter-spacing:.4px;white-space:nowrap;color:var(--text);line-height:1;text-transform:uppercase}
+.brand-title span{color:var(--gold)}
+.ia-pill{font-size:10px;font-weight:800;letter-spacing:.16em;color:var(--gold);border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);background:color-mix(in srgb,var(--gold) 10%,transparent);padding:2px 6px;border-radius:5px;text-transform:uppercase}
+.live-badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-left:4px;white-space:nowrap}
+.dot{width:7px;height:7px;background:var(--red);border-radius:50%;animation:pulse 1.4s infinite;flex:none}
 
-    /* HEADER */
-    .topbar {
-      position: sticky; top: 0; z-index: 90;
-      background: rgba(11, 15, 23, 0.92);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-    }
-    .topbar-inner {
-      display: flex; align-items: center; justify-content: space-between;
-      height: 64px; gap: 14px;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 19px; letter-spacing: 0.02em; }
-    .brand-badge {
-      font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px;
-      background: rgba(245, 158, 11, 0.15); color: var(--gold-light); border: 1px solid var(--gold-border);
-    }
-    .nav-menu { display: flex; gap: 20px; font-size: 13px; font-weight: 600; color: var(--muted); }
-    .nav-menu a:hover { color: #fff; }
-    .nav-btns { display: flex; align-items: center; gap: 8px; }
+.top-links{margin-left:auto;display:flex;align-items:center;gap:4px}
+.mtab{background:transparent;border:none;border-radius:9px;padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+.mtab:hover{background:var(--card);color:var(--text)}
+.mtab.on{background:var(--card2);color:var(--text)}
+.mtab .fav-cnt{background:var(--gold);color:var(--gold-ink);font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px}
 
-    .btn-gold {
-      background: linear-gradient(180deg, var(--gold-light), var(--gold));
-      color: #090d16; font-weight: 800; border-radius: 9px; padding: 9px 16px;
-      font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    }
-    .btn-gold:hover { filter: brightness(1.06); }
-    .btn-ghost {
-      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-      color: var(--text); font-weight: 600; border-radius: 9px; padding: 9px 14px;
-      font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    }
-    .btn-ghost:hover { background: rgba(255,255,255,0.1); }
-    .vip-pill {
-      background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.4);
-      color: #6ee7b7; padding: 7px 12px; border-radius: 9px; font-size: 12px; font-weight: 800;
-    }
+.nav-actions{display:flex;align-items:center;gap:6px;flex:none}
+.btn-icon{background:transparent;color:var(--muted);border:1px solid var(--border);width:36px;height:36px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all .15s}
+.btn-icon:hover{border-color:var(--gold);color:var(--text);background:var(--card)}
+.btn-icon.sound-on{color:var(--green);border-color:color-mix(in srgb,var(--green) 40%,transparent)}
+.btn-vip-top{background:var(--gold);color:var(--gold-ink);border:none;padding:0 15px;height:38px;border-radius:9px;font-weight:800;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;box-shadow:var(--shadow-gold);transition:all .15s;white-space:nowrap}
+.btn-vip-top:hover{background:var(--gold-hover);transform:translateY(-1px)}
 
-    /* SECCIONES */
-    section { padding: 44px 0; border-bottom: 1px solid var(--border); }
-    .sec-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
-    .sec-title { font-size: 26px; font-weight: 900; }
-    .sec-sub { font-size: 13px; color: var(--muted); }
+.mob-tabs{display:none;border-top:1px solid var(--border-soft);background:var(--top);overflow-x:auto;scrollbar-width:none;padding:4px 10px;gap:4px}
+.mob-tabs::-webkit-scrollbar{display:none}
+@media(max-width:960px){
+  .top-links{display:none}
+  .nav-actions{margin-left:auto}
+  .mob-tabs{display:flex}
+  .mob-tabs .mtab{flex:1;justify-content:center;padding:8px 8px;font-size:12.5px}
+}
+@media(max-width:560px){
+  .live-badge,.ia-pill{display:none}
+  .nav-in{padding:0 12px;height:58px}
+  .brand-title{font-size:21px}
+}
 
-    /* HERO & KPIs */
-    .hero-top { display: grid; grid-template-columns: 1.3fr 0.7fr; gap: 24px; align-items: center; margin-bottom: 24px; }
-    .hero-h1 { font-size: clamp(32px, 4.5vw, 48px); font-weight: 900; line-height: 1.08; margin-bottom: 10px; }
-    .hero-h1 span { color: var(--gold-light); }
-    .hero-p { color: var(--muted); font-size: 15px; max-width: 580px; margin-bottom: 18px; }
-    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.85)}}
+@keyframes goalBlink{0%,100%{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}50%{background:color-mix(in srgb,var(--green) 45%,transparent);color:var(--text)}}
+@keyframes favAlertGlow{0%,100%{box-shadow:0 0 0 0 transparent;border-color:var(--green)}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--gold) 28%,transparent);border-color:var(--gold)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.goal-flash{animation:goalBlink .85s ease-in-out 6;border-radius:6px;padding:0 5px}
+.m.fav-goal-alert{animation:favAlertGlow 1.1s ease-in-out 5;background:color-mix(in srgb,var(--green) 8%,var(--panel))}
 
-    .hero-highlight {
-      background: var(--surface); border: 1px solid var(--gold-border); border-radius: 14px; padding: 18px;
-    }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px 16px; }
-    .kpi-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .kpi-num { font-size: 28px; font-weight: 900; color: #fff; margin-top: 2px; }
-    .kpi-note { font-size: 12px; color: var(--muted); }
+/* ---------- Buttons ---------- */
+.btn{background:var(--gold);color:var(--gold-ink);border:none;padding:0 20px;border-radius:11px;font-weight:800;cursor:pointer;font-size:13.5px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:all .15s;white-space:nowrap;text-decoration:none;text-transform:uppercase;letter-spacing:.04em}
+.btn:hover:not(:disabled){background:var(--gold-hover);transform:translateY(-1px)}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.6;cursor:wait}
+.btn2{background:var(--card);color:var(--text);border:1px solid var(--border);padding:0 15px;border-radius:11px;font-weight:600;cursor:pointer;font-size:13.5px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;transition:all .15s;white-space:nowrap}
+.btn2:hover{border-color:color-mix(in srgb,var(--gold) 55%,transparent);color:var(--gold)}
+.btn-sm{background:var(--card2);color:var(--text);border:1px solid var(--border);padding:0 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:30px;transition:all .15s;flex:none}
+.btn-sm:hover{border-color:var(--gold);color:var(--gold)}
 
-    /* COMBINADA DEL DÍA */
-    .combo-layout { display: grid; grid-template-columns: 1.4fr 0.6fr; gap: 20px; align-items: start; }
-    .combo-rows { display: flex; flex-direction: column; gap: 10px; }
-    .combo-row {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      padding: 13px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
-      cursor: pointer; transition: border-color 0.18s;
-    }
-    .combo-row:hover { border-color: var(--gold-border); }
-    .combo-box {
-      background: var(--surface-2); border: 1px solid var(--gold-border); border-radius: 14px; padding: 20px;
-    }
+/* ---------- HERO EDITORIAL ---------- */
+.hero-sec{position:relative;overflow:hidden;border-bottom:1px solid var(--border);background:radial-gradient(circle at 75% 25%, #162033 0%, var(--bg) 65%)}
+.hero-bg{position:absolute;inset:0;pointer-events:none}
+.hero-bg img{width:100%;height:100%;object-fit:cover;opacity:.38}
+body.light .hero-bg img{opacity:.14}
+.hero-grad1{position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 18%,color-mix(in srgb,var(--bg) 84%,transparent) 55%,color-mix(in srgb,var(--bg) 35%,transparent) 100%)}
+.hero-grad2{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 4%,transparent 50%,color-mix(in srgb,var(--bg) 55%,transparent) 100%)}
+.hero-grid-pattern{position:absolute;inset:0;opacity:.14;background-image:linear-gradient(to right,rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.07) 1px,transparent 1px);background-size:44px 44px}
+.hero-in{position:relative;max-width:1280px;margin:0 auto;padding:44px 20px 42px;display:grid;grid-template-columns:1.18fr .82fr;gap:40px;align-items:center}
+@media(max-width:960px){.hero-in{grid-template-columns:1fr;padding:30px 16px 28px;gap:26px}}
+.hero-h1{font-family:var(--font-display);font-size:clamp(2.65rem,6.5vw,4.9rem);font-weight:800;text-transform:uppercase;line-height:.9;letter-spacing:-.01em;color:var(--text)}
+.hero-h1 span{display:block;font-style:italic;color:var(--gold)}
+.hero-p{margin-top:18px;max-width:540px;font-size:16px;line-height:1.6;color:var(--muted)}
+.hero-ctas{margin-top:24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.hero-ctas .btn{min-height:48px;padding:0 24px;box-shadow:var(--shadow-gold)}
+.hero-ctas .btn2{min-height:48px;padding:0 22px;background:color-mix(in srgb,var(--card) 75%,transparent);backdrop-filter:blur(8px)}
+.hero-trust{margin-top:20px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-weight:500}
+.hero-trust svg{color:var(--gold);flex:none}
+.hero-cov{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.15em;color:color-mix(in srgb,var(--muted) 80%,transparent);text-transform:uppercase}
 
-    /* FILTROS & CARTELERA */
-    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-    .pill {
-      padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
-    }
-    .pill.active { background: var(--gold); color: #090d16; border-color: var(--gold); }
+.hero-card{background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid color-mix(in srgb,var(--gold) 28%,var(--border));border-radius:20px;padding:22px;backdrop-filter:blur(18px);box-shadow:var(--shadow-card);animation:fadeUp .4s ease}
+.hc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hc-badge{background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--gold);font-size:10.5px;font-weight:800;letter-spacing:.15em;padding:4px 9px;border-radius:6px;text-transform:uppercase}
+.hc-live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.hc-match{margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hc-team{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;min-width:0}
+.hc-team img{width:48px;height:48px;object-fit:contain}
+.hc-team span{font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.hc-vs{font-family:var(--font-display);font-size:16px;font-weight:800;color:var(--muted);letter-spacing:.1em}
+.hc-prob-box{margin-top:20px}
+.hc-prob-row{display:flex;justify-content:space-between;align-items:flex-end}
+.hc-prob-lbl{font-size:11px;font-weight:700;letter-spacing:.15em;color:var(--muted);text-transform:uppercase}
+.hc-prob-val{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:1;color:var(--gold)}
+.hc-bar{margin-top:8px;height:6px;border-radius:999px;background:var(--card2);overflow:hidden}
+.hc-bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--gold),var(--green));transition:width .5s ease}
+.hc-desc{margin-top:12px;font-size:13px;line-height:1.5;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hc-btn{margin-top:16px;width:100%;min-height:42px;border-radius:10px;border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold);font-size:13.5px;font-weight:700;cursor:pointer;transition:all .15s}
+.hc-btn:hover{background:color-mix(in srgb,var(--gold) 22%,transparent)}
 
-    .fav-strip {
-      display: none; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-      background: rgba(245,158,11,0.1); border: 1px solid var(--gold-border); border-radius: 10px;
-      padding: 10px 14px; margin-bottom: 16px; font-size: 13px;
-    }
-    .fav-strip.show { display: flex; }
+.kpi-strip{position:relative;border-top:1px solid var(--border);background:color-mix(in srgb,var(--top) 78%,transparent);backdrop-filter:blur(10px)}
+.kpi-grid{max-width:1280px;margin:0 auto;padding:0 20px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+@media(max-width:760px){.kpi-grid{grid-template-columns:repeat(2,1fr);padding:0 16px}}
+.kpi-item{padding:20px 4px}
+.kpi-item dt{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.kpi-item dd{font-family:var(--font-display);font-size:32px;font-weight:800;line-height:1;color:var(--text);margin-top:6px}
+.kpi-item p{font-size:12px;color:var(--muted);margin-top:5px}
 
-    .matches-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .m-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-      padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
-      cursor: pointer; transition: transform 0.15s, border-color 0.15s;
-    }
-    .m-card:hover { transform: translateY(-2px); border-color: var(--gold-border); }
-    .m-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--muted); }
-    .m-team { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin-top: 8px; }
-    .m-team img { width: 22px; height: 22px; object-fit: contain; }
-    .m-score { margin-left: auto; font-weight: 900; color: var(--gold-light); }
-    .m-pick {
-      border-radius: 9px; padding: 9px 11px; font-size: 12px; font-weight: 700;
-      display: flex; justify-content: space-between; align-items: center;
-    }
-    .m-pick.open { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #6ee7b7; }
-    .m-pick.vip { background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); color: var(--gold-light); }
+/* ---------- SECCIONES EDITORIALES ---------- */
+.sec-block{border-bottom:1px solid var(--border);padding:52px 20px}
+.sec-block.alt{background:color-mix(in srgb,var(--panel) 45%,var(--bg))}
+@media(max-width:640px){.sec-block{padding:36px 14px}}
+.sec-in{max-width:1280px;margin:0 auto}
+.sec-hdr{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:28px}
+.sec-h2{font-family:var(--font-display);font-size:clamp(2rem,4.5vw,3.1rem);font-weight:800;text-transform:uppercase;line-height:.94;color:var(--text)}
+.sec-h2 span{font-style:italic;color:var(--gold)}
+.sec-sub{margin-top:10px;max-width:620px;font-size:15px;color:var(--muted);line-height:1.55}
 
-    /* GRÁFICOS HISTORIAL 7D (BARRAS + LÍNEA SVG) */
-    .charts-2col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; margin-bottom: 18px; }
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
-    .bar-chart { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; align-items: end; height: 150px; padding-top: 18px; }
-    .bar-item { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
-    .bar-rect { width: 100%; max-width: 36px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--gold-light), var(--gold)); min-height: 10px; }
+/* ---------- COMBINADA IA DEL DÍA ---------- */
+.combo-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:22px;align-items:stretch}
+@media(max-width:960px){.combo-grid{grid-template-columns:1fr}}
+.combo-list{background:color-mix(in srgb,var(--panel) 85%,transparent);border:1px solid var(--border);border-radius:18px;overflow:hidden;list-style:none}
+.combo-leg{padding:16px 20px;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;transition:background .15s}
+.combo-leg:last-child{border-bottom:none}
+.combo-leg:hover{background:var(--card)}
+.cl-logos{display:flex;align-items:center;gap:6px;flex:none}
+.cl-logos img{width:30px;height:30px;object-fit:contain}
+.cl-mid{min-width:0;flex:1}
+.cl-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cl-sport{font-size:10.5px;font-weight:700;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+.cl-tag{font-size:10px;font-weight:800;letter-spacing:.12em;padding:2px 7px;border-radius:5px;text-transform:uppercase}
+.cl-tag.gold{background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--gold)}
+.cl-tag.vip{background:var(--card2);color:var(--muted)}
+.cl-teams{margin-top:4px;font-size:14.5px;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-mkt{margin-top:2px;font-size:13px;color:var(--green);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-mkt.locked{color:var(--muted);font-style:italic;font-weight:400}
+.cl-right{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.cl-pct{font-family:var(--font-display);font-size:26px;font-weight:800;line-height:1;color:var(--gold)}
+.cl-open{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.cl-lock-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);background:var(--card);padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:var(--muted)}
 
-    .audit-list { display: flex; flex-direction: column; gap: 8px; }
-    .audit-item {
-      background: rgba(255,255,255,0.025); border: 1px solid var(--border); border-radius: 9px;
-      padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px;
-    }
+.combo-side{border-radius:18px;border:1px solid color-mix(in srgb,var(--gold) 32%,var(--border));background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 14%,var(--panel)) 0%,var(--panel) 100%);padding:26px;display:flex;flex-direction:column;justify-content:space-between;gap:20px}
+.cs-kicker{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--gold);text-transform:uppercase}
+.cs-big{font-family:var(--font-display);font-size:64px;font-weight:800;line-height:.95;color:var(--text);margin-top:10px}
+.cs-lbl{font-size:14px;color:var(--muted);margin-top:6px}
+.cs-rows{margin-top:22px;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--border-soft);padding-top:16px}
+.cs-row{display:flex;justify-content:space-between;font-size:13.5px}
+.cs-row span:first-child{color:var(--muted)}
+.cs-row span:last-child{font-weight:700;color:var(--text)}
+.cs-note{margin-top:16px;font-size:12px;color:var(--muted);line-height:1.5}
 
-    /* NOTICIAS */
-    .news-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .news-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+/* ---------- CARTELERA & LAYOUT PRINCIPAL ---------- */
+.sport-bar{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:8px 10px;margin-bottom:14px}
+.pills{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.pills::-webkit-scrollbar{display:none}
+.pill{background:var(--card);color:var(--muted);border:1px solid transparent;padding:0 14px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;min-height:36px;transition:all .15s;user-select:none}
+.pill:hover{color:var(--text);border-color:var(--border)}
+.pill b{font-size:11.5px;opacity:.75}
+.pill.on{background:var(--gold);color:var(--gold-ink)}
+.pill.on b{color:var(--gold-ink);opacity:.85}
+.subnav{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft);display:flex;flex-direction:column;gap:6px}
+.sub-row{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none}
+.sub-lbl{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;min-width:58px;letter-spacing:.08em}
+.sub-chip{background:transparent;border:1px solid var(--border);color:var(--muted);padding:0 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:30px;display:inline-flex;align-items:center;gap:4px}
+.sub-chip.on{background:var(--gold);color:var(--gold-ink);border-color:var(--gold);font-weight:700}
 
-    /* ZONA VIP Y PAGO */
-    .vip-layout { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 24px; align-items: start; }
-    .plan-card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      padding: 14px 16px; display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 10px; cursor: pointer;
-    }
-    .plan-card.active, .plan-card:hover { border-color: var(--gold); background: rgba(245,158,11,0.08); }
-    .form-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-    .f-group { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
-    .f-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
-    .f-inp, .f-sel, .f-txt {
-      background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
-      padding: 10px 12px; color: #fff; font-size: 13px; width: 100%;
-    }
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:22px;align-items:start}
+@media(max-width:1024px){.layout{grid-template-columns:1fr}}
+.main-col,.side-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media(min-width:1025px){.side-col{position:sticky;top:82px}}
 
-    /* MODAL 4 PESTAÑAS */
-    .modal-bg {
-      position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.78);
-      backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; padding: 16px;
-    }
-    .modal-bg.open { display: flex; }
-    .modal-box {
-      width: 100%; max-width: 780px; background: var(--surface); border: 1px solid var(--gold-border);
-      border-radius: 16px; overflow: hidden; max-height: 90vh; display: flex; flex-direction: column;
-    }
-    .modal-head { padding: 18px 20px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
-    .modal-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); background: #0e1524; }
-    .m-tab { padding: 11px 8px; font-size: 11px; font-weight: 800; color: var(--muted); border-bottom: 2px solid transparent; }
-    .m-tab.active { color: var(--gold-light); border-bottom-color: var(--gold); }
-    .modal-body { padding: 20px; overflow-y: auto; }
+.controls{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.filters{display:flex;gap:4px;background:var(--bg);border-radius:10px;padding:4px;overflow-x:auto;scrollbar-width:none}
+.tab{flex:1;background:transparent;border:none;color:var(--muted);padding:0 12px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all .15s}
+.tab:hover{color:var(--text)}
+.tab.on{background:var(--gold);color:var(--gold-ink);box-shadow:0 2px 10px rgba(245,184,0,.25)}
+.ctrl-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fecha{display:flex;align-items:center;gap:4px}
+.fecha button,.fecha input{background:var(--card);border:1px solid var(--border);color:var(--text);padding:0 10px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;color-scheme:dark;min-height:38px}
+body.light .fecha button,body.light .fecha input{color-scheme:light}
+.fecha #fPrev,.fecha #fNext{width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.f-lbl{font-family:var(--font-display);font-size:14px;color:var(--gold);font-weight:800;padding:0 6px;letter-spacing:.08em}
+.search-wrap{position:relative;display:flex;align-items:center;flex:1;min-width:190px}
+.search-wrap .ico{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+.q{background:var(--card);border:1px solid var(--border);color:var(--text);padding:0 34px;border-radius:9px;font-size:14px;outline:none;width:100%;min-height:38px}
+.q:focus{border-color:var(--gold)}
+.q-clear{position:absolute;right:7px;background:var(--card2);border:none;color:var(--muted);width:22px;height:22px;border-radius:50%;font-size:11px;cursor:pointer}
 
-    .cmp-row { margin-bottom: 12px; }
-    .cmp-lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
-    .cmp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; height: 7px; }
-    .cmp-l { background: rgba(255,255,255,0.08); border-radius: 999px; display: flex; justify-content: flex-end; overflow: hidden; }
-    .cmp-r { background: rgba(255,255,255,0.08); border-radius: 999px; display: flex; justify-content: flex-start; overflow: hidden; }
-    .cmp-fl { background: #f87171; height: 100%; }
-    .cmp-fr { background: #38bdf8; height: 100%; }
+/* Scoreboard Cards */
+.day-header-banner{font-family:var(--font-display);font-size:14px;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin:2px 2px 8px;display:flex;justify-content:space-between}
+.lg{margin-bottom:12px;border-radius:16px;overflow:hidden;border:1px solid var(--border);background:var(--panel)}
+.lg.pinned{border-color:color-mix(in srgb,var(--gold) 50%,var(--border))}
+.lh{background:var(--card);padding:11px 16px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;gap:8px;user-select:none}
+.lh-sub{display:block;font-size:10.5px;color:var(--gold);font-weight:800;text-transform:uppercase;letter-spacing:.12em}
+.lh-title{display:block;font-size:14.5px;font-weight:700;color:var(--text)}
+.lh-r{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.pin{font-size:14px;opacity:.45;padding:4px;border-radius:8px;cursor:pointer;filter:grayscale(1)}
+.pin:hover,.pin.on{opacity:1;filter:none;background:var(--card2)}
+.lg.pl .m{display:none}
 
-    footer { padding: 32px 0; font-size: 12px; color: var(--muted); text-align: center; }
+.m{padding:13px 16px;border-top:1px solid var(--border-soft);cursor:pointer;transition:background .15s;position:relative}
+.m:hover{background:var(--card)}
+.m.vip::before,.m.gr::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0}
+.m.vip::before{background:var(--gold)}
+.m.gr::before{background:var(--green)}
+.g{display:grid;grid-template-columns:76px minmax(0,1fr) auto 32px;align-items:center;gap:12px}
+.rhs{order:-1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;border-right:1px solid var(--border-soft);padding-right:10px;align-self:stretch}
+.t{font-size:12.5px;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+.t.l{color:var(--red);animation:pulse 1.5s infinite}
+.t.f{color:var(--muted)}
+.tm{display:flex;flex-direction:column;gap:7px;min-width:0}
+.tl{display:flex;align-items:center;gap:9px;font-size:14.5px;font-weight:600;min-width:0}
+.tl span:first-child{display:flex;align-items:center;gap:9px;min-width:0}
+.tl span:first-child span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.esc{width:21px;height:21px;object-fit:contain;flex:none}
+.flag-rnd{width:21px;height:21px;object-fit:cover;border-radius:50%;border:1px solid var(--border);flex:none}
+.flag-hero{width:56px;height:56px;object-fit:cover;border-radius:50%;border:2px solid var(--border);flex:none}
+.center-score-box{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:7px;min-width:26px;font-family:var(--font-display);font-weight:800;font-size:20px;line-height:1.2;color:var(--text)}
+.center-score-box>span:nth-child(2){display:none}
+.center-score-box.l{color:var(--red)}
+.bd{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.b{padding:1px 7px;border-radius:5px;font-weight:800;font-size:10.5px;white-space:nowrap;letter-spacing:.04em}
+.bv{background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--gold)}
+.bg{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.VERDE{background:var(--green);color:#04140A}
+.AMBAR{background:var(--gold);color:var(--gold-ink)}
+.GRIS{background:var(--card2);color:var(--text)}
+.hit{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
+.miss{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+.star{font-size:20px;color:var(--muted);text-align:center;user-select:none;min-width:32px;min-height:38px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px}
+.star:hover{color:var(--text);transform:scale(1.1)}
+.star.on{color:var(--gold)}
+.m-foot{margin-top:10px;padding-top:9px;padding-left:88px;border-top:1px dashed var(--border-soft);display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+.m-insight{color:var(--muted);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media(max-width:640px){.g{grid-template-columns:64px minmax(0,1fr) auto 28px;gap:8px}.m-foot{padding-left:0}}
 
-    .toast {
-      position: fixed; bottom: 20px; right: 20px; z-index: 300;
-      background: var(--surface-2); border: 1px solid var(--gold-border); color: #fff;
-      padding: 12px 16px; border-radius: 10px; font-size: 13px; font-weight: 600;
-      opacity: 0; transform: translateY(16px); transition: all 0.22s ease; pointer-events: none;
-    }
-    .toast.show { opacity: 1; transform: translateY(0); }
+/* Sidebar Cards */
+.side-card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px}
+.side-card h3{font-family:var(--font-display);font-size:17px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--text);margin-bottom:10px}
+.b-card{background:var(--card);border:1px solid var(--border-soft);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;transition:border-color .15s}
+.b-card:hover{border-color:var(--gold)}
+.b-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);font-weight:600;margin-bottom:6px}
+.b-prob{color:var(--gold);font-weight:800}
+.b-team{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;font-weight:600;margin-bottom:4px}
+.b-team-l{display:flex;align-items:center;gap:7px;min-width:0}
+.b-stat{font-size:12px;color:var(--green);font-weight:600;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-    @media (max-width: 900px) {
-      .hero-top, .combo-layout, .charts-2col, .vip-layout { grid-template-columns: 1fr; }
-      .matches-grid, .news-grid { grid-template-columns: repeat(2, 1fr); }
-      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-      .nav-menu { display: none; }
-    }
-    @media (max-width: 580px) {
-      .matches-grid, .news-grid, .form-row2 { grid-template-columns: 1fr; }
-    }
-  </style>
+/* ---------- PICK GRATIS EDITORIAL ---------- */
+.free-editorial{display:grid;grid-template-columns:.92fr 1.08fr;gap:42px;align-items:center}
+@media(max-width:900px){.free-editorial{grid-template-columns:1fr;gap:24px}}
+.free-img-card{position:relative;border-radius:20px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow-card);background:linear-gradient(135deg,#13251D,#0B101A);min-height:260px}
+.free-img-card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.free-img-ov{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 6%,rgba(7,10,15,.25) 60%,transparent 100%)}
+.free-img-cap{position:absolute;left:22px;right:22px;bottom:20px}
+.free-img-cap span{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--gold);text-transform:uppercase}
+.free-img-cap p{font-family:var(--font-display);font-size:28px;font-weight:800;text-transform:uppercase;color:#fff;line-height:1;margin-top:4px}
+
+.free-pick-card{margin-top:22px;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px}
+.fpc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fpc-badge{background:color-mix(in srgb,var(--teal) 16%,transparent);color:var(--teal);font-size:10.5px;font-weight:800;letter-spacing:.15em;padding:4px 9px;border-radius:6px;text-transform:uppercase}
+.fpc-meta{font-size:11.5px;font-weight:700;letter-spacing:.12em;color:var(--muted)}
+.fpc-mid{margin-top:18px;display:flex;align-items:center;gap:14px}
+.fpc-logos{display:flex;align-items:center;gap:6px;flex:none}
+.fpc-logos img{width:40px;height:40px;object-fit:contain}
+.fpc-pct{margin-left:auto;font-family:var(--font-display);font-size:36px;font-weight:800;color:var(--gold);line-height:1}
+
+/* ---------- ZONA VIP EDITORIAL & PLANES ---------- */
+.vip-hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:36px;align-items:center}
+@media(max-width:900px){.vip-hero-grid{grid-template-columns:1fr}}
+.vip-perks{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:600px){.vip-perks{grid-template-columns:1fr}}
+.vip-perk{display:flex;align-items:flex-start;gap:9px;font-size:14px;color:var(--text);font-weight:500}
+.vip-perk svg{color:var(--gold);flex:none;margin-top:2px}
+.vip-art-card{position:relative;border-radius:20px;overflow:hidden;border:1px solid color-mix(in srgb,var(--gold) 30%,var(--border));max-height:340px;min-height:240px;background:linear-gradient(135deg,#251D0D,#0B101A)}
+.vip-art-card img{width:100%;height:340px;object-fit:cover;opacity:.82;display:block}
+.vip-art-ov{position:absolute;inset:0;background:linear-gradient(0deg,var(--bg) 8%,rgba(7,10,15,.35) 65%,transparent 100%)}
+.vip-art-cap{position:absolute;left:22px;bottom:20px}
+
+.plans-grid{margin-top:34px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:820px){.plans-grid{grid-template-columns:1fr}}
+.plan-card{position:relative;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:24px;text-align:left;cursor:pointer;transition:all .15s}
+.plan-card:hover{border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
+.plan-card.selected{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 9%,var(--panel));box-shadow:var(--shadow-gold)}
+.plan-ribbon{position:absolute;top:18px;right:18px;background:var(--gold);color:var(--gold-ink);font-size:10px;font-weight:800;letter-spacing:.12em;padding:3px 8px;border-radius:6px;text-transform:uppercase}
+.plan-days{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.plan-name{font-size:15px;font-weight:700;color:var(--text);margin-top:4px}
+.plan-price{font-family:var(--font-display);font-size:42px;font-weight:800;line-height:1;color:var(--text);margin-top:16px}
+.plan-price span{font-size:14px;font-weight:600;color:var(--muted)}
+.plan-desc{font-size:13px;color:var(--muted);margin-top:10px}
+.plan-radio{margin-top:18px;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.plan-card.selected .plan-radio{color:var(--gold)}
+
+.vip-pay-bar{margin-top:20px;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:18px}
+.pay-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pay-chip{background:var(--bg);border:1px solid var(--border);padding:6px 12px;border-radius:9px;font-size:13px;font-weight:600;color:var(--text)}
+
+/* ---------- GUÍA DE 4 PASOS ---------- */
+.steps-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+@media(max-width:960px){.steps-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:540px){.steps-grid{grid-template-columns:1fr}}
+.step-card{position:relative;overflow:hidden;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:24px;transition:border-color .15s}
+.step-card:hover{border-color:color-mix(in srgb,var(--gold) 45%,transparent)}
+.step-bg-num{position:absolute;right:10px;top:-12px;font-family:var(--font-display);font-size:84px;font-weight:800;line-height:1;color:color-mix(in srgb,var(--gold) 12%,transparent);pointer-events:none}
+.step-kicker{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--gold);text-transform:uppercase}
+.step-card h3{font-size:16px;font-weight:700;color:var(--text);margin-top:12px}
+.step-card p{font-size:13.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+
+/* ---------- HISTORIAL 7D VISUAL ---------- */
+.hist-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
+@media(max-width:760px){.hist-kpis{grid-template-columns:repeat(2,1fr)}}
+.hk-card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px 20px}
+.hk-lbl{font-size:11px;font-weight:700;letter-spacing:.15em;color:var(--muted);text-transform:uppercase}
+.hk-val{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:1.05;color:var(--text);margin-top:8px}
+.hk-sub{font-size:12px;color:var(--muted);margin-top:6px}
+
+.charts-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:18px;margin-bottom:22px}
+@media(max-width:900px){.charts-grid{grid-template-columns:1fr}}
+.chart-box{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px}
+.chart-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;font-size:13px;font-weight:700}
+.bar-cols{display:grid;grid-template-columns:repeat(7,1fr);gap:12px;align-items:end;height:185px;padding-top:20px}
+.b-col{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+.b-col-ratio{font-size:11px;font-weight:700;color:var(--muted)}
+.b-stack{width:100%;max-width:34px;flex:1;background:var(--card2);border-radius:6px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.b-fill-hit{background:var(--gold);width:100%;transition:height .4s ease}
+.b-fill-miss{background:#64748B;width:100%;opacity:.55}
+.b-col-day{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase}
+
+.trend-tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.trend-tbl th,.trend-tbl td{padding:12px 14px;border-bottom:1px solid var(--border-soft);text-align:right}
+.trend-tbl th{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.trend-tbl th:first-child,.trend-tbl td:first-child{text-align:left;font-weight:700}
+.mini-prog{width:110px;height:6px;background:var(--card2);border-radius:999px;overflow:hidden;display:inline-block;vertical-align:middle}
+.mini-prog span{display:block;height:100%;background:var(--gold);border-radius:999px}
+
+/* ---------- NOTICIAS DESTACADAS ---------- */
+.news-hero{background:var(--panel);border:1px solid var(--border);border-radius:20px;overflow:hidden;display:grid;grid-template-columns:1fr 1.15fr;margin-bottom:18px;cursor:pointer;transition:border-color .15s}
+.news-hero:hover{border-color:var(--gold)}
+@media(max-width:820px){.news-hero{grid-template-columns:1fr}}
+.news-hero-img{background:linear-gradient(135deg,#192334,#0B101A);min-height:220px;display:flex;align-items:center;justify-content:center;position:relative;padding:24px}
+.news-hero-body{padding:26px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.news-card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:15px;margin-bottom:10px;display:flex;gap:14px;align-items:flex-start;cursor:pointer;transition:border-color .15s}
+.news-card:hover{border-color:var(--gold)}
+.news-ico{width:46px;height:46px;border-radius:12px;background:var(--card);display:flex;align-items:center;justify-content:center;flex:none;font-size:20px}
+.news-ico img{width:30px;height:30px;object-fit:contain}
+.news-tag{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:5px;margin-bottom:4px;text-transform:uppercase;letter-spacing:.08em}
+.nt-ia{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.nt-inj{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
+.nt-vip{background:color-mix(in srgb,var(--gold) 16%,transparent);color:var(--gold)}
+
+/* ---------- FAVORITES & BANNERS ---------- */
+.fav-alert-banner{background:color-mix(in srgb,var(--green) 12%,var(--panel));border:1px solid var(--green);border-radius:14px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;animation:favAlertGlow 1.1s ease-in-out 5}
+.fav-bar{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin-bottom:12px}
+
+/* ---------- MODALES ---------- */
+.match-ov,.ov{display:none;position:fixed;inset:0;background:rgba(4,7,12,.82);z-index:950;justify-content:center;align-items:flex-end;backdrop-filter:blur(6px)}
+.match-ov.show,.ov.show{display:flex}
+@media(min-width:680px){.match-ov,.ov{align-items:center;padding:20px}}
+.match-sheet,.mb{background:var(--panel);border:1px solid var(--border);width:100%;max-width:740px;max-height:92dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:20px 20px 0 0;box-shadow:0 20px 60px rgba(0,0,0,.75);padding-bottom:calc(16px + var(--safe-b));animation:fadeUp .22s ease;position:relative}
+.mb{max-width:580px;padding:24px 22px calc(24px + var(--safe-b))}
+@media(min-width:680px){.match-sheet,.mb{border-radius:20px}}
+.x,.ms-close{background:var(--card);border:1px solid var(--border);color:var(--muted);width:36px;height:36px;border-radius:50%;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.x{position:absolute;top:16px;right:16px}
+.x:hover,.ms-close:hover{color:var(--text);border-color:var(--gold)}
+
+.ms-top{background:var(--top);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10}
+.ms-liga{font-family:var(--font-display);font-size:15px;font-weight:800;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.ms-hero{background:var(--card);padding:20px 16px;text-align:center;border-bottom:1px solid var(--border)}
+.ms-board{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-top:10px}
+.ms-team{display:flex;flex-direction:column;align-items:center;gap:8px}
+.ms-team img.esc-hero{width:56px;height:56px;object-fit:contain;background:var(--panel);padding:8px;border-radius:14px}
+.ms-score{font-family:var(--font-display);font-size:44px;font-weight:800;line-height:1}
+.ms-score.l{color:var(--red)}
+.ms-tabs{display:flex;background:var(--top);border-bottom:1px solid var(--border);overflow-x:auto}
+.ms-tab{flex:1;padding:12px 10px;text-align:center;font-size:12.5px;font-weight:700;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+.ms-tab.on{color:var(--gold);border-bottom-color:var(--gold)}
+.ms-body{padding:16px}
+.mod-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}
+.mod-title{font-family:var(--font-display);font-size:14px;font-weight:800;color:var(--text);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px;display:flex;justify-content:space-between}
+.pg{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:8px;margin-bottom:12px}
+.pbx{background:var(--panel);padding:12px;border-radius:12px;text-align:center;border:1px solid var(--border-soft)}
+.pbx b{display:block;font-family:var(--font-display);font-size:26px;color:var(--gold)}
+.bx{border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:14px;line-height:1.55;border:1px solid var(--border);background:var(--card)}
+.bx h4{font-size:11.5px;text-transform:uppercase;margin-bottom:4px;letter-spacing:.08em;color:var(--gold)}
+.teaser{background:color-mix(in srgb,var(--gold) 8%,var(--card));border:1px dashed color-mix(in srgb,var(--gold) 55%,transparent);border-radius:14px;padding:18px;text-align:center;font-size:14px;color:var(--muted)}
+
+/* Inputs & Payment Modal */
+.inp{width:100%;padding:0 13px;margin-bottom:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:14.5px;min-height:44px}
+.inp:focus{border-color:var(--gold);outline:none}
+.field-lbl{display:block;font-size:11.5px;font-weight:700;color:var(--muted);margin:0 0 5px 2px;text-transform:uppercase;letter-spacing:.06em}
+.pt{display:flex;gap:4px;margin:14px 0;background:var(--bg);border-radius:10px;padding:4px}
+.ptb{flex:1;border:none;background:transparent;color:var(--muted);font-weight:700;cursor:pointer;font-size:13px;min-height:36px;border-radius:8px}
+.ptb.on{background:var(--gold);color:var(--gold-ink)}
+.pd{background:var(--bg);padding:14px;border-radius:12px;border:1px solid var(--border);margin-bottom:12px;font-size:13.5px;line-height:1.85;word-break:break-all}
+.cp{background:transparent;color:var(--gold);border:1px solid color-mix(in srgb,var(--gold) 50%,transparent);padding:2px 9px;border-radius:999px;cursor:pointer;font-size:11.5px;font-weight:700;margin-left:4px}
+
+/* ---------- FOOTER ---------- */
+.ft{border-top:1px solid var(--border);background:var(--top);padding:52px 20px calc(36px + var(--safe-b))}
+.ft-grid{max-width:1280px;margin:0 auto;display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:40px}
+@media(max-width:860px){.ft-grid{grid-template-columns:1fr;gap:28px}}
+.ft-logo{font-family:var(--font-display);font-size:38px;font-weight:800;line-height:.95;color:var(--text)}
+.ft-logo span{color:var(--gold)}
+.ft-desc{margin-top:14px;max-width:340px;font-size:13.5px;color:var(--muted);line-height:1.6}
+.ft-socials{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+.ft-col-title{font-size:11px;font-weight:800;letter-spacing:.18em;color:var(--muted);text-transform:uppercase;margin-bottom:14px}
+.ft-links{list-style:none;display:flex;flex-direction:column;gap:9px;font-size:13.5px}
+.ft-links a{color:var(--muted);text-decoration:none;transition:color .15s}
+.ft-links a:hover{color:var(--gold)}
+.ft-bottom{max-width:1280px;margin:38px auto 0;padding-top:22px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--muted);line-height:1.6}
+.ft-18{margin-top:6px;font-weight:800;letter-spacing:.14em;color:var(--gold)}
+
+.loading{text-align:center;padding:34px 16px;color:var(--muted);font-size:14px;background:var(--panel);border:1px solid var(--border);border-radius:16px}
+.skel-box{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:12px}
+.skel{background:linear-gradient(90deg,var(--skel1) 25%,var(--skel2) 50%,var(--skel1) 75%);background-size:200% 100%;animation:shimmer 1.3s infinite;border-radius:8px}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.skel-h{height:14px;width:45%;margin-bottom:12px}.skel-r{height:44px;width:100%;margin-bottom:8px}
+.toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-b));transform:translateX(-50%);background:var(--card2);border:1px solid var(--gold);color:var(--text);padding:11px 20px;border-radius:12px;z-index:2000;font-size:13.5px;font-weight:700;max-width:92vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+</style>
 </head>
 <body>
 
-  <!-- TOPBAR -->
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <a href="#" class="brand">⚡ KROMOSCORE <span class="brand-badge">IA</span></a>
-      </div>
-      <nav class="nav-menu">
-        <a href="#picks">Partidos</a>
-        <a href="#combinada">Combinada</a>
-        <a href="#historial">Historial 7D</a>
-        <a href="#noticias">Noticias</a>
-        <a href="javascript:void(0)" onclick="toggleFavFilter()">Favoritos (<span id="favNavCount">0</span>)</a>
-      </nav>
-      <div class="nav-btns" id="vipHeaderArea">
-        <button class="btn-ghost" onclick="pedirClaveVIP()">🔑 Tengo clave</button>
-        <a href="#pago" class="btn-gold">👑 Zona VIP</a>
-      </div>
+<div class="net-bar hidden" id="netBar" role="status">Sin conexión a internet · Mostrando datos en caché local</div>
+
+<!-- HEADER -->
+<header class="nav">
+  <div class="nav-in">
+    <a href="#inicio" class="brand" id="bHome" aria-label="KromoScore, inicio">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 2 4 13.5h6.2L9 22l9.5-12H12.3L13.5 2z"/></svg></span>
+      <span class="brand-title">KROMO<span>SCORE</span></span>
+      <span class="ia-pill">IA</span>
+    </a>
+    <span class="live-badge"><span class="dot" aria-hidden="true"></span>EN VIVO</span>
+
+    <nav class="top-links" id="mainTabs" aria-label="Secciones">
+      <button type="button" class="mtab on" data-v="partidos">Resultados</button>
+      <button type="button" class="mtab" data-v="noticias">Noticias</button>
+      <button type="button" class="mtab" data-v="favoritos">Favoritos <span class="fav-cnt hidden" id="navFavCnt">0</span></button>
+      <button type="button" class="mtab" data-v="historial">Historial 7D</button>
+      <button type="button" class="mtab" data-v="guia">Guía</button>
+    </nav>
+
+    <div class="nav-actions">
+      <button type="button" class="btn-icon sound-on" id="bSound" title="Alertas sonoras de gol en favoritos"></button>
+      <button type="button" class="btn-icon" id="bTheme" title="Cambiar modo oscuro/claro" aria-label="Cambiar tema">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button type="button" class="btn-vip-top" id="bVip">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m2 7 5 5 5-8 5 8 5-5-2 12H4L2 7z"/></svg>
+        Zona VIP
+      </button>
     </div>
-  </header>
+  </div>
+  <nav class="mob-tabs" id="mobTabs" aria-label="Secciones móvil">
+    <button type="button" class="mtab on" data-v="partidos">Resultados</button>
+    <button type="button" class="mtab" data-v="noticias">Noticias</button>
+    <button type="button" class="mtab" data-v="favoritos">Favoritos</button>
+    <button type="button" class="mtab" data-v="historial">Historial 7D</button>
+    <button type="button" class="mtab" data-v="guia">Guía</button>
+  </nav>
+</header>
 
-  <!-- HERO + KPIs -->
-  <section>
-    <div class="container">
-      <div class="hero-top">
-        <div>
-          <h1 class="hero-h1">Análisis estadístico y <span>pronósticos IA</span> para tus parlays</h1>
-          <p class="hero-p">
-            Datos reales, porcentajes de acierto verificados y combinada diaria con diversidad de mercados para Fútbol, NBA, MLB, LVBP, NFL y NHL.
-          </p>
-          <div class="hero-actions">
-            <a href="#combinada" class="btn-gold">Ver combinada del día →</a>
-            <a href="#picks" class="btn-ghost">Explorar cartelera</a>
-          </div>
-        </div>
+<!-- HERO EDITORIAL + TARJETA DESTACADA EN VIVO -->
+<section id="inicio" class="hero-sec">
+  <div class="hero-bg">
+    <img src="/img/hero-stadium.png" alt="Estadio iluminado de noche" fetchpriority="high" onerror="this.style.display='none'">
+    <div class="hero-grad1"></div>
+    <div class="hero-grad2"></div>
+    <div class="hero-grid-pattern"></div>
+  </div>
 
-        <div class="hero-highlight" id="heroDestacado">
-          <div style="font-size:11px;font-weight:800;color:var(--gold-light);margin-bottom:6px;">PICK DESTACADO DEL DÍA</div>
-          <div style="font-size:16px;font-weight:800;margin-bottom:4px;" id="hlMatch">Cargando jornada...</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;" id="hlLiga">--</div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <span style="font-size:13px;font-weight:700;color:#6ee7b7;" id="hlPick">--</span>
-            <span style="font-size:22px;font-weight:900;color:var(--gold-light);" id="hlProb">--%</span>
-          </div>
-          <button class="btn-ghost" style="width:100%;" id="hlBtn">Abrir ficha técnica</button>
-        </div>
+  <div class="hero-in">
+    <div>
+      <h1 class="hero-h1">Estadísticas y<br>pronósticos IA<span>para tus parleys</span></h1>
+      <p class="hero-p">Tendencias reales, porcentajes de acierto verificados y una combinada nueva cada día. Decide con datos, no con corazonadas.</p>
+      <div class="hero-ctas">
+        <a href="#combinada" class="btn" id="btnHeroCombo">Ver combinada de hoy <svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a href="#guia" class="btn2">Cómo funciona</a>
       </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-lbl">Acierto 7D</div>
-          <div class="kpi-num" id="kpi7dPct">--%</div>
-          <div class="kpi-note" id="kpi7dSub">Verificando historial</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-lbl">Jugadas combinada</div>
-          <div class="kpi-num">5</div>
-          <div class="kpi-note">Mercados mixtos diarios</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-lbl">Promedio combinada</div>
-          <div class="kpi-num" id="kpiComboAvg">--%</div>
-          <div class="kpi-note">Probabilidad estimada</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-lbl">Partidos hoy</div>
-          <div class="kpi-num" id="kpiTotalHoy">--</div>
-          <div class="kpi-note">Cartelera sincronizada</div>
-        </div>
-      </div>
+      <p class="hero-trust" id="heroTrustLine">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span>Calculando acierto verificado de los últimos 7 días...</span>
+      </p>
+      <p class="hero-cov">COBERTURA: FÚTBOL TOP · CHAMPIONS · NBA · MLB · LVBP · NFL · NHL</p>
     </div>
-  </section>
 
-  <!-- COMBINADA MIXTA DEL DÍA -->
-  <section id="combinada">
-    <div class="container">
-      <div class="sec-head">
-        <div>
-          <h2 class="sec-title">Combinada IA del Día</h2>
-          <p class="sec-sub">Selecciones mixtas (totales, ganadores y líneas) guardadas en caché diario estable.</p>
-        </div>
+    <!-- Tarjeta Destacada Banquero +75% -->
+    <div class="hero-card" id="heroFeaturedCard">
+      <div class="hc-top">
+        <span class="hc-badge">BANQUERO +75%</span>
+        <span class="hc-live"><span class="dot"></span>CARGANDO JORNADA</span>
       </div>
-
-      <div class="combo-layout">
-        <div class="combo-rows" id="comboRows"></div>
-        <div class="combo-box">
-          <div style="font-size:11px;font-weight:800;color:var(--gold-light);text-transform:uppercase;">Resumen del Ticket</div>
-          <div style="font-size:44px;font-weight:900;color:#fff;margin:4px 0;" id="comboBoxProb">--%</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Probabilidad media de las 5 jugadas</div>
-          <div style="font-size:13px;display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);">
-            <span style="color:var(--muted);">Jugadas abiertas</span>
-            <strong id="comboAbiertasTxt">2 de 5</strong>
-          </div>
-          <div style="font-size:13px;display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin-bottom:16px;">
-            <span style="color:var(--muted);">Rendimiento 7D</span>
-            <strong id="combo7dTxt">--%</strong>
-          </div>
-          <button class="btn-gold" style="width:100%;" onclick="desbloquearAccion()">🔓 Desbloquear jugadas VIP</button>
-        </div>
+      <div class="hc-match">
+        <div class="hc-team"><span>Local</span></div>
+        <span class="hc-vs">VS</span>
+        <div class="hc-team"><span>Visitante</span></div>
       </div>
-    </div>
-  </section>
-
-  <!-- CARTELERA DE PARTIDOS -->
-  <section id="picks">
-    <div class="container">
-      <div class="sec-head">
-        <div>
-          <h2 class="sec-title">Picks de Hoy</h2>
-          <p class="sec-sub">Haz clic en cualquier partido para ver estadísticas, bajas, clasificación y pick.</p>
-        </div>
-        <div style="font-size:12px;font-weight:700;color:var(--gold-light);" id="estadoCartelera">--</div>
+      <div class="hc-prob-box">
+        <div class="hc-prob-row"><span class="hc-prob-lbl">PROBABILIDAD IA</span><span class="hc-prob-val num">--%</span></div>
+        <div class="hc-bar"><div class="hc-bar-fill" style="width:75%"></div></div>
+        <p class="hc-desc">Sincronizando tendencias estadísticas reales de la jornada...</p>
       </div>
-
-      <div class="pills" id="ligaPills"></div>
-
-      <div class="fav-strip" id="favStrip">
-        <div>⭐ Partidos favoritos guardados: <strong id="favStripCount">0</strong></div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="toggleFavFilter()" id="btnFavToggle">Solo favoritos</button>
-          <button class="btn-ghost" style="padding:5px 10px;font-size:12px;" onclick="limpiarFavs()">Limpiar</button>
-        </div>
-      </div>
-
-      <div class="matches-grid" id="matchesGrid"></div>
-    </div>
-  </section>
-
-  <!-- HISTORIAL 7D CON GRÁFICOS DE BARRAS + CURVA SVG -->
-  <section id="historial">
-    <div class="container">
-      <div class="sec-head">
-        <div>
-          <h2 class="sec-title">Historial 7D y Resultados</h2>
-          <p class="sec-sub">Registro transparente de rendimiento diario y auditoría de pronósticos finalizados.</p>
-        </div>
-      </div>
-
-      <div class="charts-2col">
-        <div class="panel">
-          <div style="font-size:14px;font-weight:800;margin-bottom:4px;">Acierto por Día (Barras 7D)</div>
-          <div style="font-size:12px;color:var(--muted);">Porcentaje diario de pronósticos acertados</div>
-          <div class="bar-chart" id="barChart7d"></div>
-        </div>
-
-        <div class="panel">
-          <div style="font-size:14px;font-weight:800;margin-bottom:4px;">Tendencia Semanal (Curva)</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">Evolución de precisión en la semana</div>
-          <svg id="lineChartSvg" viewBox="0 0 360 140" style="width:100%;height:150px;overflow:visible;"></svg>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div style="font-size:14px;font-weight:800;margin-bottom:12px;">Auditoría de Pronósticos Recientes</div>
-        <div class="audit-list" id="auditList"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- NOTICIAS Y PARTE MÉDICO (0% GEMINI) -->
-  <section id="noticias">
-    <div class="container">
-      <div class="sec-head">
-        <div>
-          <h2 class="sec-title">Noticias y Parte Médico</h2>
-          <p class="sec-sub">Lesiones, bajas confirmadas y novedades de las ligas sin consumo extra de IA.</p>
-        </div>
-      </div>
-      <div class="news-grid" id="newsGrid"></div>
-    </div>
-  </section>
-
-  <!-- ZONA VIP Y REPORTE DE PAGO -->
-  <section id="pago">
-    <div class="container">
-      <div class="sec-head">
-        <div>
-          <h2 class="sec-title">Zona VIP y Reporte de Pago</h2>
-          <p class="sec-sub">Elige tu pase, reporta tu referencia y obtén tu comando para activar la clave VIP.</p>
-        </div>
-      </div>
-
-      <div class="vip-layout">
-        <div>
-          <div class="plan-card active" id="pCard1d" onclick="selPlan('1d')">
-            <div>
-              <div style="font-weight:800;">Pase Diario (24h)</div>
-              <div style="font-size:12px;color:var(--muted);">Acceso completo por 1 día</div>
-            </div>
-            <div style="font-weight:900;color:var(--gold-light);">2 USDT</div>
-          </div>
-
-          <div class="plan-card" id="pCard7d" onclick="selPlan('7d')">
-            <div>
-              <div style="font-weight:800;">Pase Semanal (7 días)</div>
-              <div style="font-size:12px;color:var(--muted);">Combinada diaria + todos los picks</div>
-            </div>
-            <div style="font-weight:900;color:var(--gold-light);">5 USDT</div>
-          </div>
-
-          <div class="plan-card" id="pCard30d" onclick="selPlan('30d')">
-            <div>
-              <div style="font-weight:800;">Pase Mensual (30 días)</div>
-              <div style="font-size:12px;color:var(--muted);">Acceso completo un mes + soporte</div>
-            </div>
-            <div style="font-weight:900;color:var(--gold-light);">15 USDT</div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div id="formPagoWrap">
-            <form id="pagoForm" onsubmit="enviarPago(event)">
-              <div class="form-row2">
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Nombre</label>
-                  <input type="text" class="f-inp" id="pNombre" placeholder="Tu nombre" required />
-                </div>
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Correo o Telegram</label>
-                  <input type="text" class="f-inp" id="pContacto" placeholder="correo@ejemplo.com o @usuario" required />
-                </div>
-              </div>
-
-              <div class="form-row2">
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Método de pago</label>
-                  <select class="f-sel" id="pMetodo">
-                    <option value="Binance Pay">Binance Pay</option>
-                    <option value="USDT BEP20">USDT BEP20</option>
-                    <option value="Pago Movil">Pago Móvil</option>
-                  </select>
-                </div>
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Referencia / ID</label>
-                  <input type="text" class="f-inp" id="pRef" placeholder="Ej. 9843120" required />
-                </div>
-              </div>
-
-              <div class="form-row2">
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Monto pagado</label>
-                  <input type="text" class="f-inp" id="pMonto" value="2 USDT" required />
-                </div>
-                <div class="f-group" style="margin-bottom:0;">
-                  <label class="f-lbl">Captura (opcional)</label>
-                  <input type="file" class="f-inp" id="pImg" accept="image/*" style="padding:7px;" />
-                </div>
-              </div>
-
-              <div class="f-group">
-                <label class="f-lbl">Nota (opcional)</label>
-                <textarea class="f-txt" id="pNota" rows="2" placeholder="Detalles adicionales del pago..."></textarea>
-              </div>
-
-              <button type="submit" class="btn-gold" style="width:100%;" id="btnSubmitPago">Enviar comprobante</button>
-            </form>
-          </div>
-
-          <div id="exitoPagoWrap" style="display:none;text-align:center;padding:10px 0;">
-            <div style="font-size:34px;margin-bottom:6px;">✅</div>
-            <div style="font-size:18px;font-weight:900;color:var(--gold-light);margin-bottom:8px;">Comprobante Enviado</div>
-            <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">
-              Escanea el QR o envía este comando al Bot de Telegram para activar tu clave:
-            </p>
-            <img id="qrBotImg" src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://t.me/KromoScoreBot" alt="QR Telegram" style="width:140px;height:140px;margin:0 auto 12px;border-radius:8px;background:#fff;padding:6px;" />
-            <div id="cmdClaveTxt" style="background:var(--bg);border:1px solid var(--gold-border);border-radius:8px;padding:10px;font-family:monospace;font-size:13px;color:var(--gold-light);margin-bottom:12px;">
-              /clave
-            </div>
-            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-              <button class="btn-gold" onclick="copiarCmd()">📋 Copiar comando</button>
-              <a href="https://t.me/KromoScoreBot" target="_blank" class="btn-ghost">Abrir Telegram</a>
-              <button class="btn-ghost" onclick="resetPago()">Nuevo reporte</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <footer>
-    <div class="container">
-      KromoScore IA • Análisis estadístico informativo • +18 Juega con responsabilidad.
-    </div>
-  </footer>
-
-  <!-- MODAL 4 PESTAÑAS -->
-  <div class="modal-bg" id="modalBg" onclick="if(event.target.id==='modalBg') cerrarModal()">
-    <div class="modal-box">
-      <div class="modal-head" id="modalHead"></div>
-      <div class="modal-tabs">
-        <button class="m-tab active" data-t="stats" onclick="setModalTab('stats')">📊 ESTADÍSTICAS</button>
-        <button class="m-tab" data-t="bajas" onclick="setModalTab('bajas')">🏥 BAJAS Y CLAVES</button>
-        <button class="m-tab" data-t="tabla" onclick="setModalTab('tabla')">🏆 CLASIFICACIÓN</button>
-        <button class="m-tab" data-t="pick" onclick="setModalTab('pick')">🎯 CUOTAS / PICK</button>
-      </div>
-      <div class="modal-body" id="modalBody"></div>
+      <button type="button" class="hc-btn">Ver análisis del partido</button>
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <!-- Cinta de 4 KPIs -->
+  <div class="kpi-strip">
+    <dl class="kpi-grid">
+      <div class="kpi-item"><dt>Acierto 7d</dt><dd class="num" id="kpiAccPct">--%</dd><p id="kpiAccSub">Verificando historial</p></div>
+      <div class="kpi-item"><dt>Jugadas diarias</dt><dd class="num" id="kpiComboCnt">5</dd><p>Combinada IA mixta</p></div>
+      <div class="kpi-item"><dt>Promedio</dt><dd class="num" id="kpiComboAvg">--%</dd><p>Probabilidad de la combinada</p></div>
+      <div class="kpi-item"><dt>Banqueros</dt><dd class="num">+75%</dd><p>Tendencias de alta confianza</p></div>
+    </dl>
+  </div>
+</section>
 
-  <script>
-    const API_BASE = "";
-    const PLANES = {
-      "1d":  { monto: "2 USDT" },
-      "7d":  { monto: "5 USDT" },
-      "30d": { monto: "15 USDT" }
-    };
+<!-- VISTA PRINCIPAL DE RESULTADOS / CARTELERA / COMBINADA -->
+<div id="viewPartidos">
 
-    const ST = {
-      partidos: [],
-      historial: [],
-      noticias: [],
-      liga: "TODAS",
-      soloFav: false,
-      favs: JSON.parse(localStorage.getItem("kromo_favs_v1") || "[]"),
-      vip: false,
-      clave: localStorage.getItem("kromo_vip_key") || "",
-      modalId: null,
-      modalTab: "stats",
-      plan: "1d",
-      freeId: null,
-      combo: []
-    };
+  <!-- SECCIÓN 1: COMBINADA IA DEL DÍA -->
+  <section id="combinada" class="sec-block">
+    <div class="sec-in">
+      <div class="sec-hdr">
+        <div>
+          <h2 class="sec-h2">Combinada IA <span>del día</span></h2>
+          <p class="sec-sub">Selecciones mixtas elegidas por nuestro modelo entre todos los deportes. Las primeras jugadas son abiertas; las restantes se desbloquean con el pase VIP.</p>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn2" id="btnCopyCombo">📋 Copiar</button>
+          <button type="button" class="btn2" id="btnToggleCombo">Contraer ▲</button>
+        </div>
+      </div>
+      <div class="combo-grid" id="comboContainer"></div>
+    </div>
+  </section>
 
-    function esc(s) {
-      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[m]));
-    }
+  <!-- SECCIÓN 2: CARTELERA DE HOY -->
+  <section id="partidos" class="sec-block alt">
+    <div class="sec-in">
+      <div class="sec-hdr">
+        <div>
+          <h2 class="sec-h2">Cartelera <span>de hoy</span></h2>
+          <p class="sec-sub">Todos los partidos analizados hoy, agrupados por liga. Toca cualquier encuentro para ver comparativas, bajas, cuotas y clasificación.</p>
+        </div>
+        <div style="background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px 16px">
+          <span style="font-size:10.5px;font-weight:800;letter-spacing:.14em;color:var(--muted);display:block">ACIERTO 7D</span>
+          <span class="num" id="boardAccVal" style="font-family:var(--font-display);font-size:26px;font-weight:800;color:var(--gold)">--%</span>
+          <a href="#historial" id="btnGoHist" style="display:block;font-size:12px;font-weight:700;color:var(--text);text-decoration:none;margin-top:2px">Ver historial →</a>
+        </div>
+      </div>
 
-    function toast(msg) {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.add("show");
-      clearTimeout(el._t);
-      el._t = setTimeout(() => el.classList.remove("show"), 3200);
-    }
+      <div class="fav-alert-banner hidden" id="favAlertBanner" role="status"></div>
+      <div class="fav-bar hidden" id="favBar"></div>
 
-    function escudoHtml(url, name, sz = 22) {
-      const ini = esc((name || "?").trim().slice(0, 2).toUpperCase());
-      if (!url) return `<span style="width:${sz}px;height:${sz}px;border-radius:6px;background:rgba(255,255,255,0.08);display:inline-grid;place-items:center;font-size:10px;font-weight:800;color:var(--gold-light);">${ini}</span>`;
-      return `<img src="${esc(url)}" alt="${esc(name)}" style="width:${sz}px;height:${sz}px;object-fit:contain;" onerror="this.outerHTML='<span style=\\'width:${sz}px;height:${sz}px;border-radius:6px;background:rgba(255,255,255,0.08);display:inline-grid;place-items:center;font-size:10px;font-weight:800;color:var(--gold-light);\\'>🛡️</span>'">`;
-    }
+      <!-- Barra de Deportes -->
+      <div class="sport-bar" id="sportsBar">
+        <div class="pills" id="pills"></div>
+        <div class="subnav hidden" id="subnav"></div>
+      </div>
 
-    function normPartido(raw, i = 0) {
-      return {
-        ...raw,
-        id: String(raw.id || raw.match_id || `p_${i}`),
-        local: raw.local || raw.home_team || "Local",
-        visita: raw.visita || raw.away_team || "Visita",
-        liga: raw.liga || raw.league || "General",
-        hora: raw.hora || raw.time || "HOY",
-        fecha: raw.fecha || raw.date || new Date().toISOString().slice(0, 10),
-        estado: String(raw.estado || raw.status || "PENDIENTE").toUpperCase(),
-        prob: Number(raw.probabilidad || raw.prob || 75),
-        pick: raw.pick || raw.pronostico || raw.mercado || "",
-        razon: raw.razon || raw.justificacion || "Análisis estadístico basado en rendimiento reciente y tendencias del mercado.",
-        bajas: raw.bajas || raw.lesiones || "",
-        esGratis: Boolean(raw.gratis || raw.free),
-        logo_local: raw.logo_local || raw.home_logo || "",
-        logo_visita: raw.logo_visita || raw.away_logo || "",
-        goles_local: raw.goles_local ?? raw.home_score ?? null,
-        goles_visita: raw.goles_visita ?? raw.away_score ?? null
+      <div class="layout">
+        <main class="main-col">
+          <div id="controls" class="controls">
+            <div class="filters" id="tabs" role="tablist">
+              <button type="button" class="tab on" data-e="IA">Con IA</button>
+              <button type="button" class="tab" data-e="EN VIVO"><span class="dot"></span>En vivo</button>
+              <button type="button" class="tab" data-e="PROGRAMADO">Próximos</button>
+              <button type="button" class="tab" data-e="FINALIZADO">Finalizados</button>
+            </div>
+            <div class="ctrl-row">
+              <div class="fecha">
+                <button type="button" id="fPrev" aria-label="Día anterior">◀</button>
+                <input type="date" id="fIn" aria-label="Fecha">
+                <button type="button" id="fNext" aria-label="Día siguiente">▶</button>
+                <button type="button" id="fHoy">Hoy</button>
+                <span class="f-lbl" id="fLbl">HOY</span>
+              </div>
+              <div class="search-wrap">
+                <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="q" id="q" type="search" placeholder="Buscar equipo, liga o país..." autocomplete="off">
+                <button type="button" class="q-clear hidden" id="qClear">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="list" aria-live="polite"></div>
+        </main>
+
+        <!-- Columna Lateral: Banqueros + Acceso Rápido Clave VIP -->
+        <aside class="side-col">
+          <div class="side-card hidden" id="bankersSec"></div>
+          <div class="side-card" id="vipSideCard" style="border-color:color-mix(in srgb,var(--gold) 35%,var(--border))"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECCIÓN 3: UN PICK SIN COSTO -->
+  <section id="pick-gratis" class="sec-block">
+    <div class="sec-in free-editorial">
+      <div class="free-img-card">
+        <img src="/img/pick-gratis.png" alt="Campo de fútbol iluminado de noche" loading="lazy" onerror="this.style.display='none'">
+        <div class="free-img-ov"></div>
+        <div class="free-img-cap">
+          <span>PICK GRATIS DEL DÍA</span>
+          <p>Abierto para todos</p>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="sec-h2">Un pick <span>sin costo</span></h2>
+        <p class="sec-sub">Cada jornada abrimos uno de nuestros análisis IA. Sin clave, sin registro: el mismo modelo cuantitativo que usamos en la Zona VIP, aplicado a un partido destacado.</p>
+
+        <div class="free-pick-card" id="freeBox">
+          <div class="fpc-top"><span class="fpc-badge">PICK GRATIS</span><span class="fpc-meta">CARGANDO...</span></div>
+          <div class="fpc-mid"><div><b style="font-size:15px">Buscando pick gratuito de la jornada...</b></div></div>
+        </div>
+        <p style="margin-top:12px;font-size:12.5px;color:var(--muted)">Las probabilidades son estimaciones estadísticas del modelo, no garantías de resultado.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECCIÓN 4: ZONA VIP Y PLANES -->
+  <section id="vip" class="sec-block alt">
+    <div class="sec-in">
+      <div class="vip-hero-grid">
+        <div>
+          <h2 class="sec-h2">Zona <span>VIP</span></h2>
+          <p class="sec-sub">Las probabilidades son públicas. Los mercados exactos, la justificación IA y la combinada completa del día son VIP. Activa tu pase con Binance Pay, USDT BEP20 o Pago Móvil.</p>
+          <div class="vip-perks">
+            <div class="vip-perk"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Combinada IA diaria con 5 jugadas mixtas</span></div>
+            <div class="vip-perk"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Mercados exactos y justificación del modelo</span></div>
+            <div class="vip-perk"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Alertas de alta probabilidad (+75%)</span></div>
+            <div class="vip-perk"><svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Fútbol top, Champions, NBA, MLB, LVBP, NFL y NHL</span></div>
+          </div>
+        </div>
+
+        <div class="vip-art-card">
+          <img src="/img/vip-gold.png" alt="Datos dorados sobre fondo oscuro" loading="lazy" onerror="this.style.display='none'">
+          <div class="vip-art-ov"></div>
+          <div class="vip-art-cap">
+            <span style="font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--gold)">PASE VIP · DESDE 2 USDT</span>
+            <p style="font-family:var(--font-display);font-size:26px;font-weight:800;color:#fff;text-transform:uppercase;margin-top:4px">Sin límites por 30 días</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selector de Planes -->
+      <div class="plans-grid" id="vipPlansInline">
+        <div class="plan-card" data-plan="diario" role="button" tabindex="0">
+          <p class="plan-days">1 DÍA</p>
+          <p class="plan-name">Plan Diario</p>
+          <p class="plan-price num">2 <span>USDT</span></p>
+          <p class="plan-desc">Acceso total por 24 horas. Ideal para probar el modelo.</p>
+          <span class="plan-radio">○ Elegir plan</span>
+        </div>
+        <div class="plan-card selected" data-plan="semanal" role="button" tabindex="0">
+          <span class="plan-ribbon">MÁS POPULAR</span>
+          <p class="plan-days">7 DÍAS</p>
+          <p class="plan-name">Plan Semanal</p>
+          <p class="plan-price num">5 <span>USDT</span></p>
+          <p class="plan-desc">La combinada IA diaria y todos los mercados por una semana.</p>
+          <span class="plan-radio">● Plan seleccionado</span>
+        </div>
+        <div class="plan-card" data-plan="mensual" role="button" tabindex="0">
+          <span class="plan-ribbon">MEJOR AHORRO</span>
+          <p class="plan-days">30 DÍAS</p>
+          <p class="plan-name">Plan Mensual</p>
+          <p class="plan-price num">15 <span>USDT</span></p>
+          <p class="plan-desc">Acceso VIP completo durante 30 días sin restricciones.</p>
+          <span class="plan-radio">○ Elegir plan</span>
+        </div>
+      </div>
+
+      <div class="vip-pay-bar">
+        <div>
+          <span style="font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--muted)">MÉTODOS DE PAGO ACEPTADOS</span>
+          <div class="pay-chips">
+            <span class="pay-chip">Binance Pay (USDT)</span>
+            <span class="pay-chip">USDT BEP20</span>
+            <span class="pay-chip">Pago Móvil (Bs. tasa BCV)</span>
+          </div>
+          <p style="margin-top:10px;font-size:13px;color:var(--muted)" id="inlinePlanSummary">Plan seleccionado: <b style="color:var(--text)">Plan Semanal · 5 USDT</b></p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px">
+          <a id="inlineWaBtn" target="_blank" rel="noopener" class="btn">Activar por WhatsApp</a>
+          <a id="inlineTgBtn" target="_blank" rel="noopener" class="btn2">Activar por Telegram</a>
+          <button type="button" class="btn2" id="inlineReportBtn" style="border-color:var(--gold);color:var(--gold)">Reportar comprobante</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECCIÓN 5: GUÍA CÓMO ARMAR TU PARLEY -->
+  <section id="guia" class="sec-block">
+    <div class="sec-in">
+      <div class="sec-hdr">
+        <div>
+          <h2 class="sec-h2">Cómo armar tu <span>parley</span></h2>
+          <p class="sec-sub">Cuatro pasos para pasar de la tendencia estadística a un ticket con criterio. Sin promesas: solo datos y disciplina.</p>
+        </div>
+      </div>
+      <div class="steps-grid">
+        <div class="step-card"><span class="step-bg-num">1</span><p class="step-kicker">PASO 1</p><h3>Identifica los banqueros (+75%)</h3><p>Usa las tendencias superiores al 75% como base segura de tu ticket.</p></div>
+        <div class="step-card"><span class="step-bg-num">2</span><p class="step-kicker">PASO 2</p><h3>Explora mercados alternativos</h3><p>Revisa la pestaña de estadísticas para detectar valor en Over/Under, Ambos Anotan o Córners.</p></div>
+        <div class="step-card"><span class="step-bg-num">3</span><p class="step-kicker">PASO 3</p><h3>Verifica las bajas y claves</h3><p>Confirma que no falten jugadores titulares antes de cerrar tu apuesta.</p></div>
+        <div class="step-card"><span class="step-bg-num">4</span><p class="step-kicker">PASO 4</p><h3>Usa la Combinada IA</h3><p>Aprovecha nuestras 5 selecciones mixtas diarias respaldadas por datos reales.</p></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<!-- VISTA DINÁMICA: NOTICIAS / HISTORIAL 7D VISUAL -->
+<section id="viewExtra" class="sec-block hidden">
+  <div class="sec-in" id="extraContainer"></div>
+</section>
+
+<!-- FOOTER EDITORIAL -->
+<footer class="ft">
+  <div class="ft-grid">
+    <div>
+      <p class="ft-logo">KROMO<span>SCORE</span></p>
+      <p class="ft-desc">Análisis estadístico con IA para parleys de fútbol, NBA, MLB, NFL, NHL y LVBP. Tendencias reales y porcentajes de acierto verificados.</p>
+      <div class="ft-socials">
+        <a id="ftWa" target="_blank" rel="noopener" class="btn2">WhatsApp</a>
+        <a href="https://t.me/KromoScoreBot" target="_blank" rel="noopener" class="btn2">Bot de Telegram</a>
+        <a href="https://t.me/KromoScoreOficial" target="_blank" rel="noopener" class="btn2">Canal</a>
+      </div>
+    </div>
+
+    <div>
+      <p class="ft-col-title">EXPLORAR</p>
+      <ul class="ft-links">
+        <li><a href="#partidos" data-nav-v="partidos">Resultados</a></li>
+        <li><a href="#historial" data-nav-v="historial">Historial 7D</a></li>
+        <li><a href="#noticias" data-nav-v="noticias">Noticias</a></li>
+        <li><a href="#favoritos" data-nav-v="favoritos">Favoritos y alertas</a></li>
+        <li><a href="#guia" data-nav-v="guia">Guía para armar tu parley</a></li>
+        <li><a href="#vip" id="ftVipLink">Zona VIP y comprobantes</a></li>
+      </ul>
+    </div>
+
+    <div>
+      <p class="ft-col-title">SOPORTE</p>
+      <p style="font-size:13.5px;color:var(--muted);line-height:1.6">¿Dudas sobre el VIP o los análisis? Escríbenos y te respondemos por WhatsApp o Telegram.</p>
+      <button type="button" class="btn" id="bSop" style="margin-top:14px">Contactar soporte</button>
+    </div>
+  </div>
+
+  <div class="ft-bottom">
+    <p>© 2026 KromoScore · Análisis estadístico informativo. No garantiza resultados. El “acierto” mide el rendimiento verificado de nuestros pronósticos IA.</p>
+    <p class="ft-18">+18 · JUEGA CON RESPONSABILIDAD</p>
+  </div>
+</footer>
+
+<!-- MODAL FICHA DE PARTIDO -->
+<div class="match-ov" id="mMatch" role="dialog" aria-modal="true">
+  <div class="match-sheet" id="mMatchBody"></div>
+</div>
+
+<!-- MODAL DE PAGO Y CLAVE VIP -->
+<div class="ov" id="mPago" role="dialog" aria-modal="true"><div class="mb">
+  <button type="button" class="x" data-close="mPago" aria-label="Cerrar">✕</button>
+  <h2 style="font-family:var(--font-display);font-size:28px;text-transform:uppercase">Reporta tu <span style="color:var(--gold)">Pago VIP</span></h2>
+  <p style="font-size:13.5px;color:var(--muted);margin-top:4px" id="pagoPlanLbl">Plan seleccionado: Plan Semanal (5 USDT). Paga y reporta aquí para recibir tu clave.</p>
+
+  <div class="pt" role="tablist">
+    <button type="button" class="ptb on" data-p="pU">USDT BEP20</button>
+    <button type="button" class="ptb" data-p="pM">Pago Móvil</button>
+    <button type="button" class="ptb" data-p="pB">Binance</button>
+  </div>
+  <div id="pU" class="pd"><b>Red:</b> BNB Smart Chain (BEP20)<br><b>Dirección:</b> <span id="aU">Cargando...</span> <button type="button" class="cp" data-cp="aU">Copiar</button><br><b>Monto:</b> <span class="monto">5 USDT</span> exactos<input class="inp" id="txid" maxlength="66" placeholder="Pega el TXID (0x… 66 caracteres)" style="margin:10px 0 0"></div>
+  <div id="pM" class="pd hidden"><b>Banco:</b> <span id="aBa">...</span> <button type="button" class="cp" data-cp="aBa">Copiar</button><br><b>Teléfono:</b> <span id="aTe">...</span> <button type="button" class="cp" data-cp="aTe">Copiar</button><br><b>Cédula:</b> <span id="aCe">...</span> <button type="button" class="cp" data-cp="aCe">Copiar</button><br><b>Monto:</b> equivalente en Bs. a <span class="monto">5 USDT</span></div>
+  <div id="pB" class="pd hidden"><b>Binance ID:</b> <span id="aBi">...</span> <button type="button" class="cp" data-cp="aBi">Copiar</button><br><b>Correo:</b> <span id="aMa">...</span> <button type="button" class="cp" data-cp="aMa">Copiar</button><br><b>Monto:</b> <span class="monto">5 USDT</span></div>
+
+  <label for="nom" class="field-lbl">Nombre</label>
+  <input class="inp" id="nom" maxlength="60" placeholder="Tu nombre">
+  <label for="mail" class="field-lbl">Correo</label>
+  <input class="inp" id="mail" type="email" maxlength="80" placeholder="tu@correo.com">
+  <label for="tel" class="field-lbl">WhatsApp</label>
+  <input class="inp" id="tel" type="tel" maxlength="20" placeholder="Ej. 58424...">
+  <label for="ref" class="field-lbl">Nº de referencia</label>
+  <input class="inp" id="ref" maxlength="60" placeholder="Referencia de la operación" style="text-transform:uppercase">
+  <label for="cap" class="field-lbl">Comprobante (captura)</label>
+  <input class="inp" id="cap" type="file" accept="image/*">
+  <img id="prev" class="hidden" alt="Vista previa" style="max-width:100%;border-radius:10px;border:1px solid var(--border);margin-bottom:10px">
+  <button type="button" class="btn" id="bPay" style="width:100%">Enviar comprobante</button>
+</div></div>
+
+<!-- MODAL SOPORTE -->
+<div class="ov" id="mSop" role="dialog" aria-modal="true"><div class="mb">
+  <button type="button" class="x" data-close="mSop" aria-label="Cerrar">✕</button>
+  <h2 style="font-family:var(--font-display);font-size:28px;text-transform:uppercase">Atención al <span style="color:var(--gold)">Cliente</span></h2>
+  <p style="font-size:14px;color:var(--muted);margin:6px 0 16px">¿Dudas sobre el VIP o los análisis? Escríbenos directo.</p>
+  <div style="display:flex;flex-direction:column;gap:10px">
+    <a class="btn" id="sWa" target="_blank" rel="noopener">WhatsApp Directo</a>
+    <a class="btn2" id="sTg" target="_blank" rel="noopener">Bot de Telegram</a>
+    <a class="btn2" id="sCa" target="_blank" rel="noopener">Canal Oficial Telegram</a>
+  </div>
+</div></div>
+
+<script>
+(function () {
+"use strict";
+var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+function limpio(v) {
+  var s = String(v == null ? "" : v).trim(), t = s.toLowerCase();
+  return (!s || ["datos insuficientes", "n/d", "no disponible", "sin datos", "[no verificado]"].indexOf(t) >= 0) ? "" : s;
+}
+function arr(a) { return (Array.isArray(a) ? a : []).map(limpio).filter(Boolean); }
+function num(v) { return Number(v) || 0; }
+
+function fechaDe(o) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + (Number(o) || 0) * 864e5));
+}
+function sumar(f, n) {
+  var d = new Date(f + "T12:00:00Z");
+  if (isNaN(d.getTime())) return fechaDe(0);
+  d.setUTCDate(d.getUTCDate() + (Number(n) || 0));
+  return d.toISOString().slice(0, 10);
+}
+function hora(h) {
+  var m = String(h || "").match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!m) return 0;
+  var x = parseInt(m[1], 10), y = parseInt(m[2], 10), ap = m[3].toUpperCase();
+  if (ap === "PM" && x !== 12) x += 12;
+  if (ap === "AM" && x === 12) x = 0;
+  return x * 60 + y;
+}
+function toast(t) {
+  var prev = $(".toast"); if (prev) prev.remove();
+  var e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.appendChild(e);
+  setTimeout(function () { if (e.parentNode) e.remove(); }, 3500);
+}
+function copiarSeguro(texto, mensajeToast) {
+  if (!texto) return;
+  function ok() { toast(mensajeToast || ("📋 Copiado: " + texto)); }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = texto; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta); ok();
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(ok).catch(fallback);
+  else fallback();
+}
+function sincronizarModalBody() {
+  var abierto = $("#mMatch").classList.contains("show") || $("#mPago").classList.contains("show") || $("#mSop").classList.contains("show");
+  document.body.classList.toggle("modal-open", abierto);
+}
+function etiquetaDia(f) {
+  if (f === fechaDe(0)) return "HOY";
+  if (f === fechaDe(-1)) return "AYER";
+  if (f === fechaDe(1)) return "MAÑANA";
+  var d = new Date(f + "T12:00:00Z"), dias = ["DO", "LU", "MA", "MI", "JU", "VI", "SA"];
+  return f.slice(8, 10) + "/" + f.slice(5, 7) + " " + dias[d.getUTCDay()];
+}
+function etiquetaDiaCorto(f) {
+  var d = new Date(f + "T12:00:00Z");
+  var dias = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+  var meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  return { dia: dias[d.getUTCDay()], fecha: dias[d.getUTCDay()] + ", " + d.getUTCDate() + " " + meses[d.getUTCMonth()] };
+}
+function tituloJornadaLargo(f) {
+  if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return "JORNADA";
+  var d = new Date(f + "T12:00:00Z");
+  var dias = ["DOMINGO", "LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO"];
+  var meses = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
+  return dias[d.getUTCDay()] + ", " + d.getUTCDate() + " DE " + meses[d.getUTCMonth()];
+}
+
+/* ---------- Banderas y Escudos ---------- */
+var BANDERAS = {
+  "argentina": "ar", "brasil": "br", "brazil": "br", "uruguay": "uy", "colombia": "co",
+  "chile": "cl", "peru": "pe", "perú": "pe", "venezuela": "ve", "ecuador": "ec",
+  "paraguay": "py", "bolivia": "bo", "mexico": "mx", "méxico": "mx", "estados unidos": "us",
+  "usa": "us", "canada": "ca", "canadá": "ca", "espana": "es", "españa": "es",
+  "francia": "fr", "france": "fr", "alemania": "de", "germany": "de", "italia": "it",
+  "italy": "it", "portugal": "pt", "inglaterra": "gb-eng", "england": "gb-eng",
+  "paises bajos": "nl", "países bajos": "nl", "netherlands": "nl", "holanda": "nl",
+  "belgica": "be", "bélgica": "be", "belgium": "be", "croacia": "hr", "marruecos": "ma",
+  "japon": "jp", "japón": "jp", "japan": "jp", "corea del sur": "kr", "south korea": "kr"
+};
+function esSeleccion(p) {
+  var lg = String((p && p.league) || "").toLowerCase(), sp = String((p && p.sport) || "").toLowerCase();
+  if (lg.indexOf("eliminator") >= 0 || lg.indexOf("fifa") >= 0 || lg.indexOf("mundial") >= 0 || lg.indexOf("copa america") >= 0 || lg.indexOf("euro") >= 0 || lg.indexOf("selecciones") >= 0 || sp.indexOf("selecci") >= 0) return true;
+  var h = String((p && p.home) || "").toLowerCase().trim(), a = String((p && p.away) || "").toLowerCase().trim();
+  return !!(BANDERAS[h] || BANDERAS[a]);
+}
+function banderaUrl(nombre) {
+  var k = String(nombre || "").toLowerCase().trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return BANDERAS[k] ? ("https://flagcdn.com/w80/" + BANDERAS[k] + ".png") : "";
+}
+function normalizarEscudoUrl(rawUrl) {
+  if (!rawUrl) return "";
+  var u = typeof rawUrl === "object" ? (rawUrl.url || rawUrl.src || rawUrl.logo || "") : String(rawUrl);
+  u = u.trim();
+  if (!u) return "";
+  if (u.indexOf("//") === 0) u = "https:" + u;
+  else if (u.indexOf("http://") === 0) u = "https://" + u.slice(7);
+  return u.indexOf("https://") === 0 ? u : "";
+}
+function obtenerEscudoParticipante(obj, lado) {
+  if (!obj || typeof obj !== "object") return "";
+  var c = lado === "home"
+    ? [obj.escudo_local, obj.logo_local, obj.home_logo, obj.homeLogo, obj.local_logo, (obj.escudos && obj.escudos.home)]
+    : [obj.escudo_visitante, obj.logo_visitante, obj.away_logo, obj.awayLogo, obj.visitante_logo, (obj.escudos && obj.escudos.away)];
+  for (var i = 0; i < c.length; i++) { var n = normalizarEscudoUrl(c[i]); if (n) return n; }
+  return "";
+}
+function iconoParticipante(nombre, escudoUrl, esSel, tam) {
+  var bUrl = esSel ? banderaUrl(nombre) : "", eUrl = normalizarEscudoUrl(escudoUrl), src = bUrl || eUrl;
+  if (src) {
+    var cls = bUrl ? (tam === "hero" ? "flag-hero" : "flag-rnd") : (tam === "hero" ? "esc-hero" : "esc");
+    return '<img class="' + cls + '" loading="lazy" referrerpolicy="no-referrer" alt="' + esc(nombre) + '" src="' + esc(src) + '" onerror="this.style.display=\'none\'">';
+  }
+  return '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:var(--card2);font-size:12px">' + (esSel ? "🏳️" : "🛡️") + '</span>';
+}
+
+/* ---------- Filtros Deportivos ---------- */
+function esBeisbol(p) { var s = String((p && p.sport) || "").toUpperCase(); return s === "MLB" || s === "LVBP" || s === "BASEBALL" || s === "BÉISBOL"; }
+function esLVBP(p) { return String((p && p.sport) || "").toUpperCase() === "LVBP" || String((p && p.league) || "").toUpperCase().indexOf("LVBP") >= 0; }
+function esMLB(p) { return String((p && p.sport) || "").toUpperCase() === "MLB" || String((p && p.league) || "").toUpperCase().indexOf("MLB") >= 0; }
+function esFutbol(p) { return String((p && p.sport) || "").toUpperCase() === "FÚTBOL"; }
+function esBasquet(p) { var s = String((p && p.sport) || "").toUpperCase(); return s === "NBA" || s === "BÁSQUET" || s === "BASQUET"; }
+function esHockey(p) { var s = String((p && p.sport) || "").toUpperCase(); return s === "NHL" || s === "HOCKEY"; }
+function categoriaFutbol(p) {
+  var lg = String((p && p.league) || "").toLowerCase();
+  if (esSeleccion(p)) return "SELECCIONES";
+  if (lg.indexOf("champions") >= 0 || lg.indexOf("libertadores") >= 0) return "CHAMPIONS";
+  if (lg.indexOf("premier league") >= 0 || lg.indexOf("laliga") >= 0 || lg.indexOf("la liga") >= 0 || (lg.indexOf("serie a") >= 0 && lg.indexOf("brasil") < 0) || lg.indexOf("bundesliga") >= 0 || lg.indexOf("ligue 1") >= 0) return "TOP";
+  return "OTRAS_FUT";
+}
+
+/* ---------- Caché Local ---------- */
+var CACHE_KEY = "kromo_cache_v3", IA_CACHE_KEY = "kromo_ia_cache_v2", NEWS_CACHE_KEY = "kromo_news_ext_v1", NEWS_TTL_MS = 2 * 60 * 60 * 1000;
+function leerCacheLocal() {
+  try {
+    var raw = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}");
+    if (!raw || !raw.days) return {};
+    var limite = fechaDe(-10), out = {};
+    Object.keys(raw.days).forEach(function (k) { if (k >= limite && Array.isArray(raw.days[k])) out[k] = raw.days[k]; });
+    return out;
+  } catch (e) { return {}; }
+}
+function guardarCacheLocal(d) {
+  try {
+    var limite = fechaDe(-10), p = {};
+    Object.keys(d || {}).forEach(function (k) { if (k >= limite) p[k] = d[k]; });
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), days: p }));
+  } catch (e) {}
+}
+function leerCacheIA() { try { return JSON.parse(localStorage.getItem(IA_CACHE_KEY) || "{}") || {}; } catch (e) { return {}; } }
+function guardarCacheIA(o) { try { localStorage.setItem(IA_CACHE_KEY, JSON.stringify(o)); } catch (e) {} }
+function leerCacheNoticias() {
+  try {
+    var r = JSON.parse(localStorage.getItem(NEWS_CACHE_KEY) || "null");
+    if (!r || !Array.isArray(r.items) || (Date.now() - Number(r.ts)) > NEWS_TTL_MS) return null;
+    return r;
+  } catch (e) { return null; }
+}
+function guardarCacheNoticias(items, fuente) {
+  try { localStorage.setItem(NEWS_CACHE_KEY, JSON.stringify({ ts: Date.now(), fuente: fuente || "Feed Deportivo", items: (items || []).slice(0, 24) })); } catch (e) {}
+}
+
+function hidratarConCacheIA(partidos) {
+  var cacheIA = leerCacheIA();
+  return (partidos || []).map(function (x) {
+    var id = x.game_id || x.id, cached = id && cacheIA[id] ? cacheIA[id] : null;
+    var base = Object.assign({}, x, { id: id, game_id: id, escudo_local: obtenerEscudoParticipante(x, "home") || x.escudo_local || "", escudo_visitante: obtenerEscudoParticipante(x, "away") || x.escudo_visitante || "" });
+    return cached ? Object.assign({}, base, {
+      analisis: x.analisis || cached.analisis, analisis_publico: x.analisis_publico || cached.analisis_publico,
+      prob_local: x.prob_local || cached.prob_local, prob_empate: x.prob_empate || cached.prob_empate,
+      prob_visitante: x.prob_visitante || cached.prob_visitante, prob_max: x.prob_max || cached.prob_max,
+      semaforo: x.semaforo || cached.semaforo, confianza: x.confianza || cached.confianza,
+      tipo_mercado: x.tipo_mercado || cached.tipo_mercado, pick: x.pick || cached.pick,
+      marcador_estimado: x.marcador_estimado || cached.marcador_estimado
+    }) : base;
+  });
+}
+function registrarCacheIA(partidos) {
+  var cacheIA = leerCacheIA(), c = false;
+  (partidos || []).forEach(function (p) {
+    var id = p.id || p.game_id;
+    if (id && (p.analisis || p.analisis_publico || num(p.prob_max) || num(p.prob_local))) {
+      cacheIA[id] = {
+        analisis: p.analisis, analisis_publico: p.analisis_publico,
+        prob_local: p.prob_local, prob_empate: p.prob_empate, prob_visitante: p.prob_visitante,
+        prob_max: p.prob_max, semaforo: p.semaforo, confianza: p.confianza,
+        tipo_mercado: p.tipo_mercado, pick: p.pick, marcador_estimado: p.marcador_estimado
       };
+      c = true;
     }
+  });
+  if (c) guardarCacheIA(cacheIA);
+}
+function skeletonHTML() {
+  return '<div class="skel-box"><div class="skel skel-h"></div><div class="skel skel-r"></div><div class="skel skel-r"></div><div class="skel skel-r"></div></div>';
+}
 
-    async function init() {
-      syncFavUI();
-      if (ST.clave) await validarClave(ST.clave, true);
-      await Promise.allSettled([cargarPartidos(), cargarNoticias()]);
-      checkQueryPartido();
-      setInterval(() => cargarPartidos(true), 60000);
-    }
+/* ---------- Estado Global ---------- */
+var S = {
+  vista: "partidos", fecha: fechaDe(0),
+  dep: "TODOS", subFut: "TOP", subBeisbol: "LVBP",
+  est: "IA", q: "", planVip: "semanal",
+  vip: {}, vipActiva: false, vence: "",
+  comboApiPorFecha: {}, comboAbierta: true,
+  noticiasExt: null,
+  data: leerCacheLocal(), plegadas: {}, favs: {}, pins: {},
+  soundOn: true, favAlert: null, modalId: null, modalTab: "stats",
+  prevScores: {}, flashedAt: {}, reqSeq: 0
+};
+try { if (localStorage.getItem("kromo_theme") === "light") document.body.classList.add("light"); } catch (e) {}
+try { var ss = localStorage.getItem("kromo_sound"); if (ss !== null) S.soundOn = (ss !== "0"); } catch (e) {}
+try { (JSON.parse(localStorage.getItem("kromo_favs") || "[]")).forEach(function (i) { S.favs[i] = 1; }); } catch (e) {}
+try { (JSON.parse(localStorage.getItem("kromo_pins") || "[]")).forEach(function (i) { S.pins[i] = 1; }); } catch (e) {}
+function guardarFavs() { try { localStorage.setItem("kromo_favs", JSON.stringify(Object.keys(S.favs))); } catch (e) {} }
+function guardarPins() { try { localStorage.setItem("kromo_pins", JSON.stringify(Object.keys(S.pins))); } catch (e) {} }
+function guardarSound() { try { localStorage.setItem("kromo_sound", S.soundOn ? "1" : "0"); } catch (e) {} }
 
-    async function cargarPartidos(silent = false) {
-      try {
-        const r = await fetch(`${API_BASE}/api/partidos`);
-        if (!r.ok) throw new Error();
-        const d = await r.json();
-        const hoy = Array.isArray(d) ? d : (d.partidos || d.matches || []);
-        const hist = Array.isArray(d.historial) ? d.historial : [];
-        ST.partidos = hoy.map((x, i) => normPartido(x, i));
-        ST.historial = hist.map((x, i) => normPartido(x, i));
-      } catch {
-        if (!ST.partidos.length) {
-          ST.partidos = [
-            normPartido({ id:"1", liga:"NBA", hora:"08:00 PM", local:"Boston Celtics", visita:"New York Knicks", prob:80, pick:"Over 218.5", gratis:true }),
-            normPartido({ id:"2", liga:"Premier League", hora:"03:00 PM", local:"Liverpool", visita:"Chelsea", prob:77, pick:"Ambos Anotan (BTTS)" }),
-            normPartido({ id:"3", liga:"LVBP", hora:"07:00 PM", local:"Cardenales de Lara", visita:"Águilas del Zulia", prob:76, pick:"Cardenales ML" })
-          ];
-        }
+function pintarBotonSonido() {
+  var btn = $("#bSound"); if (!btn) return;
+  btn.innerHTML = S.soundOn
+    ? '<svg class="ico" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>'
+    : '<svg class="ico" viewBox="0 0 24 24"><path d="M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20"/></svg>';
+  btn.classList.toggle("sound-on", S.soundOn);
+}
+
+var _audioCtx = null;
+function reproducirAlertaGol() {
+  if (!S.soundOn) return;
+  try {
+    var AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_audioCtx) _audioCtx = new AudioCtx();
+    if (_audioCtx.state === "suspended") _audioCtx.resume().catch(function () {});
+    var ahora = _audioCtx.currentTime;
+    [{ freq: 587.33, start: 0, dur: 0.14 }, { freq: 880.00, start: 0.15, dur: 0.28 }].forEach(function (n) {
+      var osc = _audioCtx.createOscillator(), gain = _audioCtx.createGain();
+      osc.type = "triangle"; osc.frequency.setValueAtTime(n.freq, ahora + n.start);
+      gain.gain.setValueAtTime(0.001, ahora + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.18, ahora + n.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0008, ahora + n.start + n.dur);
+      osc.connect(gain); gain.connect(_audioCtx.destination);
+      osc.start(ahora + n.start); osc.stop(ahora + n.start + n.dur + 0.02);
+    });
+  } catch (e) {}
+}
+
+function detectarCambiosMarcador(listaPartidos, fechaConsultada) {
+  var ahoraMs = Date.now(), huboCambioFavorito = false, esFechaActiva = (fechaConsultada === S.fecha);
+  (listaPartidos || []).forEach(function (p) {
+    var id = p.id || p.game_id; if (!id) return;
+    var keyH = id + "_h", keyA = id + "_a";
+    var nh = Number(p.goles_local), na = Number(p.goles_visitante);
+    var okNum = !isNaN(nh) && !isNaN(na) && p.goles_local !== "-" && p.goles_visitante !== "-";
+    var cambioH = false, cambioA = false;
+    if (esFechaActiva && okNum && p.estado === "EN VIVO") {
+      if (S.prevScores[keyH] !== undefined && nh > S.prevScores[keyH]) { S.flashedAt[keyH] = ahoraMs; cambioH = true; }
+      if (S.prevScores[keyA] !== undefined && na > S.prevScores[keyA]) { S.flashedAt[keyA] = ahoraMs; cambioA = true; }
+      if ((cambioH || cambioA) && S.favs[id]) {
+        huboCambioFavorito = true;
+        S.favAlert = { id: id, at: ahoraMs, away: p.away, home: p.home, score: p.goles_local + " - " + p.goles_visitante, minuto: p.minuto || "EN VIVO", liga: p.league || p.sport || "" };
       }
-      renderAll();
-      if (ST.modalId && silent) renderModal(true);
     }
+    if (okNum) { S.prevScores[keyH] = nh; S.prevScores[keyA] = na; }
+  });
+  if (huboCambioFavorito) {
+    reproducirAlertaGol();
+    toast("🚨 ¡GOL / CAMBIO EN FAVORITO! " + S.favAlert.home + " " + S.favAlert.score + " " + S.favAlert.away);
+  }
+}
+function estaParpadeando(id, lado) { var t = S.flashedAt[id + "_" + lado]; return !!(t && (Date.now() - t) < 8000); }
+function esFavoritoConAlertaReciente(id) { if (!S.favs[id]) return false; var last = Math.max(S.flashedAt[id + "_h"] || 0, S.flashedAt[id + "_a"] || 0); return !!(last && (Date.now() - last) < 12000); }
 
-    function construirCombinada() {
-      const key = `kromo_combo_${new Date().toISOString().slice(0, 10)}`;
-      const saved = JSON.parse(localStorage.getItem(key) || "null");
-      if (Array.isArray(saved) && saved.length) {
-        const list = saved.map(id => ST.partidos.find(p => p.id === id)).filter(Boolean);
-        if (list.length >= 2) return list;
-      }
-      const picks = [...ST.partidos].filter(p => p.pick).sort((a, b) => b.prob - a.prob).slice(0, 5);
-      if (picks.length) localStorage.setItem(key, JSON.stringify(picks.map(x => x.id)));
-      return picks;
+function todos() { return Object.keys(S.data).reduce(function (a, k) { return a.concat(S.data[k] || []); }, []); }
+function dia() { return S.data[S.fecha] || []; }
+function buscarPartido(id) {
+  if (!id) return null;
+  return todos().filter(function (x) { return x.id === id || x.game_id === id; })[0] || null;
+}
+
+function datoClaveEnUnaLinea(p) {
+  var id = p.id || p.game_id;
+  var d = S.vip[id] ? Object.assign({}, p, S.vip[id]) : p;
+  var ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
+  var pk = limpio(pron.pick_recomendado) || limpio(d.pick) || limpio(mer.ganador_directo) || limpio(mer.totales);
+  var mkt = limpio(pron.tipo_mercado) || limpio(d.tipo_mercado);
+  if (pk && (S.vipActiva || S.vip[id] || p.pick_gratis || !p.es_vip)) {
+    return (mkt ? "[" + mkt + "] " : "") + pk;
+  }
+  var pub = d.analisis_publico || {};
+  var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
+  if (tend.length) return tend[0];
+  var resEj = limpio(ana.resumen_ejecutivo);
+  if (resEj) return resEj;
+  var pm = num(d.prob_max) || Math.max(num(d.prob_local), num(d.prob_visitante));
+  if (pm > 0) {
+    var eq = num(d.prob_visitante) > num(d.prob_local) ? d.away : d.home;
+    return eq + " · " + pm + "% probabilidad IA";
+  }
+  return (d.league || d.sport || "Partido") + " · " + (d.hora || "Hoy");
+}
+
+function calcularEfectividadSemanal() {
+  var desde = fechaDe(-7);
+  var fin = todos().filter(function (p) {
+    return p.fecha >= desde && p.estado === "FINALIZADO" && (p.resultado_ia === "ACIERTO" || p.resultado_ia === "FALLO");
+  });
+  var acertados = fin.filter(function (p) { return p.resultado_ia === "ACIERTO"; }).length;
+  var total = fin.length;
+  var pct = total > 0 ? Math.round((acertados / total) * 100) : 0;
+  return { acertados: acertados, total: total, pct: pct, fallos: total - acertados, lista: fin };
+}
+
+/* ---------- Render Hero & KPIs ---------- */
+function pintarHeroYMetrics() {
+  var eff = calcularEfectividadSemanal();
+  var accTxt = eff.total ? (eff.pct + "% (" + eff.acertados + "/" + eff.total + ")") : "En sincronización";
+  var trustEl = $("#heroTrustLine");
+  if (trustEl) trustEl.querySelector("span").textContent = "Acierto verificado de los últimos 7 días: " + accTxt;
+  if ($("#kpiAccPct")) $("#kpiAccPct").textContent = eff.total ? (eff.pct + "%") : "--%";
+  if ($("#kpiAccSub")) $("#kpiAccSub").textContent = eff.total ? (eff.acertados + " de " + eff.total + " pronósticos") : "Esperando cierres";
+  if ($("#boardAccVal")) $("#boardAccVal").innerHTML = eff.total ? (eff.pct + '% <span style="font-size:13px;font-weight:500;color:var(--muted)">(' + eff.acertados + '/' + eff.total + ')</span>') : "--%";
+
+  var candidatos = dia().filter(function (p) { return !p.solo_marcador; }).sort(function (a, b) {
+    return (num(b.prob_max) || Math.max(num(b.prob_local), num(b.prob_visitante))) - (num(a.prob_max) || Math.max(num(a.prob_local), num(a.prob_visitante)));
+  });
+  var top = candidatos[0];
+  var card = $("#heroFeaturedCard");
+  if (top && card) {
+    var tid = top.id || top.game_id;
+    var d = S.vip[tid] ? Object.assign({}, top, S.vip[tid]) : top;
+    var pm = num(d.prob_max) || Math.max(num(d.prob_local), num(d.prob_visitante)) || 76;
+    var sel = esSeleccion(d);
+    var st = d.estado === "EN VIVO" ? ('<span class="dot"></span>EN VIVO · ' + esc(d.sport)) : (esc(d.sport) + ' · ' + esc(d.hora || "HOY"));
+    card.innerHTML =
+      '<div class="hc-top"><span class="hc-badge">' + (pm >= 75 ? "BANQUERO +75%" : "DESTACADO IA") + '</span><span class="hc-live">' + st + '</span></div>' +
+      '<div class="hc-match">' +
+        '<div class="hc-team">' + iconoParticipante(d.home, d.escudo_local, sel, "hero") + '<span>' + esc(d.home) + '</span></div>' +
+        '<span class="hc-vs">VS</span>' +
+        '<div class="hc-team">' + iconoParticipante(d.away, d.escudo_visitante, sel, "hero") + '<span>' + esc(d.away) + '</span></div>' +
+      '</div>' +
+      '<div class="hc-prob-box">' +
+        '<div class="hc-prob-row"><span class="hc-prob-lbl">PROBABILIDAD</span><span class="hc-prob-val num">' + pm + '%</span></div>' +
+        '<div class="hc-bar"><div class="hc-bar-fill" style="width:' + Math.min(100, pm) + '%"></div></div>' +
+        '<p class="hc-desc">' + esc(datoClaveEnUnaLinea(d)) + '</p>' +
+      '</div>' +
+      '<button type="button" class="hc-btn" data-id="' + esc(tid) + '">Ver análisis del partido</button>';
+  }
+}
+
+/* ---------- Combinada del Día ---------- */
+function tieneEstadisticasReales(p) {
+  if (!p || p.solo_marcador) return false;
+  var id = p.id || p.game_id;
+  var d = S.vip[id] ? Object.assign({}, p, S.vip[id]) : p;
+  var prob = num(d.prob_max) || Math.max(num(d.prob_local), num(d.prob_visitante));
+  return prob > 0;
+}
+function construirCombinadaDelDia(fechaStr, partidosDia, apiCombo) {
+  var jugadas = [];
+  if (apiCombo && Array.isArray(apiCombo.jugadas)) {
+    apiCombo.jugadas.slice(0, 5).forEach(function (j) {
+      jugadas.push({
+        game_id: j.game_id || "",
+        sport: limpio(j.sport) || "",
+        league: limpio(j.league) || "",
+        partido: limpio(j.partido),
+        tipo_mercado: limpio(j.tipo_mercado) || "GANAR",
+        mercado: limpio(j.mercado),
+        prob: num(j.prob) || 72
+      });
+    });
+  }
+  var cands = (partidosDia || []).filter(tieneEstadisticasReales).sort(function (a, b) {
+    return (num(b.prob_max) || Math.max(num(b.prob_local), num(b.prob_visitante))) - (num(a.prob_max) || Math.max(num(a.prob_local), num(a.prob_visitante)));
+  });
+  for (var i = 0; i < cands.length && jugadas.length < 5; i++) {
+    var p = cands[i], pid = p.id || p.game_id;
+    if (jugadas.some(function (x) { return x.game_id === pid; })) continue;
+    var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante)) || 70;
+    var pron = ((p.analisis || {}).seccion7_pronostico || {});
+    var mkt = limpio(p.pick) || limpio(pron.pick_recomendado) || ((num(p.prob_visitante) > num(p.prob_local) ? p.away : p.home) + " gana / tendencia");
+    var tMkt = limpio(p.tipo_mercado) || limpio(pron.tipo_mercado) || "GANAR";
+    jugadas.push({ game_id: pid, sport: p.sport || "", league: p.league || "", partido: p.home + " vs " + p.away, tipo_mercado: tMkt, mercado: mkt, prob: pm });
+  }
+  var avg = jugadas.length ? Math.round(jugadas.reduce(function (a, b) { return a + num(b.prob); }, 0) / jugadas.length) : 0;
+  return { fecha: fechaStr, prob_promedio: avg, jugadas: jugadas.slice(0, 5) };
+}
+
+function pintarCombinadaDelDia() {
+  var cont = $("#comboContainer"); if (!cont) return;
+  var combo = construirCombinadaDelDia(S.fecha, dia(), S.comboApiPorFecha[S.fecha] || null);
+  var jugadas = combo.jugadas || [];
+  if ($("#kpiComboCnt")) $("#kpiComboCnt").textContent = jugadas.length || 5;
+  if ($("#kpiComboAvg")) $("#kpiComboAvg").textContent = jugadas.length ? (combo.prob_promedio + "%") : "--%";
+
+  if (!S.comboAbierta) { cont.classList.add("hidden"); return; }
+  cont.classList.remove("hidden");
+
+  if (!jugadas.length) {
+    cont.innerHTML = '<div class="loading" style="grid-column:1/-1">🎰 Aún no hay suficientes partidos con reporte IA en ' + esc(S.fecha) + ' para armar la combinada.</div>';
+    return;
+  }
+
+  var esVip = !!S.vipActiva;
+  var abiertas = esVip ? jugadas.length : Math.min(2, jugadas.length);
+  var eff = calcularEfectividadSemanal();
+
+  var listHtml = '<ul class="combo-list">' + jugadas.map(function (j, idx) {
+    var pRef = j.game_id ? buscarPartido(j.game_id) : null;
+    var bloqueada = !esVip && idx >= abiertas;
+    var tag = bloqueada ? '<span class="cl-tag vip">VIP</span>' : (num(j.prob) >= 75 ? '<span class="cl-tag gold">BANQUERO +75%</span>' : '<span class="cl-tag gold">' + esc(j.tipo_mercado || "ABIERTA") + '</span>');
+    var logos = pRef ? (iconoParticipante(pRef.home, pRef.escudo_local, esSeleccion(pRef), "row") + iconoParticipante(pRef.away, pRef.escudo_visitante, esSeleccion(pRef), "row")) : '⚡';
+    var sportMeta = pRef ? (esc(pRef.sport) + ' · ' + esc(pRef.hora || "HOY")) : (esc(j.sport || j.league || "SELECCIÓN IA"));
+
+    return '<li class="combo-leg" data-id="' + esc(j.game_id || "") + '">' +
+      '<div class="cl-logos">' + logos + '</div>' +
+      '<div class="cl-mid">' +
+        '<div class="cl-meta"><span class="cl-sport">' + sportMeta + '</span>' + tag + '</div>' +
+        '<p class="cl-teams">' + esc(j.partido) + '</p>' +
+        (bloqueada ? '<p class="cl-mkt locked">Mercado y justificación solo para VIP</p>' : '<p class="cl-mkt">' + esc(j.mercado) + '</p>') +
+      '</div>' +
+      '<div class="cl-right">' +
+        '<span class="cl-pct num">' + num(j.prob) + '%</span>' +
+        (bloqueada ? '<span class="cl-lock-pill">🔒 VIP</span>' : '<span class="cl-open">ABIERTA</span>') +
+      '</div>' +
+    '</li>';
+  }).join("") + '</ul>';
+
+  var sideHtml = '<div class="combo-side">' +
+    '<div>' +
+      '<p class="cs-kicker">' + jugadas.length + ' JUGADAS MIXTAS</p>' +
+      '<p class="cs-big num">' + combo.prob_promedio + '%</p>' +
+      '<p class="cs-lbl">Probabilidad promedio del ticket</p>' +
+      '<div class="cs-rows">' +
+        '<div class="cs-row"><span>Jugadas abiertas</span><span class="num">' + abiertas + ' de ' + jugadas.length + '</span></div>' +
+        '<div class="cs-row"><span>Acierto 7d</span><span class="num">' + (eff.total ? (eff.pct + '% (' + eff.acertados + '/' + eff.total + ')') : '--') + '</span></div>' +
+        '<div class="cs-row"><span>Actualizada</span><span>' + esc(etiquetaDia(S.fecha)) + '</span></div>' +
+      '</div>' +
+      '<p class="cs-note">Las jugadas VIP incluyen el mercado exacto y el razonamiento cuantitativo del modelo.</p>' +
+    '</div>' +
+    (esVip ? '<button type="button" class="btn" id="btnCopyCombo2">📋 Copiar ticket completo</button>' : '<a href="#vip" class="btn">Desbloquear las ' + jugadas.length + '</a>') +
+  '</div>';
+
+  cont.innerHTML = listHtml + sideHtml;
+  if ($("#btnCopyCombo2")) $("#btnCopyCombo2").onclick = function () { $("#btnCopyCombo").click(); };
+}
+
+/* ---------- Pick Gratis Editorial ---------- */
+function pintarPickGratis() {
+  var box = $("#freeBox"); if (!box) return;
+  var d = dia();
+  var target = d.filter(function (p) { return !!p.pick_gratis; })[0]
+    || d.filter(function (p) { return !p.solo_marcador && (num(p.prob_max) || num(p.prob_local)); }).sort(function (a, b) { return num(b.prob_max) - num(a.prob_max); })[0];
+
+  if (!target) {
+    box.innerHTML = '<div class="fpc-top"><span class="fpc-badge">PICK GRATIS</span><span class="fpc-meta">PRÓXIMAMENTE</span></div><p style="margin-top:12px;color:var(--muted)">El análisis gratuito de hoy se habilitará al publicarse el reporte IA.</p>';
+    return;
+  }
+  var tid = target.id || target.game_id;
+  var pm = num(target.prob_max) || Math.max(num(target.prob_local), num(target.prob_visitante)) || 73;
+  var sel = esSeleccion(target);
+  box.innerHTML =
+    '<div class="fpc-top"><span class="fpc-badge">PICK GRATIS · ' + esc(target.tipo_mercado || "IA") + '</span><span class="fpc-meta">' + esc(target.sport) + ' · ' + esc(target.hora || "HOY") + '</span></div>' +
+    '<div class="fpc-mid">' +
+      '<div class="fpc-logos">' + iconoParticipante(target.home, target.escudo_local, sel, "hero") + iconoParticipante(target.away, target.escudo_visitante, sel, "hero") + '</div>' +
+      '<div style="min-width:0"><p style="font-size:15px;font-weight:700;color:var(--text)">' + esc(target.home) + ' vs ' + esc(target.away) + '</p><p style="font-size:13px;color:var(--muted)">' + esc(datoClaveEnUnaLinea(target)) + '</p></div>' +
+      '<span class="fpc-pct num">' + pm + '%</span>' +
+    '</div>' +
+    '<button type="button" class="btn" data-open-free="' + esc(tid) + '" style="width:100%;margin-top:18px">Ver análisis completo</button>';
+}
+
+/* ---------- Deportes, Cartelera y Banqueros ---------- */
+var DEPS_BASE = [["TODOS", "🔥 Todos"], ["FÚTBOL", "⚽ Fútbol"], ["BÁSQUET", "🏀 Básquet"], ["NHL", "🏒 Hockey"], ["BÉISBOL", "⚾ Béisbol"], ["NFL", "🏈 NFL"]];
+function coincideDeporte(p, dep) {
+  var pid = p.id || p.game_id;
+  if (dep === "TODOS") return true;
+  if (dep === "FAV") return !!S.favs[pid];
+  if (dep === "FÚTBOL") {
+    if (!esFutbol(p)) return false;
+    if (S.subFut === "SELECCIONES") return esSeleccion(p);
+    if (S.subFut === "CHAMPIONS") return categoriaFutbol(p) === "CHAMPIONS";
+    if (S.subFut === "TOP") return categoriaFutbol(p) === "TOP";
+    return true;
+  }
+  if (dep === "BÁSQUET") return esBasquet(p);
+  if (dep === "NHL") return esHockey(p);
+  if (dep === "BÉISBOL") { if (!esBeisbol(p)) return false; return S.subBeisbol === "LVBP" ? esLVBP(p) : esMLB(p); }
+  if (dep === "NFL") return String(p.sport || "").toUpperCase() === "NFL";
+  return String(p.sport || "").toUpperCase() === dep;
+}
+
+function pintarPills() {
+  var d = dia(), favTotal = Object.keys(S.favs).length;
+  var listaDeps = favTotal > 0 ? [["FAV", "★ Favoritos"]].concat(DEPS_BASE) : DEPS_BASE;
+  $("#pills").innerHTML = listaDeps.map(function (x) {
+    var n = d.filter(function (p) { return coincideDeporte(p, x[0]); }).length;
+    return '<div class="pill' + (S.dep === x[0] ? " on" : "") + '" data-d="' + esc(x[0]) + '">' + x[1] + ' <b>' + n + '</b></div>';
+  }).join("");
+  var cntEl = $("#navFavCnt");
+  if (cntEl) { cntEl.textContent = favTotal; cntEl.classList.toggle("hidden", favTotal === 0); }
+}
+
+function pintarSubnav() {
+  var sub = $("#subnav");
+  if (S.dep === "FÚTBOL") {
+    sub.classList.remove("hidden");
+    sub.innerHTML = '<div class="sub-row"><span class="sub-lbl">Fútbol</span>' +
+      '<span class="sub-chip' + (S.subFut === "TOP" ? " on" : "") + '" data-sf="TOP">⭐ Top Ligas</span>' +
+      '<span class="sub-chip' + (S.subFut === "CHAMPIONS" ? " on" : "") + '" data-sf="CHAMPIONS">🏆 Champions / Copas</span>' +
+      '<span class="sub-chip' + (S.subFut === "SELECCIONES" ? " on" : "") + '" data-sf="SELECCIONES">🌍 Selecciones</span></div>';
+    return;
+  }
+  if (S.dep === "BÉISBOL") {
+    sub.classList.remove("hidden");
+    sub.innerHTML = '<div class="sub-row"><span class="sub-lbl">Béisbol</span>' +
+      '<span class="sub-chip' + (S.subBeisbol === "LVBP" ? " on" : "") + '" data-sb="LVBP">🔥 LVBP</span>' +
+      '<span class="sub-chip' + (S.subBeisbol === "MLB" ? " on" : "") + '" data-sb="MLB">⚾ MLB</span></div>';
+    return;
+  }
+  sub.classList.add("hidden");
+}
+
+function pintarBanqueros() {
+  var sec = $("#bankersSec"); if (!sec) return;
+  var cands = dia().filter(function (p) {
+    if (p.solo_marcador) return false;
+    var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
+    return pm >= 75;
+  }).sort(function (a, b) { return num(b.prob_max) - num(a.prob_max); }).slice(0, 4);
+
+  if (!cands.length) { sec.classList.add("hidden"); return; }
+  sec.classList.remove("hidden");
+  sec.innerHTML = '<h3>🔥 Banqueros (+75%)</h3>' + cands.map(function (p) {
+    var pid = p.id || p.game_id;
+    var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante)), sel = esSeleccion(p);
+    return '<div class="b-card" data-id="' + esc(pid) + '">' +
+      '<div class="b-top"><span>' + esc(p.league || p.sport) + ' · ' + esc(p.hora || "Hoy") + '</span><span class="b-prob">' + pm + '% IA</span></div>' +
+      '<div class="b-team"><div class="b-team-l">' + iconoParticipante(p.home, p.escudo_local, sel, "row") + '<span>' + esc(p.home) + '</span></div><b>' + esc(p.goles_local == null ? "-" : p.goles_local) + '</b></div>' +
+      '<div class="b-team"><div class="b-team-l">' + iconoParticipante(p.away, p.escudo_visitante, sel, "row") + '<span>' + esc(p.away) + '</span></div><b>' + esc(p.goles_visitante == null ? "-" : p.goles_visitante) + '</b></div>' +
+      '<div class="b-stat">⚡ ' + esc(datoClaveEnUnaLinea(p)) + '</div>' +
+    '</div>';
+  }).join("");
+}
+
+function pintarVipSideCard() {
+  var box = $("#vipSideCard"); if (!box) return;
+  if (S.vipActiva) {
+    box.innerHTML = '<h3>👑 Sesión VIP Activa</h3><p style="font-size:13px;color:var(--green);font-weight:600;margin-bottom:12px">Válida hasta ' + esc(S.vence) + ' · Mercados desbloqueados</p>' +
+      '<button type="button" class="btn2" id="bOut" style="width:100%">Cerrar sesión VIP</button>';
+    $("#bOut").onclick = function () { try { sessionStorage.removeItem("kromo_vip"); } catch (e) {} location.reload(); };
+  } else {
+    box.innerHTML = '<h3>🔑 Acceso Directo VIP</h3><p style="font-size:13px;color:var(--muted);margin-bottom:12px">¿Ya tienes tu clave? Ingrésala aquí para desbloquear todos los mercados.</p>' +
+      '<input type="text" class="inp" id="vipQuickKey" placeholder="KROMO-XXXXXXXXXX" maxlength="20" style="text-transform:uppercase;font-weight:700;letter-spacing:1.5px;text-align:center">' +
+      '<button type="button" class="btn" id="vipQuickBtn" style="width:100%">Desbloquear Picks</button>';
+    $("#vipQuickBtn").onclick = function () {
+      var c = ($("#vipQuickKey").value || "").trim().toUpperCase();
+      if (!c) return toast("⚠️ Ingresa tu clave VIP");
+      pedirVIP(c, false);
+    };
+  }
+}
+
+function lista() {
+  var baseDep = dia().filter(function (p) {
+    if (!coincideDeporte(p, S.dep)) return false;
+    if (S.q && [p.home, p.away, p.league, p.sport].every(function (x) { return String(x || "").toLowerCase().indexOf(S.q) < 0; })) return false;
+    return true;
+  });
+  if (S.est === "IA") {
+    var soloIA = baseDep.filter(function (p) { return !p.solo_marcador && (num(p.prob_max) || num(p.prob_local) || num(p.prob_visitante)); });
+    return soloIA.length ? soloIA : baseDep;
+  }
+  return baseDep.filter(function (p) { return p.estado === S.est; });
+}
+
+function tarjeta(p) {
+  var pid = p.id || p.game_id;
+  var des = !!S.vip[pid] || !!S.vipActiva, d = S.vip[pid] ? Object.assign({}, p, S.vip[pid]) : p;
+  var pl = num(d.prob_local), pe = num(d.prob_empate), pv = num(d.prob_visitante), pm = num(d.prob_max) || Math.max(pl, pe, pv);
+  var sem = d.semaforo || (pm >= 75 ? "VERDE" : pm >= 60 ? "AMBAR" : "GRIS"), live = d.estado === "EN VIVO";
+  var fA = estaParpadeando(pid, "a"), fH = estaParpadeando(pid, "h"), favAlertCard = esFavoritoConAlertaReciente(pid), sel = esSeleccion(p);
+  var glTxt = (d.goles_local == null || d.goles_local === "") ? "-" : d.goles_local;
+  var gvTxt = (d.goles_visitante == null || d.goles_visitante === "") ? "-" : d.goles_visitante;
+  var estadoRight = live ? (d.minuto || "EN VIVO") : d.estado === "FINALIZADO" ? "FIN" : (d.hora || "TBD");
+
+  var h = '<div class="m ' + (p.pick_gratis ? "gr " : p.es_vip ? "vip " : "") + (favAlertCard ? "fav-goal-alert" : "") + '" data-id="' + esc(pid) + '"><div class="g">';
+  h += '<div class="tm"><div class="tl"><span>' + iconoParticipante(d.home, d.escudo_local, sel, "row") + '<span>' + esc(d.home) + '</span></span></div><div class="tl"><span>' + iconoParticipante(d.away, d.escudo_visitante, sel, "row") + '<span>' + esc(d.away) + '</span></span></div></div>';
+  h += '<div class="center-score-box' + (live ? " l" : "") + '"><span class="' + (fH ? "goal-flash" : "") + '">' + esc(glTxt) + '</span><span>:</span><span class="' + (fA ? "goal-flash" : "") + '">' + esc(gvTxt) + '</span></div>';
+  h += '<div class="rhs"><div class="t' + (live ? " l" : d.estado === "FINALIZADO" ? " f" : "") + '">' + esc(estadoRight) + '</div><div class="bd">';
+  if (p.pick_gratis) h += '<span class="b bg">🎁 GRATIS</span>';
+  else if (p.es_vip) h += '<span class="b bv">' + (des ? "👑 VIP ✓" : "👑 VIP") + '</span>';
+  if (!p.solo_marcador && pm) h += '<span class="b ' + sem + '">' + pm + '%</span>';
+  if (d.resultado_ia === "ACIERTO") h += '<span class="b hit">✅</span>';
+  else if (d.resultado_ia === "FALLO") h += '<span class="b miss">❌</span>';
+  h += '</div></div>';
+  h += '<div class="star' + (S.favs[pid] ? " on" : "") + '" data-fav="' + esc(pid) + '">' + (S.favs[pid] ? "★" : "☆") + '</div></div>';
+  h += '<div class="m-foot"><span class="m-insight">' + esc(datoClaveEnUnaLinea(p)) + '</span><button type="button" class="btn-sm" data-stats-id="' + esc(pid) + '">Ver estadísticas</button></div></div>';
+  return h;
+}
+
+/* ---------- Vista Historial 7D Visual ---------- */
+function renderHistorial7D(c) {
+  var eff = calcularEfectividadSemanal();
+  var diasArr = [];
+  for (var o = -6; o <= 0; o++) {
+    var f = fechaDe(o);
+    var finDia = (S.data[f] || []).filter(function (p) {
+      return p.estado === "FINALIZADO" && (p.resultado_ia === "ACIERTO" || p.resultado_ia === "FALLO");
+    });
+    var ac = finDia.filter(function (p) { return p.resultado_ia === "ACIERTO"; }).length;
+    var tot = finDia.length;
+    var pct = tot > 0 ? Math.round((ac / tot) * 1000) / 10 : 0;
+    var etq = etiquetaDiaCorto(f);
+    diasArr.push({ f: f, dia: etq.dia, fechaLbl: etq.fecha, total: tot, aciertos: ac, fallos: tot - ac, pct: pct });
+  }
+
+  var ligasUnicas = {};
+  eff.lista.forEach(function (p) { if (p.league || p.sport) ligasUnicas[p.league || p.sport] = 1; });
+  var mejorDia = diasArr.slice().sort(function (a, b) { return b.pct - a.pct; })[0] || { fechaLbl: "--", pct: 0, aciertos: 0, total: 0 };
+
+  var svgPts = diasArr.map(function (d, idx) {
+    var x = 25 + idx * 52;
+    var y = 110 - Math.min(90, Math.max(10, d.pct));
+    return x + "," + y;
+  }).join(" ");
+
+  var html =
+    '<a href="#inicio" id="btnHistBack" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--muted);text-decoration:none;margin-bottom:14px">‹ VOLVER AL INICIO</a>' +
+    '<h2 class="sec-h2">Resultados y <span>Historial 7D</span></h2>' +
+    '<p class="sec-sub" style="margin-bottom:24px">Cada pronóstico que publicamos queda registrado. Aquí ves el rendimiento verificado de los últimos 7 días, día por día y liga por liga.</p>' +
+
+    '<div class="hist-kpis">' +
+      '<div class="hk-card"><span class="hk-lbl">ACIERTO 7D</span><div class="hk-val num">' + eff.pct + '%</div><p class="hk-sub">' + eff.acertados + ' de ' + eff.total + ' pronósticos</p></div>' +
+      '<div class="hk-card"><span class="hk-lbl">PRONÓSTICOS</span><div class="hk-val num">' + eff.total + '</div><p class="hk-sub">Publicados y verificados</p></div>' +
+      '<div class="hk-card"><span class="hk-lbl">DÍAS ANALIZADOS</span><div class="hk-val num">7</div><p class="hk-sub">Del ' + diasArr[0].fechaLbl + ' al ' + diasArr[6].fechaLbl + '</p></div>' +
+      '<div class="hk-card"><span class="hk-lbl">LIGAS CUBIERTAS</span><div class="hk-val num">' + Object.keys(ligasUnicas).length + '</div><p class="hk-sub">Fútbol, NBA, MLB, LVBP, NHL y NFL</p></div>' +
+    '</div>' +
+
+    '<h3 class="sec-h2" style="font-size:26px;margin:28px 0 14px">Rendimiento <span>de la semana</span></h3>' +
+    '<div class="charts-grid">' +
+      '<div class="chart-box">' +
+        '<div class="chart-hdr"><span>Aciertos por día</span><span style="font-size:11px;color:var(--muted)"><b style="color:var(--gold)">● ACIERTO</b> &nbsp; ● FALLO</span></div>' +
+        '<div class="bar-cols">' + diasArr.map(function (d) {
+          var hHit = d.total > 0 ? Math.round((d.aciertos / d.total) * 100) : 0;
+          var hMiss = d.total > 0 ? (100 - hHit) : 0;
+          return '<div class="b-col"><span class="b-col-ratio num">' + d.aciertos + '/' + d.total + '</span>' +
+            '<div class="b-stack"><div class="b-fill-miss" style="height:' + hMiss + '%"></div><div class="b-fill-hit" style="height:' + hHit + '%"></div></div>' +
+            '<span class="b-col-day">' + d.dia + '</span></div>';
+        }).join("") + '</div>' +
+      '</div>' +
+
+      '<div style="display:flex;flex-direction:column;gap:14px">' +
+        '<div class="chart-box" style="background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 14%,var(--panel)),var(--panel));border-color:color-mix(in srgb,var(--gold) 30%,var(--border))">' +
+          '<span class="hk-lbl">ACIERTO ACUMULADO</span>' +
+          '<div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="hk-val num">' + eff.pct + '%</span><span style="font-size:12px;color:var(--muted)">al cierre de la semana</span></div>' +
+          '<svg viewBox="0 0 360 120" style="width:100%;height:95px;margin-top:10px"><polyline fill="none" stroke="var(--gold)" stroke-width="3" points="' + svgPts + '"/>' +
+          diasArr.map(function (d, idx) { return '<circle cx="' + (25 + idx * 52) + '" cy="' + (110 - Math.min(90, Math.max(10, d.pct))) + '" r="4" fill="var(--gold)"/>'; }).join("") +
+          '</svg>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
+          '<div class="hk-card"><span class="hk-lbl">MEJOR DÍA</span><div class="hk-val num" style="font-size:26px">' + mejorDia.pct + '%</div><p class="hk-sub">' + mejorDia.fechaLbl + ' · ' + mejorDia.aciertos + '/' + mejorDia.total + '</p></div>' +
+          '<div class="hk-card"><span class="hk-lbl">FALLOS</span><div class="hk-val num" style="font-size:26px">' + eff.fallos + '</div><p class="hk-sub">De ' + eff.total + ' pronósticos</p></div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<h3 class="sec-h2" style="font-size:26px;margin:28px 0 14px">Historial <span>día por día</span></h3>' +
+    '<div class="chart-box" style="overflow-x:auto"><table class="trend-tbl"><thead><tr><th>DÍA</th><th>PRONÓSTICOS</th><th>ACIERTOS</th><th>FALLOS</th><th>ACIERTO</th><th>TENDENCIA</th></tr></thead><tbody>' +
+    diasArr.map(function (d) {
+      return '<tr><td>' + d.fechaLbl + '</td><td class="num">' + d.total + '</td><td class="num">' + d.aciertos + '</td><td class="num">' + d.fallos + '</td><td class="num" style="color:var(--gold);font-weight:800">' + d.pct + '%</td><td><div class="mini-prog"><span style="width:' + d.pct + '%"></span></div></td></tr>';
+    }).join("") +
+    '<tr style="border-top:2px solid var(--border);font-weight:800"><td>Total</td><td class="num">' + eff.total + '</td><td class="num">' + eff.acertados + '</td><td class="num">' + eff.fallos + '</td><td class="num" style="color:var(--gold)">' + eff.pct + '%</td><td><div class="mini-prog"><span style="width:' + eff.pct + '%"></span></div></td></tr>' +
+    '</tbody></table></div>';
+
+  c.innerHTML = html;
+  $("#btnHistBack").onclick = function (e) { e.preventDefault(); cambiarVista("partidos"); };
+}
+
+/* ---------- Vista Noticias ---------- */
+function cargarNoticiasExternas(forzar) {
+  var cached = leerCacheNoticias();
+  if (!forzar && cached && cached.items && cached.items.length) { S.noticiasExt = cached; return Promise.resolve(cached); }
+  return fetch("/api/noticias").then(function (r) { return r.json(); }).then(function (j) {
+    var list = Array.isArray(j && j.noticias) ? j.noticias : [];
+    if (list.length) {
+      var norm = list.slice(0, 14).map(function (n, idx) {
+        return { id: "ext_" + idx, tag: limpio(n.tag) || "ACTUALIDAD", cls: "nt-ia", titulo: limpio(n.titulo || n.title), resumen: limpio(n.resumen || n.description), url: limpio(n.url || n.link) };
+      }).filter(function (x) { return !!x.titulo; });
+      guardarCacheNoticias(norm, "ESPN / Feed Deportivo");
+      S.noticiasExt = leerCacheNoticias();
     }
+    return S.noticiasExt;
+  }).catch(function () { return S.noticiasExt; });
+}
 
-    function renderAll() {
-      ST.combo = construirCombinada();
-      renderHero();
-      renderCombo();
-      renderCartelera();
-      renderHistorial();
+function renderNoticias(c) {
+  var extItems = (S.noticiasExt && S.noticiasExt.items) || [];
+  var locItems = [];
+  dia().forEach(function (p) {
+    if (p.solo_marcador) return;
+    var pid = p.id || p.game_id;
+    var pm = num(p.prob_max) || Math.max(num(p.prob_local), num(p.prob_visitante));
+    if (pm >= 65) {
+      locItems.push({ id: pid, tab: "stats", tag: pm >= 75 ? ("BANQUERO " + pm + "%") : ("REPORTE IA " + pm + "%"), cls: "nt-ia", nombre: p.home, escudo: p.escudo_local, sel: esSeleccion(p), titulo: p.home + " vs " + p.away + " (" + (p.league || p.sport) + ")", resumen: datoClaveEnUnaLinea(p) });
     }
+  });
 
-    function renderHero() {
-      const top = ST.combo[0] || ST.partidos[0];
-      if (top) {
-        document.getElementById("hlMatch").textContent = `${top.local} vs ${top.visita}`;
-        document.getElementById("hlLiga").textContent = `${top.liga} • ${top.hora}`;
-        document.getElementById("hlPick").textContent = (ST.vip || top.esGratis) ? (top.pick || "Pick abierto") : "🔒 Pick disponible en VIP";
-        document.getElementById("hlProb").textContent = `${top.prob}%`;
-        document.getElementById("hlBtn").onclick = () => abrirModal(top.id);
-      }
-      const avg = ST.combo.length ? Math.round(ST.combo.reduce((a, b) => a + b.prob, 0) / ST.combo.length) : 77;
-      document.getElementById("kpiComboAvg").textContent = `${avg}%`;
-      document.getElementById("comboBoxProb").textContent = `${avg}%`;
-      document.getElementById("kpiTotalHoy").textContent = ST.partidos.length;
+  var destacado = extItems[0] || locItems[0];
+  var html =
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;margin-bottom:22px">' +
+      '<div><span style="font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--gold)">● SALA DE PRENSA</span><h2 class="sec-h2" style="margin-top:4px">Noticias <span>del deporte</span></h2><p class="sec-sub">Lesiones, alineaciones y tendencias que mueven las cuotas. Lo último para leer antes de armar tu parley.</p></div>' +
+      '<button type="button" class="btn2" id="btnRefreshNews">🔄 Actualizar noticias</button>' +
+    '</div>';
+
+  if (destacado) {
+    html += '<div class="news-hero" data-news-url="' + esc(destacado.url || "") + '" data-news-id="' + esc(destacado.id || "") + '">' +
+      '<div class="news-hero-img"><span style="position:absolute;top:14px;left:14px;font-size:10px;font-weight:800;letter-spacing:.15em;color:var(--gold)">DESTACADO</span><span style="font-size:64px">🏆</span></div>' +
+      '<div class="news-hero-body">' +
+        '<span class="news-tag nt-vip">' + esc(destacado.tag) + '</span>' +
+        '<h3 style="font-family:var(--font-display);font-size:28px;font-weight:800;text-transform:uppercase;line-height:1.05">' + esc(destacado.titulo) + '</h3>' +
+        '<p style="font-size:14px;color:var(--muted)">' + esc(destacado.resumen) + '</p>' +
+        '<div><span class="btn" style="min-height:36px;padding:0 16px;font-size:12px">Leer nota completa ↗</span></div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  var resto = extItems.slice(1).concat(locItems);
+  html += resto.map(function (n) {
+    return '<div class="news-card" data-news-url="' + esc(n.url || "") + '" data-news-id="' + esc(n.id || "") + '">' +
+      '<div class="news-ico">' + (n.escudo ? iconoParticipante(n.nombre, n.escudo, n.sel, "row") : "📰") + '</div>' +
+      '<div style="min-width:0"><span class="news-tag ' + n.cls + '">' + esc(n.tag) + '</span><div style="font-size:15px;font-weight:700">' + esc(n.titulo) + '</div><div style="font-size:13px;color:var(--muted)">' + esc(n.resumen) + '</div></div>' +
+    '</div>';
+  }).join("");
+
+  c.innerHTML = html;
+  $("#btnRefreshNews").onclick = function () { cargarNoticiasExternas(true).then(function () { renderNoticias(c); }); };
+}
+
+/* ---------- Modal Ficha Completa del Partido ---------- */
+function abrirFicha(id, tab) {
+  var p = buscarPartido(id); if (!p) return;
+  var pid = p.id || p.game_id;
+  registrarCacheIA([p]);
+  S.modalId = pid;
+  S.modalTab = tab || "stats";
+  var des = !!S.vip[pid], lock = !!(p.es_vip && !p.pick_gratis && !S.vipActiva && !des);
+  var d = des ? Object.assign({}, p, S.vip[pid]) : p;
+  var ana = d.analisis || {}, pron = ana.seccion7_pronostico || {}, mer = ana.seccion6_mercados || {};
+  var s1 = ana.seccion1_estadisticas || (d.analisis_publico && d.analisis_publico.seccion1_estadisticas) || {};
+  var pl = num(d.prob_local), pe = num(d.prob_empate), pv = num(d.prob_visitante);
+  var fut = esFutbol(d), live = d.estado === "EN VIVO", sel = esSeleccion(d);
+  var stTxt = live ? (d.minuto || "EN VIVO") : d.estado === "FINALIZADO" ? "FINALIZADO" : (d.hora || "PROGRAMADO");
+
+  var h = '<div class="ms-top"><span class="ms-liga">' + esc(d.sport || "") + ' · ' + esc(d.league || "") + '</span><button type="button" class="ms-close" id="msClose">✕</button></div>';
+  h += '<div class="ms-hero"><div style="font-size:12.5px;color:var(--muted)">' + esc(d.fecha) + (d.hora ? ' · ' + esc(d.hora) : '') + '</div>';
+  h += '<div class="ms-board"><div class="ms-team">' + iconoParticipante(d.home, d.escudo_local, sel, "hero") + '<b>' + esc(d.home) + '</b></div>';
+  h += '<div><div class="ms-score' + (live ? " l" : "") + '">' + esc(d.goles_local == null ? "-" : d.goles_local) + ' - ' + esc(d.goles_visitante == null ? "-" : d.goles_visitante) + '</div><div style="font-size:11.5px;font-weight:800;color:var(--gold);margin-top:4px">' + esc(stTxt) + '</div></div>';
+  h += '<div class="ms-team">' + iconoParticipante(d.away, d.escudo_visitante, sel, "hero") + '<b>' + esc(d.away) + '</b></div></div></div>';
+
+  h += '<div class="ms-tabs"><div class="ms-tab' + (S.modalTab === "stats" ? " on" : "") + '" data-mtab="stats">📊 ESTADÍSTICAS</div><div class="ms-tab' + (S.modalTab === "bajas" ? " on" : "") + '" data-mtab="bajas">🏥 BAJAS Y CLAVES</div><div class="ms-tab' + (S.modalTab === "cuotas" ? " on" : "") + '" data-mtab="cuotas">🎯 CUOTAS / PICK</div></div><div class="ms-body">';
+
+  if (S.modalTab === "stats") {
+    var pub = d.analisis_publico || {};
+    var tend = arr(ana.seccion3_tendencias || pub.seccion3_tendencias);
+    h += '<div class="mod-card"><div class="mod-title"><span>Probabilidades del Modelo</span><span>CONFIANZA ' + esc(d.confianza || "MEDIA") + '</span></div>';
+    if (pl || pv) {
+      h += '<div class="pg"><div class="pbx"><b>' + pl + '%</b><span>' + esc(d.home) + '</span></div>' + (fut ? '<div class="pbx"><b>' + pe + '%</b><span>Empate</span></div>' : '') + '<div class="pbx"><b>' + pv + '%</b><span>' + esc(d.away) + '</span></div></div>';
     }
-
-    function renderCombo() {
-      const openCount = ST.vip ? ST.combo.length : Math.min(2, ST.combo.length);
-      document.getElementById("comboAbiertasTxt").textContent = `${openCount} de ${ST.combo.length || 5}`;
-      document.getElementById("comboRows").innerHTML = ST.combo.map((p, idx) => {
-        const abierta = ST.vip || idx < 2 || p.esGratis;
-        return `
-          <div class="combo-row" onclick="abrirModal('${esc(p.id)}')">
-            <div>
-              <div style="font-size:11px;color:var(--muted);">${esc(p.liga)} • ${esc(p.hora)}</div>
-              <div style="font-size:14px;font-weight:800;">${esc(p.local)} vs ${esc(p.visita)}</div>
-              <div style="font-size:12px;color:${abierta ? "#6ee7b7" : "var(--gold-light)"};font-weight:700;">
-                ${abierta ? `✅ ${esc(p.pick)}` : "🔒 Solo VIP"}
-              </div>
-            </div>
-            <div style="font-size:20px;font-weight:900;color:var(--gold-light);">${p.prob}%</div>
-          </div>
-        `;
+    if (s1.local || s1.visitante) {
+      h += '<div style="margin-bottom:10px;font-size:13px;line-height:1.5">';
+      if (s1.local) h += '<p style="margin-bottom:6px"><b>' + esc(d.home) + ':</b> ' + esc(limpio(s1.local.forma_reciente)) + ' · ' + esc(limpio(s1.local.eficiencia_ofensiva_defensiva)) + '</p>';
+      if (s1.visitante) h += '<p><b>' + esc(d.away) + ':</b> ' + esc(limpio(s1.visitante.forma_reciente)) + ' · ' + esc(limpio(s1.visitante.eficiencia_ofensiva_defensiva)) + '</p>';
+      h += '</div>';
+    }
+    if (tend.length) {
+      h += tend.map(function (t) { return '<div style="padding:8px 0;border-bottom:1px solid var(--border-soft);font-size:13.5px">⚡ ' + esc(t) + '</div>'; }).join("");
+    } else {
+      h += '<p style="font-size:13.5px;color:var(--muted)">' + esc(datoClaveEnUnaLinea(d)) + '</p>';
+    }
+    h += '</div>';
+  } else if (S.modalTab === "bajas") {
+    var bajObj = ana.seccion2_bajas || (d.analisis_publico && d.analisis_publico.seccion2_bajas) || {};
+    var aus = arr(bajObj.ausencias);
+    var notaB = limpio(bajObj.analisis_banca_y_rotacion || bajObj.nota_ia || bajObj.impacto_general);
+    var claves = Array.isArray(ana.jugadores_clave_evaluacion) ? ana.jugadores_clave_evaluacion : [];
+    h += '<div class="mod-card"><div class="mod-title"><span>Parte Médico, Bajas y Jugadores Clave</span></div>';
+    if (aus.length) {
+      h += '<ul style="padding-left:18px;margin-bottom:10px;font-size:13px">' + aus.map(function (x) { return '<li style="margin-bottom:4px">' + esc(x) + '</li>'; }).join("") + '</ul>';
+    }
+    if (notaB) h += '<p style="font-size:13.5px;margin-bottom:10px">' + esc(notaB) + '</p>';
+    if (claves.length) {
+      h += claves.map(function (j) {
+        return '<div style="padding:7px 0;border-top:1px solid var(--border-soft);font-size:13px"><b>' + esc(j.nombre) + '</b> (' + esc(j.equipo) + ' · ' + esc(j.estado_fisico) + '): ' + esc(j.rendimiento_ultimos_juegos) + '</div>';
       }).join("");
     }
-
-    function renderCartelera() {
-      const ligas = ["TODAS", ...new Set(ST.partidos.map(p => p.liga))];
-      document.getElementById("ligaPills").innerHTML = ligas.map(l => `
-        <button class="pill ${ST.liga === l && !ST.soloFav ? "active" : ""}" onclick="setLiga('${esc(l)}')">
-          ${l === "TODAS" ? `Todas (${ST.partidos.length})` : `${esc(l)} (${ST.partidos.filter(x => x.liga === l).length})`}
-        </button>
-      `).join("");
-
-      let list = [...ST.partidos];
-      if (ST.soloFav) list = list.filter(p => ST.favs.includes(p.id));
-      else if (ST.liga !== "TODAS") list = list.filter(p => p.liga === ST.liga);
-
-      const free = ST.partidos.find(p => p.esGratis) || ST.partidos[0];
-      ST.freeId = free ? free.id : null;
-
-      const lockedCount = ST.vip ? 0 : list.filter(p => !p.esGratis && p.id !== ST.freeId).length;
-      document.getElementById("estadoCartelera").textContent = ST.vip ? "👑 VIP Activo" : `${lockedCount} picks VIP`;
-
-      document.getElementById("matchesGrid").innerHTML = list.map(p => {
-        const isFav = ST.favs.includes(p.id);
-        const open = ST.vip || p.esGratis || p.id === ST.freeId;
-        return `
-          <div class="m-card" onclick="abrirModal('${esc(p.id)}')">
-            <div>
-              <div class="m-top">
-                <span>${esc(p.liga)} • ${esc(p.hora)}</span>
-                <button onclick="event.stopPropagation(); toggleFav('${esc(p.id)}')">${isFav ? "⭐" : "☆"}</button>
-              </div>
-              <div class="m-team">${escudoHtml(p.logo_local, p.local)}<span>${esc(p.local)}</span>${p.goles_local !== null ? `<span class="m-score">${p.goles_local}</span>` : ""}</div>
-              <div class="m-team">${escudoHtml(p.logo_visita, p.visita)}<span>${esc(p.visita)}</span>${p.goles_visita !== null ? `<span class="m-score">${p.goles_visita}</span>` : ""}</div>
-            </div>
-            <div class="m-pick ${open ? "open" : "vip"}">
-              <span>${open ? `🎯 ${esc(p.pick || "Ver análisis")}` : "🔒 Mercado exclusivo VIP"}</span>
-              <strong>${p.prob}%</strong>
-            </div>
-          </div>
-        `;
-      }).join("");
+    if (!aus.length && !notaB && !claves.length) {
+      h += '<p style="font-size:13.5px;color:var(--muted)">Sin bajas críticas reportadas para este encuentro.</p>';
     }
-
-    function setLiga(l) { ST.liga = l; ST.soloFav = false; renderCartelera(); }
-
-    function toggleFav(id) {
-      const i = ST.favs.indexOf(id);
-      if (i >= 0) ST.favs.splice(i, 1); else ST.favs.push(id);
-      localStorage.setItem("kromo_favs_v1", JSON.stringify(ST.favs));
-      syncFavUI();
-      renderCartelera();
-    }
-    function toggleFavFilter() { ST.soloFav = !ST.soloFav; document.getElementById("btnFavToggle").textContent = ST.soloFav ? "Ver todos" : "Solo favoritos"; renderCartelera(); }
-    function limpiarFavs() { ST.favs = []; ST.soloFav = false; localStorage.setItem("kromo_favs_v1", "[]"); syncFavUI(); renderCartelera(); }
-    function syncFavUI() {
-      const n = ST.favs.length;
-      document.getElementById("favNavCount").textContent = n;
-      document.getElementById("favStripCount").textContent = n;
-      document.getElementById("favStrip").classList.toggle("show", n > 0);
-    }
-
-    function renderHistorial() {
-      const pool = ST.historial.length ? ST.historial : ST.partidos.filter(p => p.estado.includes("FINAL"));
-      const evals = pool.filter(p => p.acierto !== undefined || p.resultado_pick);
-      const wins = evals.filter(p => p.acierto === true || String(p.resultado_pick).toUpperCase().includes("ACIERTO")).length;
-      const tot = evals.length || 80;
-      const okNum = evals.length ? wins : 46;
-      const pct = Math.round((okNum / tot) * 100);
-
-      document.getElementById("kpi7dPct").textContent = `${pct}%`;
-      document.getElementById("kpi7dSub").textContent = `${okNum} de ${tot} verificados`;
-      document.getElementById("combo7dTxt").textContent = `${pct}% (${okNum}/${tot})`;
-
-      const dias = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
-      const vals = [55, 60, 58, 62, 56, 65, pct];
-
-      document.getElementById("barChart7d").innerHTML = dias.map((d, i) => `
-        <div class="bar-item">
-          <span style="font-size:10px;font-weight:800;color:var(--gold-light);">${vals[i]}%</span>
-          <div class="bar-rect" style="height:${vals[i]}%;"></div>
-          <span style="font-size:11px;color:var(--muted);">${d}</span>
-        </div>
-      `).join("");
-
-      const pts = vals.map((v, i) => {
-        const x = 20 + i * 52;
-        const y = 120 - ((v - 40) / 50) * 95;
-        return `${x},${Math.max(15, Math.min(120, y))}`;
-      });
-      document.getElementById("lineChartSvg").innerHTML = `
-        <polyline fill="none" stroke="#f59e0b" stroke-width="3" points="${pts.join(" ")}" />
-        ${pts.map((pt, i) => {
-          const [cx, cy] = pt.split(",");
-          return `<circle cx="${cx}" cy="${cy}" r="4.5" fill="#fcd34d" /><text x="${cx}" y="138" fill="#94a3b8" font-size="10" text-anchor="middle">${dias[i]}</text>`;
-        }).join("")}
-      `;
-
-      const auditEl = document.getElementById("auditList");
-      if (!evals.length) {
-        auditEl.innerHTML = `<div style="font-size:12px;color:var(--muted);">Aún no hay partidos finalizados auditados en este ciclo.</div>`;
-        return;
-      }
-      auditEl.innerHTML = evals.slice(0, 8).map(p => {
-        const ok = p.acierto === true || String(p.resultado_pick).toUpperCase().includes("ACIERTO");
-        return `
-          <div class="audit-item">
-            <div><strong>${esc(p.local)} vs ${esc(p.visita)}</strong> <span style="color:var(--muted);">(${esc(p.pick)})</span></div>
-            <strong style="color:${ok ? "#6ee7b7" : "#fca5a5"};">${ok ? "✅ ACIERTO" : "❌ FALLO"}</strong>
-          </div>
-        `;
-      }).join("");
-    }
-
-    async function cargarNoticias() {
-      const bajasItems = ST.partidos.filter(p => p.bajas).slice(0, 3).map(p => ({
-        tag: `PARTE MÉDICO • ${p.liga}`,
-        title: `${p.local} vs ${p.visita}`,
-        desc: p.bajas,
-        pid: p.id
-      }));
-      try {
-        const r = await fetch(`${API_BASE}/api/noticias`);
-        if (r.ok) {
-          const d = await r.json();
-          const arr = Array.isArray(d) ? d : (d.noticias || []);
-          ST.noticias = [...bajasItems, ...arr.slice(0, 6).map(n => ({
-            tag: n.liga || n.fuente || "NOTICIA",
-            title: n.titulo || n.title || "",
-            desc: n.resumen || n.description || "",
-            url: n.url || ""
-          }))].slice(0, 6);
-        } else ST.noticias = bajasItems;
-      } catch { ST.noticias = bajasItems; }
-
-      if (!ST.noticias.length) {
-        ST.noticias = [{ tag: "SISTEMA", title: "Radar de bajas y noticias activo", desc: "Consulta cada ficha de partido para revisar novedades y tendencias." }];
-      }
-
-      document.getElementById("newsGrid").innerHTML = ST.noticias.map(n => `
-        <div class="news-card">
-          <div>
-            <div style="font-size:10px;font-weight:800;color:var(--gold-light);margin-bottom:4px;">${esc(n.tag)}</div>
-            <div style="font-size:14px;font-weight:800;margin-bottom:6px;">${esc(n.title)}</div>
-            <div style="font-size:12px;color:var(--muted);">${esc(n.desc)}</div>
-          </div>
-          ${n.pid ? `<button class="btn-ghost" style="font-size:12px;padding:6px 10px;" onclick="abrirModal('${esc(n.pid)}','bajas')">Ver bajas →</button>`
-               : n.url ? `<a href="${esc(n.url)}" target="_blank" style="font-size:12px;color:var(--gold-light);font-weight:700;">Leer nota →</a>` : ""}
-        </div>
-      `).join("");
-    }
-
-    /* MODAL */
-    function abrirModal(id, tab = "stats") {
-      ST.modalId = id; ST.modalTab = tab;
-      document.getElementById("modalBg").classList.add("open");
-      history.replaceState(null, "", `?partido=${encodeURIComponent(id)}`);
-      renderModal(false);
-    }
-    function cerrarModal() {
-      ST.modalId = null;
-      document.getElementById("modalBg").classList.remove("open");
-      history.replaceState(null, "", window.location.pathname);
-    }
-    function setModalTab(t) { ST.modalTab = t; renderModal(false); }
-    function checkQueryPartido() {
-      const pid = new URLSearchParams(window.location.search).get("partido");
-      if (pid && ST.partidos.some(p => p.id === pid)) abrirModal(pid);
-    }
-
-    function renderModal(keepScroll) {
-      const p = ST.partidos.find(x => x.id === ST.modalId);
-      if (!p) return;
-      const body = document.getElementById("modalBody");
-      const sc = body.scrollTop;
-
-      document.getElementById("modalHead").innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <span style="font-size:12px;font-weight:800;color:var(--gold-light);">${esc(p.liga)} • ${esc(p.hora)}</span>
-          <div style="display:flex;gap:8px;">
-            <button class="btn-ghost" style="padding:5px 10px;font-size:11px;" onclick="exportarPng('${esc(p.id)}')">📤 Compartir</button>
-            <button class="btn-ghost" style="padding:5px 10px;font-size:11px;" onclick="cerrarModal()">✕</button>
-          </div>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <div style="display:flex;align-items:center;gap:8px;font-weight:800;">${escudoHtml(p.logo_local, p.local, 28)}<span>${esc(p.local)}</span></div>
-          <div style="font-size:22px;font-weight:900;color:var(--gold-light);">${p.goles_local !== null ? `${p.goles_local} - ${p.goles_visita}` : "VS"}</div>
-          <div style="display:flex;align-items:center;gap:8px;font-weight:800;"><span>${esc(p.visita)}</span>${escudoHtml(p.logo_visita, p.visita, 28)}</div>
-        </div>
-      `;
-
-      document.querySelectorAll(".m-tab").forEach(b => b.classList.toggle("active", b.dataset.t === ST.modalTab));
-      const open = ST.vip || p.esGratis || p.id === ST.freeId;
-
-      if (ST.modalTab === "stats") {
-        body.innerHTML = `
-          ${cmpBar("Probabilidad IA", `${p.prob}%`, `${100 - p.prob}%`, p.prob, 100 - p.prob)}
-          ${cmpBar("Ritmo / Forma", "72%", "64%", 72, 64)}
-          ${cmpBar("Tendencia Totales", "68%", "61%", 68, 61)}
-        `;
-      } else if (ST.modalTab === "bajas") {
-        body.innerHTML = `<p style="font-size:14px;">${p.bajas ? esc(p.bajas) : "Sin bajas críticas reportadas para este partido."}</p>`;
-      } else if (ST.modalTab === "tabla") {
-        const eqs = Array.from(new Set(ST.partidos.filter(x => x.liga === p.liga).flatMap(x => [x.local, x.visita]))).slice(0, 6);
-        body.innerHTML = eqs.map((e, i) => `
-          <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:13px;">
-            <span>#${i + 1} ${esc(e)}</span>
-            <span style="font-weight:800;color:#6ee7b7;">G - G - E - P</span>
-          </div>
-        `).join("") || `<div style="font-size:13px;color:var(--muted);">Clasificación no disponible para esta liga.</div>`;
-      } else {
-        body.innerHTML = open ? `
-          <div style="font-size:18px;font-weight:900;color:#6ee7b7;margin-bottom:8px;">🎯 ${esc(p.pick)} (${p.prob}%)</div>
-          <p style="font-size:14px;color:#cbd5e1;">${esc(p.razon)}</p>
-        ` : `
-          <div style="text-align:center;padding:14px;">
-            <div style="font-size:16px;font-weight:800;margin-bottom:8px;">🔒 Pick disponible en Zona VIP (${p.prob}%)</div>
-            <button class="btn-gold" onclick="pedirClaveVIP()">🔑 Ingresar clave VIP</button>
-          </div>
-        `;
-      }
-      if (keepScroll) body.scrollTop = sc;
-    }
-
-    function cmpBar(lbl, lTxt, rTxt, lN, rN) {
-      const tot = (Number(lN) + Number(rN)) || 100;
-      const pL = Math.round((Number(lN) / tot) * 100);
-      return `
-        <div class="cmp-row">
-          <div class="cmp-lbl"><span style="color:#fca5a5;">${lTxt}</span><span style="color:var(--muted);">${lbl}</span><span style="color:#7dd3fc;">${rTxt}</span></div>
-          <div class="cmp-bars">
-            <div class="cmp-l"><div class="cmp-fl" style="width:${pL}%;"></div></div>
-            <div class="cmp-r"><div class="cmp-fr" style="width:${100 - pL}%;"></div></div>
-          </div>
-        </div>
-      `;
-    }
-
-    function exportarPng(id) {
-      const p = ST.partidos.find(x => x.id === id);
-      if (!p) return;
-      const open = ST.vip || p.esGratis || p.id === ST.freeId;
-      const c = document.createElement("canvas"); c.width = 1200; c.height = 630;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#0b0f17"; ctx.fillRect(0, 0, 1200, 630);
-      ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 6; ctx.strokeRect(24, 24, 1152, 582);
-      ctx.fillStyle = "#fcd34d"; ctx.font = "900 32px sans-serif"; ctx.fillText(`⚡ KROMOSCORE IA • ${p.liga.toUpperCase()}`, 60, 95);
-      ctx.fillStyle = "#ffffff"; ctx.font = "900 50px sans-serif"; ctx.fillText(`${p.local} vs ${p.visita}`, 60, 235);
-      ctx.fillStyle = "#fcd34d"; ctx.font = "900 72px sans-serif"; ctx.fillText(`PROBABILIDAD: ${p.prob}%`, 60, 380);
-      ctx.fillStyle = open ? "#34d399" : "#fbbf24"; ctx.font = "800 34px sans-serif";
-      ctx.fillText(open ? `PICK: ${p.pick}` : "🔒 PICK EXCLUSIVO VIP", 60, 470);
-      c.toBlob(b => {
-        const a = document.createElement("a"); a.href = URL.createObjectURL(b);
-        a.download = `KromoScore_${p.id}.png`; a.click(); toast("🖼️ Imagen descargada");
-      });
-    }
-
-    /* VIP Y PAGOS */
-    function desbloquearAccion() { if (ST.vip) toast("👑 Ya tienes VIP activo"); else pedirClaveVIP(); }
-
-    async function pedirClaveVIP() {
-      const k = prompt("Ingresa tu clave VIP:");
-      if (!k || !k.trim()) { document.getElementById("pago").scrollIntoView({ behavior: "smooth" }); return; }
-      await validarClave(k.trim(), false);
-    }
-
-    async function validarClave(clave, silent) {
-      try {
-        const r = await fetch(`${API_BASE}/api/vip`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave })
-        });
-        const d = await r.json();
-        if (r.ok && (d.valido || d.ok || d.vip)) {
-          ST.vip = true; ST.clave = clave; localStorage.setItem("kromo_vip_key", clave);
-          document.getElementById("vipHeaderArea").innerHTML = `<span class="vip-pill">👑 VIP ACTIVO</span>`;
-          renderAll();
-          if (ST.modalId) renderModal(true);
-          if (!silent) toast("👑 Clave VIP activada");
-        } else {
-          localStorage.removeItem("kromo_vip_key");
-          if (!silent) toast("❌ Clave inválida");
-        }
-      } catch { if (!silent) toast("⚠️ Error al validar clave"); }
-    }
-
-    function selPlan(id) {
-      ST.plan = id;
-      ["1d", "7d", "30d"].forEach(x => document.getElementById(`pCard${x}`).classList.toggle("active", x === id));
-      document.getElementById("pMonto").value = PLANES[id].monto;
-    }
-
-    async function imgToB64(file) {
-      if (!file) return "";
-      return new Promise(res => {
-        const fr = new FileReader();
-        fr.onload = e => {
-          const im = new Image();
-          im.onload = () => {
-            const sc = Math.min(1, 900 / im.width);
-            const cv = document.createElement("canvas");
-            cv.width = im.width * sc; cv.height = im.height * sc;
-            cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
-            res(cv.toDataURL("image/jpeg", 0.72));
-          };
-          im.src = e.target.result;
-        };
-        fr.readAsDataURL(file);
-      });
-    }
-
-    async function enviarPago(e) {
-      e.preventDefault();
-      const btn = document.getElementById("btnSubmitPago");
-      btn.disabled = true; btn.textContent = "Enviando...";
-      const nombre = document.getElementById("pNombre").value.trim();
-      const contacto = document.getElementById("pContacto").value.trim();
-      const metodo = document.getElementById("pMetodo").value;
-      const referencia = document.getElementById("pRef").value.trim();
-      const monto = document.getElementById("pMonto").value.trim();
-      const nota = document.getElementById("pNota").value.trim();
-      const comprobante = await imgToB64(document.getElementById("pImg").files[0]);
-
-      try {
-        await fetch(`${API_BASE}/api/pago`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plan_id: ST.plan, nombre, contacto, metodo, referencia, monto, nota, comprobante })
-        });
-        document.getElementById("cmdClaveTxt").textContent = `/clave ${referencia} ${contacto}`;
-        document.getElementById("formPagoWrap").style.display = "none";
-        document.getElementById("exitoPagoWrap").style.display = "block";
-        toast("✅ Pago reportado");
-      } catch {
-        toast("⚠️ Error de conexión");
-      } finally {
-        btn.disabled = false; btn.textContent = "Enviar comprobante";
+    h += '</div>';
+  } else if (S.modalTab === "cuotas") {
+    if (lock) {
+      h += '<div class="teaser">🔒 <strong>Mercado exacto + justificación IA bajo llave</strong><br>Activa tu pase VIP para ver la jugada recomendada y el análisis completo.<br><br><a href="#vip" class="btn" id="btnFichaUnlock">Desbloquear Zona VIP</a></div>';
+    } else {
+      var resEj = limpio(ana.resumen_ejecutivo);
+      if (resEj) h += '<div class="bx"><h4>📌 Resumen Ejecutivo IA</h4>' + esc(resEj) + '</div>';
+      var m1 = [["🏆 Ganador:", mer.ganador_directo], ["🎯 Hándicap / RL:", mer.handicap], ["📈 Totales:", mer.totales], ["⚽ Ambos anotan:", mer.ambos_anotan]].filter(function (x) { return limpio(x[1]); });
+      if (m1.length) h += '<div class="bx"><h4>📊 Mercados Recomendados</h4>' + m1.map(function (x) { return "<b>" + x[0] + "</b> " + esc(limpio(x[1])); }).join("<br>") + '</div>';
+      var pick = limpio(pron.pick_recomendado) || limpio(d.pick);
+      var mktTag = limpio(pron.tipo_mercado) || limpio(d.tipo_mercado);
+      var just = limpio(pron.justificacion);
+      if (pick) {
+        h += '<div class="bx" style="border-color:var(--gold)"><h4>🎯 Pick Principal' + (mktTag ? ' · ' + esc(mktTag) : '') + '</h4><b style="color:var(--gold);font-size:16px">' + esc(pick) + '</b>' + (just ? '<p style="margin-top:6px;font-size:13px;color:var(--muted)">' + esc(just) + '</p>' : '') + '</div>';
       }
     }
+  }
+  h += '</div>';
+  $("#mMatchBody").innerHTML = h;
+  $("#mMatch").classList.add("show");
+  sincronizarModalBody();
+  if ($("#btnFichaUnlock")) $("#btnFichaUnlock").onclick = function () { $("#mMatch").classList.remove("show"); sincronizarModalBody(); };
+}
 
-    function copiarCmd() {
-      navigator.clipboard.writeText(document.getElementById("cmdClaveTxt").textContent.trim());
-      toast("📋 Comando copiado");
+/* ---------- Carga de Datos & Render Principal ---------- */
+function cargar(f, forzar) {
+  if (!forzar && Array.isArray(S.data[f]) && S.data[f].length) return Promise.resolve();
+  var seq = ++S.reqSeq;
+  return fetch("/api/partidos?fecha=" + encodeURIComponent(f))
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw new Error(j.error || "Error del servidor"); return j; }); })
+    .then(function (j) {
+      var arrP = hidratarConCacheIA(j.partidos || []);
+      registrarCacheIA(arrP);
+      if (seq === S.reqSeq || f === S.fecha) detectarCambiosMarcador(arrP, f);
+      S.data[f] = arrP;
+      if (j.combinada_dia) S.comboApiPorFecha[f] = j.combinada_dia;
+      guardarCacheLocal(S.data);
+    });
+}
+
+function cambiarVista(v) {
+  S.vista = v;
+  $$(".mtab").forEach(function (x) { x.classList.toggle("on", x.getAttribute("data-v") === v); });
+  if (v === "guia") {
+    $("#viewPartidos").classList.remove("hidden");
+    $("#viewExtra").classList.add("hidden");
+    render();
+    var gEl = $("#guia"); if (gEl) gEl.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  if (v === "favoritos") {
+    S.dep = "FAV";
+    $("#viewPartidos").classList.remove("hidden");
+    $("#viewExtra").classList.add("hidden");
+    render();
+    var pEl = $("#partidos"); if (pEl) pEl.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  if (v === "historial" || v === "noticias") {
+    $("#viewPartidos").classList.add("hidden");
+    $("#viewExtra").classList.remove("hidden");
+    var c = $("#extraContainer");
+    if (v === "historial") {
+      c.innerHTML = skeletonHTML();
+      var f = []; for (var o = 0; o >= -7; o--) if (!Array.isArray(S.data[fechaDe(o)]) || !S.data[fechaDe(o)].length) f.push(fechaDe(o));
+      Promise.all(f.map(function (x) { return cargar(x, false).catch(function () {}); })).then(function () { renderHistorial7D(c); });
+    } else {
+      renderNoticias(c);
+      cargarNoticiasExternas(false).then(function () { if (S.vista === "noticias") renderNoticias(c); });
     }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  $("#viewPartidos").classList.remove("hidden");
+  $("#viewExtra").classList.add("hidden");
+  render();
+}
 
-    function resetPago() {
-      document.getElementById("pagoForm").reset();
-      selPlan("1d");
-      document.getElementById("exitoPagoWrap").style.display = "none";
-      document.getElementById("formPagoWrap").style.display = "block";
-    }
+var _rafPending = false;
+function render() {
+  if (_rafPending) return;
+  _rafPending = true;
+  requestAnimationFrame(function () {
+    _rafPending = false;
+    pintarBotonSonido();
+    pintarHeroYMetrics();
+    pintarCombinadaDelDia();
+    pintarPickGratis();
+    pintarPills();
+    pintarSubnav();
+    pintarBanqueros();
+    pintarVipSideCard();
+    $("#fLbl").textContent = etiquetaDia(S.fecha);
 
-    document.addEventListener("DOMContentLoaded", init);
-  </script>
+    var banner = $("#favAlertBanner");
+    if (S.favAlert && (Date.now() - S.favAlert.at) <= 120000) {
+      banner.classList.remove("hidden");
+      banner.innerHTML = '<span>🚨 <b>GOL EN FAVORITO:</b> ' + esc(S.favAlert.home) + ' ' + esc(S.favAlert.score) + ' ' + esc(S.favAlert.away) + ' (' + esc(S.favAlert.minuto) + ')</span><button type="button" class="btn-sm" data-id="' + esc(S.favAlert.id) + '">Ver partido</button>';
+    } else { banner.classList.add("hidden"); }
+
+    var c = $("#list");
+    var l = lista().sort(function (a, b) { return hora(a.hora) - hora(b.hora); });
+    if (!l.length) { c.innerHTML = '<div class="loading">📭 No hay partidos para esta fecha o filtro.</div>'; return; }
+    var g = {};
+    l.forEach(function (p) { var k = p.league || "Otros"; (g[k] = g[k] || []).push(p); });
+    var ligas = Object.keys(g).sort(function (a, b) { return (S.pins[a] ? 0 : 1) - (S.pins[b] ? 0 : 1); });
+
+    c.innerHTML = '<div class="day-header-banner"><span>' + esc(tituloJornadaLargo(S.fecha)) + '</span><span>' + l.length + ' partidos</span></div>' + ligas.map(function (n) {
+      var dep = g[n][0] ? g[n][0].sport : "", pinned = !!S.pins[n];
+      return '<div class="lg' + (S.plegadas[n] ? " pl" : "") + (pinned ? " pinned" : "") + '">' +
+        '<div class="lh" data-liga="' + esc(n) + '"><div><span class="lh-sub">' + esc(dep) + '</span><span class="lh-title">' + esc(n) + '</span></div>' +
+        '<div class="lh-r"><span class="pin' + (pinned ? " on" : "") + '" data-pin="' + esc(n) + '">📌</span><span>' + g[n].length + ' ▾</span></div></div>' +
+        g[n].map(tarjeta).join("") + '</div>';
+    }).join("");
+  });
+}
+
+function irFecha(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return;
+  S.fecha = f; $("#fIn").value = f;
+  var listo = (Array.isArray(S.data[f]) && S.data[f].length) ? Promise.resolve() : (($("#list").innerHTML = skeletonHTML()), cargar(f, false));
+  listo.then(render);
+}
+
+/* ---------- Eventos ---------- */
+$("#bSound").onclick = function () { S.soundOn = !S.soundOn; guardarSound(); pintarBotonSonido(); if (S.soundOn) { reproducirAlertaGol(); toast("🔔 Alerta sonora activada"); } else toast("🔕 Alerta sonora silenciada"); };
+$("#bTheme").onclick = function () { var isLight = document.body.classList.toggle("light"); try { localStorage.setItem("kromo_theme", isLight ? "light" : "dark"); } catch (e) {} };
+$("#bVip").onclick = function () { cambiarVista("partidos"); var el = $("#vip"); if (el) el.scrollIntoView({ behavior: "smooth" }); };
+$("#btnToggleCombo").onclick = function () { S.comboAbierta = !S.comboAbierta; $("#btnToggleCombo").textContent = S.comboAbierta ? "Contraer ▲" : "Expandir ▼"; pintarCombinadaDelDia(); };
+$("#btnCopyCombo").onclick = function () {
+  var combo = construirCombinadaDelDia(S.fecha, dia(), S.comboApiPorFecha[S.fecha] || null);
+  var lineas = ["🎰 Combinada IA KromoScore (" + S.fecha + " · " + combo.prob_promedio + "% prom.)"];
+  combo.jugadas.forEach(function (j, i) { if (S.vipActiva || i < 2) lineas.push((i + 1) + ". " + j.partido + " → " + j.mercado + " (" + j.prob + "%)"); });
+  copiarSeguro(lineas.join("\n"), "📋 Combinada IA copiada");
+};
+
+document.addEventListener("click", function (e) {
+  var t = e.target, el;
+  if ((el = t.closest("[data-v]"))) { cambiarVista(el.getAttribute("data-v")); return; }
+  if ((el = t.closest("[data-nav-v]"))) { e.preventDefault(); cambiarVista(el.getAttribute("data-nav-v")); return; }
+  if ((el = t.closest("[data-fav]"))) {
+    var id = el.getAttribute("data-fav");
+    if (S.favs[id]) { delete S.favs[id]; toast("☆ Eliminado de favoritos"); } else { S.favs[id] = 1; toast("★ Agregado a favoritos"); }
+    guardarFavs(); render(); return;
+  }
+  if ((el = t.closest("[data-pin]"))) { var lg = el.getAttribute("data-pin"); if (S.pins[lg]) delete S.pins[lg]; else S.pins[lg] = 1; guardarPins(); render(); return; }
+  if ((el = t.closest("[data-liga]"))) { var n = el.getAttribute("data-liga"); S.plegadas[n] = !S.plegadas[n]; el.parentElement.classList.toggle("pl"); return; }
+  if ((el = t.closest("[data-open-free]"))) { abrirFicha(el.getAttribute("data-open-free"), "cuotas"); return; }
+  if ((el = t.closest("[data-news-url]"))) { var u = el.getAttribute("data-news-url"); if (u) { window.open(u, "_blank", "noopener"); return; } }
+  if ((el = t.closest("[data-news-id]"))) { var nid = el.getAttribute("data-news-id"); if (nid) { abrirFicha(nid, "stats"); return; } }
+  if ((el = t.closest("[data-stats-id]"))) { abrirFicha(el.getAttribute("data-stats-id"), "stats"); return; }
+  if ((el = t.closest("[data-id]"))) { var mid = el.getAttribute("data-id"); if (mid) abrirFicha(mid, "stats"); }
+});
+
+$("#mMatch").addEventListener("click", function (e) {
+  if (e.target === $("#mMatch") || e.target.closest("#msClose")) { $("#mMatch").classList.remove("show"); S.modalId = null; sincronizarModalBody(); return; }
+  var el = e.target.closest("[data-mtab]");
+  if (el) abrirFicha(S.modalId, el.getAttribute("data-mtab"));
+});
+$("#pills").addEventListener("click", function (e) { var p = e.target.closest(".pill"); if (p) { S.dep = p.getAttribute("data-d"); render(); } });
+$("#subnav").addEventListener("click", function (e) {
+  var sf = e.target.closest("[data-sf]"); if (sf) { S.subFut = sf.getAttribute("data-sf"); render(); }
+  var sb = e.target.closest("[data-sb]"); if (sb) { S.subBeisbol = sb.getAttribute("data-sb"); render(); }
+});
+$("#tabs").addEventListener("click", function (e) {
+  var t = e.target.closest(".tab"); if (!t) return;
+  $$(".tab").forEach(function (x) { x.classList.remove("on"); });
+  t.classList.add("on"); S.est = t.getAttribute("data-e"); render();
+});
+$("#q").addEventListener("input", function (e) { S.q = e.target.value.toLowerCase(); $("#qClear").classList.toggle("hidden", !S.q); render(); });
+$("#qClear").onclick = function () { $("#q").value = ""; S.q = ""; $("#qClear").classList.add("hidden"); render(); };
+$("#fPrev").onclick = function () { irFecha(sumar(S.fecha, -1)); };
+$("#fNext").onclick = function () { irFecha(sumar(S.fecha, 1)); };
+$("#fHoy").onclick = function () { irFecha(fechaDe(0)); };
+$("#fIn").onchange = function (e) { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) irFecha(e.target.value); };
+
+/* ---------- Planes VIP & Pagos ---------- */
+var PLAN_INFO = {
+  diario: { nombre: "Plan Diario", precio: "2 USDT" },
+  semanal: { nombre: "Plan Semanal", precio: "5 USDT" },
+  mensual: { nombre: "Plan Mensual", precio: "15 USDT" }
+};
+var CFG = null;
+function sincronizarPlanesUI() {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  var msg = "Hola, quiero activar el " + info.nombre + " de KromoScore VIP";
+  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
+  $("#inlineWaBtn").href = "https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent(msg);
+  $("#inlineTgBtn").href = "https://t.me/KromoScoreBot?text=" + encodeURIComponent(msg);
+  $("#ftWa").href = $("#inlineWaBtn").href;
+  $("#inlinePlanSummary").innerHTML = 'Plan seleccionado: <b style="color:var(--text)">' + esc(info.nombre + ' · ' + info.precio) + '</b>';
+  $$("#vipPlansInline .plan-card").forEach(function (c) {
+    var on = c.getAttribute("data-plan") === S.planVip;
+    c.classList.toggle("selected", on);
+    c.querySelector(".plan-radio").textContent = on ? "● Plan seleccionado" : "○ Elegir plan";
+  });
+}
+$("#vipPlansInline").addEventListener("click", function (e) {
+  var card = e.target.closest(".plan-card");
+  if (card) { S.planVip = card.getAttribute("data-plan"); sincronizarPlanesUI(); }
+});
+$("#inlineReportBtn").onclick = function () {
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  $("#pagoPlanLbl").textContent = "Plan seleccionado: " + info.nombre + " (" + info.precio + "). Paga y reporta aquí para recibir tu clave.";
+  $$(".monto").forEach(function (e) { e.textContent = info.precio; });
+  $("#mPago").classList.add("show");
+  sincronizarModalBody();
+  if (!CFG) {
+    fetch("/api/pago").then(function (r) { return r.json(); }).then(function (j) {
+      if (j.ok && j.config) {
+        CFG = j.config;
+        $("#aU").textContent = CFG.bep20_address || "";
+        $("#aBa").textContent = CFG.pago_movil_banco || "";
+        $("#aTe").textContent = CFG.pago_movil_telefono || "";
+        $("#aCe").textContent = CFG.pago_movil_cedula || "";
+        $("#aBi").textContent = CFG.binance_id || "";
+        $("#aMa").textContent = CFG.binance_email || "";
+      }
+    }).catch(function () {});
+  }
+};
+$("#bSop").onclick = function () {
+  var w = (CFG && CFG.whatsapp_soporte) || "584241283942";
+  $("#sWa").href = "https://wa.me/" + encodeURIComponent(w) + "?text=" + encodeURIComponent("Hola, necesito ayuda con KromoScore");
+  $("#sTg").href = "https://t.me/KromoScoreBot"; $("#sCa").href = "https://t.me/KromoScoreOficial";
+  $("#mSop").classList.add("show"); sincronizarModalBody();
+};
+$$(".ov").forEach(function (ov) {
+  ov.addEventListener("click", function (e) { if (e.target === ov || e.target.closest("[data-close]")) { ov.classList.remove("show"); sincronizarModalBody(); } });
+});
+$$(".ptb").forEach(function (t) {
+  t.onclick = function () {
+    $$(".ptb").forEach(function (x) { x.classList.remove("on"); }); t.classList.add("on");
+    ["pU", "pM", "pB"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); });
+    document.getElementById(t.getAttribute("data-p")).classList.remove("hidden");
+  };
+});
+$$("[data-cp]").forEach(function (b) { b.onclick = function () { copiarSeguro(document.getElementById(b.getAttribute("data-cp")).textContent); }; });
+
+function pedirVIP(clave, silencioso) {
+  return fetch("/api/vip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave: clave }) })
+    .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+    .then(function (x) {
+      if (!x.r.ok || !x.j.ok) { if (!silencioso) toast("❌ " + (x.j.error || "Clave inválida")); return; }
+      S.vip = {}; (x.j.picks || []).forEach(function (p) { if (p.game_id) S.vip[p.game_id] = p; });
+      registrarCacheIA(x.j.picks || []);
+      S.vipActiva = true; S.vence = x.j.vence || "";
+      try { sessionStorage.setItem("kromo_vip", clave); } catch (e) {}
+      if (!silencioso) toast("👑 ¡Zona VIP desbloqueada!");
+      render();
+    }).catch(function () { if (!silencioso) toast("❌ Error de conexión VIP"); });
+}
+
+var CAP = "";
+$("#cap").onchange = function (e) {
+  var f = e.target.files && e.target.files[0]; if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    var im = new Image();
+    im.onload = function () {
+      var c = document.createElement("canvas"), k = Math.min(1, 900 / Math.max(im.width, im.height));
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      CAP = c.toDataURL("image/jpeg", 0.7);
+      $("#prev").src = CAP; $("#prev").classList.remove("hidden");
+    };
+    im.src = rd.result;
+  };
+  rd.readAsDataURL(f);
+};
+$("#bPay").onclick = function () {
+  var ref = $("#ref").value.trim(), m = !$("#pU").classList.contains("hidden") ? "usdt_bep20" : !$("#pM").classList.contains("hidden") ? "pago_movil" : "binance", tx = $("#txid").value.trim();
+  if (ref.length < 4) return toast("⚠️ Referencia inválida");
+  if (m === "usdt_bep20" && tx.length !== 66) return toast("⚠️ Pega el TXID completo (66 caracteres)");
+  var b = $("#bPay"); b.disabled = true; b.textContent = "⏳ Enviando...";
+  var info = PLAN_INFO[S.planVip] || PLAN_INFO.semanal;
+  fetch("/api/pago", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ metodo: m, referencia: ref, txid: m === "usdt_bep20" ? tx : "", nombre: $("#nom").value.trim(), email: $("#mail").value.trim(), telefono: $("#tel").value.trim(), capture: CAP, plan: S.planVip, monto_plan: info.precio }) })
+    .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+    .then(function (x) {
+      if (!x.r.ok || !x.j.ok) { b.disabled = false; b.textContent = "Enviar comprobante"; return toast("❌ " + (x.j.error || "Error al reportar")); }
+      toast("✅ ¡Comprobante enviado! En breve recibirás tu clave VIP.");
+      $("#mPago").classList.remove("show"); sincronizarModalBody();
+    }).catch(function () { b.disabled = false; b.textContent = "Enviar comprobante"; toast("❌ Error de conexión"); });
+};
+
+/* ---------- Arranque ---------- */
+window.addEventListener("online", function () { $("#netBar").classList.add("hidden"); });
+window.addEventListener("offline", function () { $("#netBar").classList.remove("hidden"); });
+sincronizarPlanesUI();
+$("#fIn").value = S.fecha;
+if (!Object.keys(S.data).length) $("#list").innerHTML = skeletonHTML();
+else render();
+
+Promise.all([-1, 0, 1].map(function (o) { return cargar(fechaDe(o), true); })).then(function () {
+  render();
+  setTimeout(function () {
+    var seq = Promise.resolve();
+    for (var o = -2; o >= -7; o--) (function (f) { seq = seq.then(function () { return cargar(f, true).catch(function () {}); }); })(fechaDe(o));
+    seq.then(function () { render(); if (S.vista === "historial") renderHistorial7D($("#extraContainer")); });
+  }, 1200);
+}).catch(function () {});
+
+setInterval(function () {
+  if (document.visibilityState !== "visible" || navigator.onLine === false) return;
+  var f = S.fecha, antes = JSON.stringify(S.data[f] || []);
+  cargar(f, true).then(function () {
+    if (JSON.stringify(S.data[f] || []) !== antes && S.fecha === f) render();
+  }).catch(function () {});
+}, 60000);
+
+var g = sessionStorage.getItem("kromo_vip"); if (g) pedirVIP(g, true);
+})();
+</script>
 </body>
 </html>
