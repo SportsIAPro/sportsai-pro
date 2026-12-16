@@ -1,5 +1,5 @@
 """
-KromoScore · backend/prompts.py · v6.1
+KromoScore · backend/prompts.py · v6.2
 - Proyección matemática por deporte antes de elegir mercado exacto.
 - Estandariza etiquetas de mercado (`GANAR`, `OVER`, `UNDER`, `RL`, `SPREAD`, `BTTS`) y `edge_pct`.
 - Probabilidades realistas (50% a 84%) respaldadas por datos reales inyectados.
@@ -71,7 +71,7 @@ Verifica cada punto antes de emitir el JSON:
   "seccion3_tendencias": ["", "", ""],
   "seccion4_diagnostico_tactico": "",
   "seccion5_matchup_clave": "",
-  "seccion6_mercados": {"ganador_directo": "", "handicap": "", "totales": "", "player_prop": "", "como_jugar_el_partido": ""},
+  "seccion6_mercados": {"ganador_directo": "", "handicap": "", "totales": "", "ambos_anotan": "", "player_prop": "", "como_jugar_el_partido": ""},
   "seccion7_pronostico": {"prob_local": 50, "prob_empate": 0, "prob_visitante": 50, "nivel_confianza": "ALTA", "tipo_mercado": "GANAR", "mercado": "Ganador", "edge_pct": 5.4, "pick_recomendado": "", "marcador_estimado": "", "justificacion": ""},
   "resumen_ejecutivo": ""
 }"""
