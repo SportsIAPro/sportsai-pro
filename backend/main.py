@@ -1,5 +1,5 @@
 """
-KromoScore · backend/main.py · v7.2
+KromoScore · backend/main.py · v7.1
 - Cobertura ampliada (MAX_PARTIDOS_IA=28 por defecto) con cupo equilibrado por liga (incluyendo LVBP).
 - Evaluación automática de aciertos en GANAR, RL (-1.5/+1.5), SPREAD, OVER, UNDER y BTTS.
 - Selector Multi-Deporte VIP: garantiza los mejores picks de distintos deportes en `parlays_vip` y `combinada_dia`.
@@ -97,7 +97,7 @@ ODDS_SPORTS_MAP = {
 MERCADOS_VALIDOS = {"Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop"}
 TIPOS_MERCADO_VALIDOS = {"GANAR", "OVER", "UNDER", "RL", "SPREAD", "BTTS"}
 
-ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
+ESPN_BASE = "[https://site.api.espn.com/apis/site/v2/sports/](https://site.api.espn.com/apis/site/v2/sports/)"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 SESSION = requests.Session()
@@ -434,7 +434,7 @@ def _consultar_odds_api_liga(liga):
         return ODDS_CACHE[sport_key]
     try:
         r = SESSION.get(
-            f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds",
+            f"[https://api.the-odds-api.com/v4/sports/](https://api.the-odds-api.com/v4/sports/){sport_key}/odds",
             params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": "h2h,spreads,totals", "oddsFormat": "american"},
             timeout=12,
         )
@@ -458,7 +458,7 @@ def _consultar_apisports_mlb_fecha(fecha_str):
         return APISPORTS_CACHE[fecha_str]
     try:
         r = SESSION.get(
-            "https://v1.baseball.api-sports.io/games",
+            "[https://v1.baseball.api-sports.io/games](https://v1.baseball.api-sports.io/games)",
             headers={"x-apisports-key": APISPORTS_KEY},
             params={"date": fecha_str},
             timeout=12,
@@ -1353,7 +1353,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.2 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.1 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
