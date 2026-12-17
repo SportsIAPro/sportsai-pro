@@ -1,8 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": ".",
   "functions": {
     "api/*.py": {
-      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py}"
+      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py,backend/*.py}"
     }
   },
   "headers": [
