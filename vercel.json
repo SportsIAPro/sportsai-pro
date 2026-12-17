@@ -1,8 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": ".",
   "functions": {
     "api/*.py": {
-      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py}"
+      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py,backend/*.py}"
     }
   },
   "headers": [
@@ -45,6 +46,7 @@
     { "source": "/api/telegram", "destination": "/api/telegram.py" },
     { "source": "/api/whatsapp", "destination": "/api/whatsapp.py" },
     { "source": "/api/partidos", "destination": "/api/partidos.py" },
+    { "source": "/api/vip_historial", "destination": "/api/vip_historial.py" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
