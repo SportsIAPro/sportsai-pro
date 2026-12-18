@@ -4,7 +4,6 @@ KromoScore · /api/vip_historial (v1.0)
 - GET ?dias=7 → últimos N días de picks VIP finalizados
 - Cada pick incluye: partido, pick, mercado, edge, cuota, resultado, marcador_real
 - Sirve para "Historial VIP Verificado" (prueba social)
-- No requiere clave VIP (público, verificación post-finalización)
 """
 import os
 import sys
