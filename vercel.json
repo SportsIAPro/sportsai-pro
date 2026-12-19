@@ -3,7 +3,7 @@
   "outputDirectory": ".",
   "functions": {
     "api/*.py": {
-      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py,backend/*.py}"
+      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py}"
     }
   },
   "headers": [
@@ -16,8 +16,8 @@
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" },
         {
-          "key": "Content-Security-Policy-Report-Only",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
     },
@@ -47,6 +47,7 @@
     { "source": "/api/whatsapp", "destination": "/api/whatsapp.py" },
     { "source": "/api/partidos", "destination": "/api/partidos.py" },
     { "source": "/api/vip_historial", "destination": "/api/vip_historial.py" },
+    { "source": "/api/noticias", "destination": "/api/noticias.py" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
