@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial (v1.0)
+KromoScore · /api/vip_historial (v1.1)
 - GET ?dias=7 → últimos N días de picks VIP finalizados
-- Cada pick incluye: partido, pick, mercado, edge, cuota, resultado, marcador_real
-- Sirve para "Historial VIP Verificado" (prueba social)
+- CORS con whitelist (ALLOWED_ORIGINS env var)
 """
 import os
 import sys
@@ -27,6 +26,9 @@ except ImportError:
     parsear_fecha = lambda x: None
     FieldFilter = None
 
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+
 
 class handler(BaseHTTPRequestHandler):
     def _json(self, code, payload):
@@ -35,14 +37,22 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600")
         self.send_header("X-Content-Type-Options", "nosniff")
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
     def do_GET(self):
