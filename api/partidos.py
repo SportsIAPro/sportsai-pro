@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.2)
+KromoScore · /api/partidos (v2.3)
 - GET ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
 - POST → reporte de pago legacy
 - Devuelve: partidos, combinada_dia (prob_promedio + prob_producto), tendencia_7d,
-  calibracion, vip_recomendados
+  calibracion (con ece), vip_recomendados
+- CORS con whitelist (ALLOWED_ORIGINS env var)
 - Tolera estados vacíos: nunca devuelve 500 por datos
 """
 import os
@@ -34,6 +35,8 @@ except ImportError:
 FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MAX_DOCS_FALLBACK = 500
 ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 
 CAMPOS_VIP_PRIVADOS = (
     "pick_recomendado", "tipo_mercado", "linea_mercado",
@@ -147,33 +150,55 @@ def _leer_tendencia_7d(db):
 
 def _leer_calibracion(db):
     if db is None:
-        return {"mostrar": False, "n_total": 0, "mensaje": "Calibración pendiente"}
+        return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente"}
     try:
         docs = list(db.collection("calibracion").limit(1000).stream())
         if not docs:
-            return {"mostrar": False, "n_total": 0, "mensaje": "Calibración pendiente (necesita 200 pronósticos)"}
+            return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente (necesita 200 pronósticos)"}
         total = 0
         aciertos = 0
+        bins = {}
         for d in docs:
             c = d.to_dict() or {}
             total += 1
             if c.get("acerto"):
                 aciertos += 1
+            try:
+                p = float(c.get("prob_predicha") or 0)
+            except Exception:
+                p = 0
+            if 50 <= p <= 84:
+                idx = min(9, max(0, int((p - 50) / 3.5)))
+                b = bins.setdefault(idx, {"n": 0, "aciertos": 0, "prob_sum": 0.0})
+                b["n"] += 1
+                b["prob_sum"] += p
+                if c.get("acerto"):
+                    b["aciertos"] += 1
         if total < 200:
             return {
                 "mostrar": False,
                 "n_total": total,
+                "ece": None,
                 "mensaje": f"Calibración pendiente (necesita 200 pronósticos, hay {total})",
             }
+        ece_num = 0.0
+        for idx, b in bins.items():
+            if b["n"] <= 0:
+                continue
+            prob_media = b["prob_sum"] / b["n"]
+            tasa_real = 100.0 * b["aciertos"] / b["n"]
+            ece_num += b["n"] * abs(tasa_real - prob_media)
+        ece = round(ece_num / total, 2) if total else None
         pct = round(100.0 * aciertos / total, 1)
         return {
             "mostrar": True,
             "n_total": total,
             "aciertos": aciertos,
             "pct_real": pct,
+            "ece": ece,
         }
     except Exception:
-        return {"mostrar": False, "n_total": 0, "mensaje": "Calibración pendiente"}
+        return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente"}
 
 
 def _leer_vip_recomendados(db, fecha):
@@ -214,6 +239,8 @@ def _leer_vip_recomendados(db, fecha):
                 "prob": float(d.get("prob_max", 0) or 0),
                 "confianza_ensemble": d.get("confianza_ensemble", "media"),
                 "edge_pct": d.get("edge_pct"),
+                "stake_unidades": d.get("stake_unidades", 1),
+                "score_confianza_datos": d.get("score_confianza_datos", 0),
             })
         return recomendados
     except Exception:
@@ -227,14 +254,22 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        if origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
     def do_POST(self):
@@ -298,7 +333,7 @@ class handler(BaseHTTPRequestHandler):
                     "partidos": [],
                     "combinada_dia": None,
                     "tendencia_7d": [],
-                    "calibracion": {"mostrar": False, "n_total": 0},
+                    "calibracion": {"mostrar": False, "n_total": 0, "ece": None},
                     "vip_recomendados": [],
                 })
 
