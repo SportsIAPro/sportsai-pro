@@ -984,7 +984,7 @@ body.light .kpi-strip{background:rgba(255,255,255,.78)}
   <img id="prev" class="hidden" alt="Vista previa" style="max-width:100%;border-radius:10px;border:1px solid var(--border);margin-bottom:10px">
   <button type="button" class="btn" id="bPay" style="width:100%">Enviar comprobante</button>
 </div></div>
-    
+
 <!-- MODAL SOPORTE -->
 <div class="ov" id="mSop" role="dialog" aria-modal="true"><div class="mb">
   <button type="button" class="x" data-close="mSop" aria-label="Cerrar">✕</button>
@@ -1131,7 +1131,14 @@ function esMLB(p) {
   var s = String((p && p.sport) || "").toUpperCase(), lg = String((p && p.league) || "").toLowerCase();
   return s === "MLB" || lg.indexOf("mlb") >= 0 || !esLVBP(p);
 }
-function esFutbol(p) { return String((p && p.sport) || "").toUpperCase() === "FÚTBOL"; }
+function esFutbol(p) {
+  var s = String((p && p.sport) || "").toUpperCase();
+  var lg = String((p && p.league) || "").toUpperCase();
+  return s === "FÚTBOL" || s === "FUTBOL" || s === "SOCCER" ||
+    lg.indexOf("CHAMPIONS") >= 0 || lg.indexOf("PREMIER") >= 0 ||
+    lg.indexOf("LIGA") >= 0 || lg.indexOf("BUNDESLIGA") >= 0 ||
+    lg.indexOf("SERIE A") >= 0;
+}
 function esBasquet(p) { var s = String((p && p.sport) || "").toUpperCase(); return s === "NBA" || s === "BÁSQUET" || s === "BASQUET"; }
 function esHockey(p) { var s = String((p && p.sport) || "").toUpperCase(); return s === "NHL" || s === "HOCKEY"; }
 function categoriaFutbol(p) {
@@ -1631,8 +1638,8 @@ function lista() {
     return true;
   });
   if (S.est === "ANALISIS") {
-    var soloAnalisis = baseDep.filter(function (p) { return !p.solo_marcador && (num(p.prob_max) || num(p.prob_local) || num(p.prob_visitante)); });
-    return soloAnalisis.length ? soloAnalisis : baseDep;
+    // CORREGIDO: mostrar TODOS los partidos del deporte (con o sin análisis)
+    return baseDep;
   }
   return baseDep.filter(function (p) { return p.estado === S.est; });
 }
@@ -1653,6 +1660,7 @@ function tarjeta(p) {
   if (p.pick_gratis) h += '<span class="b bg">🎁 GRATIS</span>';
   else if (p.es_vip) h += '<span class="b bv">' + (des ? "👑 VIP ✓" : "👑 VIP") + '</span>';
   if (!p.solo_marcador && pm >= 50) h += '<span class="b ' + sem + '">' + pm + '%</span>';
+  else if (p.solo_marcador) h += '<span class="b" style="background:var(--card2);color:var(--muted)">Sin análisis</span>';
   if (d.resultado_ia === "ACIERTO") h += '<span class="b hit">✅</span>';
   else if (d.resultado_ia === "FALLO") h += '<span class="b miss">❌</span>';
   h += '</div></div>';
@@ -2501,4 +2509,4 @@ else init();
   </div>
 </noscript>
 </body>
-</html>
+</html>    
