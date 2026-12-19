@@ -21,16 +21,34 @@ CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$"
 EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{1,200}\.[^@\s<>\"']{2,}$")
 REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
 
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+
 
 class handler(BaseHTTPRequestHandler):
+    def _cors_headers(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
     def _json(self, code, payload, cache="no-store"):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
 
     def do_GET(self):
         try:
@@ -57,7 +75,6 @@ class handler(BaseHTTPRequestHandler):
             txid = str(d.get("txid", "")).strip().lower()
             plan_id = str(d.get("plan_id") or "7d").strip().lower()
 
-            # --- Validación del plan: el servidor es la única fuente de verdad ---
             plan = plan_por_id(plan_id)
             if not plan:
                 return self._json(400, {"ok": False, "error": "Selecciona un plan VIP válido"})
@@ -84,7 +101,6 @@ class handler(BaseHTTPRequestHandler):
             if exceso_limite(db, "pago", ip_hash(self.headers), 8, 3600):
                 return self._json(429, {"ok": False, "error": "Demasiados reportes. Intenta más tarde."})
 
-            # --- Candado atómico de referencia (permite reintentar si el anterior fue RECHAZADO) ---
             previo = buscar_pago_por_referencia(db, referencia)
             if previo and previo.get("estado") in ("APROBADO", "PENDIENTE"):
                 return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
@@ -98,7 +114,6 @@ class handler(BaseHTTPRequestHandler):
                 except AlreadyExists:
                     return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
-            # Si el TXID ya está usado, liberamos ref_lock para no dejar basura huérfana
             if txid and db.collection("txids_usados").document(txid).get().exists:
                 try:
                     ref_lock.delete()
