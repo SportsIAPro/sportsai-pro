@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.1
+KromoScore · backend/main.py · v7.2
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP + Gemini 3.5 Flash Lite
 - Ensemble selectivo: Gemini para todos, Groq solo para top 10 (confianza alta/media/baja)
 - Calibración ECE por liga (ajusta probabilidades según historial)
 - Stats avanzadas: NBA (ORtg/DRtg/Pace), MLB (Savant wOBA/xwOBA), Fútbol (FBref xG, best-effort)
 - MAX_PARTIDOS_IA=28 con reparto fijo por liga (garantiza cobertura de todas las top)
 - REPARTO_FIJO ya NO degrada los partidos que no entran en el reparto (solo los que no entran en MAX_PARTIDOS_IA)
+- MAX_PARTIDOS_IA=0 → NO llama a analizar_partido() (cierre nocturno sin cuota IA)
 - Índice de Certeza Ponderado (0.50×Prob + 0.30×Racha + 0.20×Bajas/H2H) para VIP recomendados y combinada
 - dias_descanso (fatiga back-to-back) en datos_local/datos_visitante
 - promedio_ponderado_reciente (60% últimos 5 + 40% temporada)
@@ -729,7 +730,7 @@ def obtener_partidos():
 
 def _aplicar_reparto_fijo(partidos):
     """
-    v7.1: Ya NO degrada los partidos que no entran en REPARTO_FIJO.
+    v7.2: Ya NO degrada los partidos que no entran en REPARTO_FIJO.
     Solo asegura que los partidos de las ligas top estén presentes.
     La degradación a solo_marcador la hace _enriquecer_top_partidos() (solo los que no entran en MAX_PARTIDOS_IA).
     """
@@ -1159,6 +1160,12 @@ def procesar_y_guardar(partido, modo):
     if CUOTA_AGOTADA:
         if not existe:
             guardar_minimo(partido, schema=0, con_error=False, intentos_ia=intentos_prev)
+        return False
+
+    if MAX_PARTIDOS_IA == 0:
+        log.info(f"⏭️ MAX_PARTIDOS_IA=0: saltando análisis IA para {game_id}")
+        if not existe:
+            guardar_minimo(partido, schema=SCHEMA_VERSION)
         return False
 
     try:
@@ -1602,7 +1609,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.1 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.2 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
