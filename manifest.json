@@ -1,0 +1,38 @@
+{
+  "name": "KromoScore · Pronósticos Deportivos Verificados",
+  "short_name": "KromoScore",
+  "description": "Estadísticas reales, acierto verificado, picks de alta confianza y combinada diaria para tus parleys de fútbol, NBA, MLB, NHL y LVBP.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#05070A",
+  "theme_color": "#05070A",
+  "lang": "es",
+  "dir": "ltr",
+  "categories": ["sports", "news", "utilities"],
+  "icons": [
+    {
+      "src": "/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Combinada del día",
+      "short_name": "Combinada",
+      "description": "Ver la combinada del día",
+      "url": "/#combinada",
+      "icons": [{ "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png" }]
+    },
+    {
+      "name": "Zona VIP",
+      "short_name": "VIP",
+      "description": "Acceder a la Zona VIP",
+      "url": "/#vip",
+      "icons": [{ "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png" }]
+    }
+  ]
+}
