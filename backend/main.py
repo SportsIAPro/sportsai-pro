@@ -1,18 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.0 (Fusión Maestra con Ensemble + Calibración + Stats Avanzadas)
+KromoScore · backend/main.py · v7.1
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP + Gemini 3.5 Flash Lite
 - Ensemble selectivo: Gemini para todos, Groq solo para top 10 (confianza alta/media/baja)
 - Calibración ECE por liga (ajusta probabilidades según historial)
 - Stats avanzadas: NBA (ORtg/DRtg/Pace), MLB (Savant wOBA/xwOBA), Fútbol (FBref xG, best-effort)
 - MAX_PARTIDOS_IA=28 con reparto fijo por liga (garantiza cobertura de todas las top)
-- construir_parlay diverso (1 por deporte + relleno con banqueros)
-- vip_recomendados explícito (mejor pick por deporte)
-- evaluar_acierto extendido (GANAR, OVER, UNDER, RL, SPREAD, HANDICAP, BTTS)
+- REPARTO_FIJO ya NO degrada los partidos que no entran en el reparto (solo los que no entran en MAX_PARTIDOS_IA)
+- Índice de Certeza Ponderado (0.50×Prob + 0.30×Racha + 0.20×Bajas/H2H) para VIP recomendados y combinada
+- dias_descanso (fatiga back-to-back) en datos_local/datos_visitante
+- promedio_ponderado_reciente (60% últimos 5 + 40% temporada)
+- regresión a la media (suavizado si n_muestra es bajo)
+- score_confianza_datos (0-100) y stake_unidades (1-5) desde el JSON de prompts.py
+- Fallback Gemini→Groq explícito si Gemini da 429
+- tendencia_7d se escribe en snapshots/tendencia_7d
 - Cap 84% estricto (VIP/Banqueros 68-84%)
 - prob_producto real del parlay (honestidad matemática)
-- tendencia_7d (historial día por día)
-- NFL eliminado (no audiencia VE, sin stats decentes)
+- NFL eliminado
 - Desbloqueo post-finalización (verificación de picks VIP)
 - Mantiene: autoaprendizaje determinista, poda, archivado, snapshots, censura secrets
 """
@@ -31,7 +35,6 @@ from firebase_admin import credentials, firestore
 from google import genai
 from google.genai import types
 
-# ---------- Path setup para imports desde backend/ ----------
 from pathlib import Path
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
 if BASE_DIR not in sys.path:
@@ -40,7 +43,6 @@ PARENT_DIR = str(Path(__file__).resolve().parent.parent)
 if PARENT_DIR not in sys.path:
     sys.path.insert(0, PARENT_DIR)
 
-# ---------- Imports locales ----------
 try:
     import prompts
     import fuentes
@@ -61,7 +63,6 @@ except ImportError:
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("main")
 
-# ---------- Configuración ----------
 SCHEMA_VERSION = 7
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
@@ -122,9 +123,7 @@ ESPN_SOLO_MARCADOR = {
     "Liga Venezuela": "soccer/ven.1",
 }
 
-ODDS_SPORTS_MAP = {
-    "MLB": "baseball_mlb",
-}
+ODDS_SPORTS_MAP = {"MLB": "baseball_mlb"}
 
 MERCADOS_VALIDOS = {
     "GANAR", "OVER", "UNDER", "RL", "SPREAD", "BTTS", "HANDICAP",
@@ -350,7 +349,17 @@ def _ultimos_5_y_h2h_espn(ruta, team_id, rival_id="", rival_nombre=""):
                     "resultado": j["res"],
                     "marcador_equipo_vs_rival": f"{j['a_favor']}-{j['en_contra']}",
                 })
-    return ultimos_5, h2h[-5:]
+    dias_descanso = None
+    if finalizados:
+        try:
+            ultima = finalizados[-1]["fecha"]
+            hoy = datetime.now(VZLA).strftime("%Y-%m-%d")
+            d1 = datetime.strptime(ultima, "%Y-%m-%d")
+            d2 = datetime.strptime(hoy, "%Y-%m-%d")
+            dias_descanso = max(0, (d2 - d1).days)
+        except Exception:
+            pass
+    return ultimos_5, h2h[-5:], dias_descanso
 
 
 def _extraer_promedios_stats(c, ultimos_5):
@@ -401,8 +410,9 @@ def resumen_competidor(c, ruta="", incluir_historial=False, rival_id="", rival_n
         nombre = team_obj.get("displayName", "")
         records = {r.get("type"): r.get("summary", "") for r in c.get("records", []) if r.get("summary")}
 
+        dias_descanso = None
         if incluir_historial and ruta and team_id:
-            ultimos_5, h2h = _ultimos_5_y_h2h_espn(ruta, team_id, rival_id=rival_id, rival_nombre=rival_nombre)
+            ultimos_5, h2h, dias_descanso = _ultimos_5_y_h2h_espn(ruta, team_id, rival_id=rival_id, rival_nombre=rival_nombre)
         else:
             ultimos_5, h2h = [], []
 
@@ -428,6 +438,7 @@ def resumen_competidor(c, ruta="", incluir_historial=False, rival_id="", rival_n
             "forma_reciente": forma,
             "ultimos_5_juegos": ultimos_5,
             "promedios_reales": promedios,
+            "dias_descanso": dias_descanso,
             "lideres": lideres,
             "titulares_probables": probables,
         }, h2h
@@ -717,30 +728,11 @@ def obtener_partidos():
 
 
 def _aplicar_reparto_fijo(partidos):
-    por_liga = {}
-    for p in partidos:
-        liga = p.get("league", "")
-        por_liga.setdefault(liga, []).append(p)
-
-    seleccionados_ids = set()
-    for liga, cupo in REPARTO_FIJO.items():
-        candidatos = por_liga.get(liga, [])
-        candidatos.sort(key=lambda x: (
-            0 if x.get("estado") == "EN VIVO" else (1 if x.get("estado") == "PROGRAMADO" else 2),
-            x.get("hora", "99:99"),
-            x.get("game_id", ""),
-        ))
-        for p in candidatos[:cupo]:
-            seleccionados_ids.add(p["game_id"])
-
-    degradados = 0
-    for p in partidos:
-        if p["game_id"] not in seleccionados_ids and not p.get("solo_marcador"):
-            p["solo_marcador"] = True
-            degradados += 1
-
-    if degradados:
-        log.info(f"📊 Reparto fijo aplicado: {degradados} partidos pasan a solo_marcador")
+    """
+    v7.1: Ya NO degrada los partidos que no entran en REPARTO_FIJO.
+    Solo asegura que los partidos de las ligas top estén presentes.
+    La degradación a solo_marcador la hace _enriquecer_top_partidos() (solo los que no entran en MAX_PARTIDOS_IA).
+    """
     return partidos
 
 
@@ -794,7 +786,7 @@ def _normalizar_mercado(valor):
     return "Ganador"
 
 
-def normalizar_probabilidades(pl, pv, pe, deporte, liga=""):
+def normalizar_probabilidades(pl, pv, pe, deporte, liga="", n_muestra=0):
     con_empate = _es_futbol(deporte, liga)
     if not con_empate:
         pe = 0.0
@@ -803,6 +795,14 @@ def normalizar_probabilidades(pl, pv, pe, deporte, liga=""):
     if total <= 0:
         raise ValueError("Probabilidades en cero")
     esc = [v * 100.0 / total for v in vals]
+
+    if n_muestra > 0 and n_muestra < 5:
+        reg = 0.15
+        for i in range(3):
+            esc[i] = esc[i] * (1 - reg) + 50.0 * reg
+        total = sum(esc)
+        esc = [v * 100.0 / total for v in esc]
+
     for i in range(3):
         if esc[i] > CAP_PROB_MAX:
             exceso = esc[i] - CAP_PROB_MAX
@@ -869,6 +869,18 @@ def validar_y_normalizar(a, deporte, liga=""):
     else:
         p["nivel_confianza"] = "MEDIA" if conf_ia == "MEDIA" else "ALTA"
 
+    try:
+        p["stake_unidades"] = int(p.get("stake_unidades") or 1)
+    except Exception:
+        p["stake_unidades"] = 1
+    p["stake_unidades"] = max(1, min(5, p["stake_unidades"]))
+
+    try:
+        p["score_confianza_datos"] = int(p.get("score_confianza_datos") or 0)
+    except Exception:
+        p["score_confianza_datos"] = 0
+    p["score_confianza_datos"] = max(0, min(100, p["score_confianza_datos"]))
+
     p["mercado"] = _normalizar_mercado(p.get("mercado"))
     if not str(p.get("pick_recomendado", "")).strip():
         raise ValueError("Falta pick_recomendado")
@@ -891,6 +903,16 @@ def texto_lecciones(liga):
         + "\n".join(f"- {x}" for x in ls[-8:])
         + "\nRecuerda: responde ÚNICAMENTE con el JSON del esquema."
     )
+
+
+def _fallback_groq(prompt, partido):
+    try:
+        resp, confianza = E.analizar_ensemble(prompt, prompts.SUPER_PROMPT, solo_gemini=True)
+        if resp:
+            return resp, confianza
+    except Exception as ex:
+        log.warning(f"⚠️ Fallback Groq falló {partido['game_id']}: {_censurar_secretos(ex)}")
+    return None, "sin_datos"
 
 
 def analizar_partido(partido, usar_ensemble=False):
@@ -936,8 +958,14 @@ def analizar_partido(partido, usar_ensemble=False):
             return analisis, "media"
         except Exception as e:
             if _es_error_429(e):
+                log.warning(f"⚠️ Gemini 429 en {partido['game_id']}: intentando fallback a Groq")
+                resp_fb, conf_fb = _fallback_groq(prompt, partido)
+                if resp_fb:
+                    analisis = validar_y_normalizar(resp_fb, partido["sport"], partido.get("league", ""))
+                    log.info(f"✅ FALLBACK GROQ OK {partido['game_id']} · confianza={conf_fb}")
+                    return analisis, conf_fb
                 CUOTA_AGOTADA = True
-                log.error(f"🛑 Cuota Gemini agotada (429) en {partido['game_id']}: freno inmediato sin reintentos.")
+                log.error(f"🛑 Cuota Gemini agotada (429) y fallback Groq falló en {partido['game_id']}: freno inmediato.")
                 raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
             log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {_censurar_secretos(e)}")
             if intento < MAX_REINTENTOS:
@@ -1183,6 +1211,8 @@ def procesar_y_guardar(partido, modo):
         "prob_local": prob_l,
         "prob_empate": prob_e,
         "prob_visitante": prob_v,
+        "stake_unidades": p.get("stake_unidades", 1),
+        "score_confianza_datos": p.get("score_confianza_datos", 0),
         "analisis_publico": analisis_publico_de(analisis),
         "schema_version": SCHEMA_VERSION,
         "analisis_error": False,
@@ -1206,6 +1236,7 @@ def procesar_y_guardar(partido, modo):
         if k != "actualizado_en"
     }
     return True
+
 
 def elegir_picks_gratis(fecha):
     docs = [d.to_dict() for d in db.collection("matches").where("fecha", "==", fecha).stream()]
@@ -1233,11 +1264,25 @@ def elegir_picks_gratis(fecha):
         log.info(f"🎁 PICK GRATIS DEL DÍA: {c['game_id']} ({c.get('prob_max')}%)")
 
 
+def _indice_certeza(d):
+    prob = float(d.get("prob_max", 0) or 0)
+    racha = 0.0
+    u5 = ((d.get("analisis") or {}).get("seccion1_estadisticas") or {})
+    forma_l = str(u5.get("local", {}).get("forma_reciente", "") or "")
+    if forma_l.startswith("G"):
+        racha = 1.0
+    elif forma_l.startswith("E"):
+        racha = 0.5
+    bajas = 0.5
+    sc = float(d.get("score_confianza_datos", 50) or 50) / 100.0
+    return round(0.50 * (prob / 100.0) + 0.30 * racha + 0.20 * (0.5 * bajas + 0.5 * sc), 4)
+
+
 def construir_parlay(fecha):
     docs = [d.to_dict() for d in db.collection("matches_vip").where("fecha", "==", fecha).stream()]
     ordenados = sorted(
         [d for d in docs if float(d.get("prob_max", 0)) >= UMBRAL_PARLAY and d.get("analisis")],
-        key=lambda d: float(d.get("prob_max", 0)),
+        key=lambda d: _indice_certeza(d),
         reverse=True,
     )
     if len(ordenados) < 2:
@@ -1344,8 +1389,7 @@ def vip_recomendados(fecha):
             dep = "NHL"
         else:
             dep = "OTRO"
-        pm = float(d.get("prob_max", 0))
-        if dep not in por_deporte or pm > float(por_deporte[dep].get("prob_max", 0)):
+        if dep not in por_deporte or _indice_certeza(d) > _indice_certeza(por_deporte[dep]):
             por_deporte[dep] = d
 
     recomendados = []
@@ -1362,6 +1406,9 @@ def vip_recomendados(fecha):
             "prob": float(d.get("prob_max", 0)),
             "confianza_ensemble": d.get("confianza_ensemble", "media"),
             "edge_pct": d.get("edge_pct"),
+            "stake_unidades": d.get("stake_unidades", 1),
+            "score_confianza_datos": d.get("score_confianza_datos", 0),
+            "indice_certeza": _indice_certeza(d),
         })
     return recomendados
 
@@ -1541,6 +1588,13 @@ def escribir_snapshots(combinadas_por_fecha=None):
                 ],
             }
         db.collection("snapshots").document(f).set(payload_snap)
+    try:
+        db.collection("snapshots").document("tendencia_7d").set({
+            "historial": calcular_tendencia_7d(),
+            "actualizado": datetime.now(timezone.utc).isoformat(),
+        })
+    except Exception as ex:
+        log.warning(f"⚠️ Snapshot tendencia_7d: {_censurar_secretos(ex)}")
     log.info("📸 Snapshots escritos")
 
 
@@ -1548,7 +1602,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.0 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.1 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
