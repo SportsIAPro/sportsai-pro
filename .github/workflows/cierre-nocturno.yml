@@ -7,6 +7,8 @@ on:
 concurrency:
   group: kromo-main
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   cierre:
     runs-on: ubuntu-latest
