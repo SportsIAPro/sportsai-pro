@@ -2,10 +2,11 @@
 KromoScore · /api/noticias — Feed de noticias deportivas (RSS Google News)
 - Sin NFL (regla de oro del proyecto)
 - Caché de borde agresivo (6h) + caché en memoria (2h) → mínimas invocaciones
-- CORS fijo (no varía por Origin) → Vercel CDN cachea la respuesta
+- CORS con whitelist (ALLOWED_ORIGINS env var)
 - Fallback silencioso: si todos los RSS fallan, devuelve [] (el frontend muestra noticias locales de Firestore)
 """
 import json
+import os
 import re
 import sys
 import time
@@ -20,7 +21,6 @@ HEADERS = {
     "Accept": "application/rss+xml, application/xml, text/xml, */*",
 }
 
-# Fuentes RSS reales (Google News Deportes, sin API key, sin NFL)
 FUENTES = [
     {"liga": "Fútbol", "idioma": "ES", "url": "https://news.google.com/rss/search?q=f%C3%BAtbol+cuando:1d&hl=es-419&gl=VE&ceid=VE:es-419"},
     {"liga": "Fútbol", "idioma": "ES", "url": "https://news.google.com/rss/search?q=champions+league+cuando:1d&hl=es-419&gl=VE&ceid=VE:es-419"},
@@ -30,11 +30,13 @@ FUENTES = [
     {"liga": "NHL", "idioma": "ES", "url": "https://news.google.com/rss/search?q=NHL+cuando:1d&hl=es-419&gl=VE&ceid=VE:es-419"},
 ]
 
-# Caché en memoria (module-level) con TTL de 2 horas
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+
 _CACHE = {"ts": 0, "noticias": []}
-_CACHE_TTL = 2 * 60 * 60  # 2 horas
-_CACHE_MAX_AGE = 6 * 60 * 60  # 6 horas (Vercel CDN)
-_CACHE_SWR = 12 * 60 * 60  # 12 horas stale-while-revalidate
+_CACHE_TTL = 2 * 60 * 60
+_CACHE_MAX_AGE = 6 * 60 * 60
+_CACHE_SWR = 12 * 60 * 60
 
 
 def limpiar_html(texto):
@@ -79,8 +81,8 @@ def consultar_fuente(fuente):
 
 
 def obtener_todas_las_noticias():
-    ahora = time.time()
-    if _CACHE["noticias"] and (ahora - _CACHE["ts"]) < _CACHE_TTL:
+    ahora_ts = time.time()
+    if _CACHE["noticias"] and (ahora_ts - _CACHE["ts"]) < _CACHE_TTL:
         return _CACHE["noticias"]
 
     noticias = []
@@ -98,26 +100,31 @@ def obtener_todas_las_noticias():
                     noticias.append(item)
 
     resultado = noticias[:45]
-    _CACHE["ts"] = ahora
+    _CACHE["ts"] = ahora_ts
     _CACHE["noticias"] = resultado
     return resultado
 
 
 class handler(BaseHTTPRequestHandler):
+    def _cors_headers(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
     def _json(self, code, payload, cache="public, s-maxage=21600, stale-while-revalidate=43200"):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
-        # CORS fijo (no varía por Origin → Vercel CDN cachea sin problema)
-        self.send_header("Access-Control-Allow-Origin", "https://kromoscore.vercel.app")
+        self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "https://kromoscore.vercel.app")
+        self._cors_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Max-Age", "86400")
