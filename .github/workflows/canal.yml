@@ -1,12 +1,14 @@
 name: Resumen Canal Telegram
 on:
   schedule:
-    # 12:00 PM Venezuela (16:00 UTC) - 1 hora después del análisis diario (11:00 AM) con Gemini 3.5 Flash-Lite
+    # 12:00 PM Venezuela (16:00 UTC) - Resumen diario en el canal de Telegram
     - cron: '0 16 * * *'
   workflow_dispatch:
 concurrency:
   group: kromo-canal
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   publicar:
     runs-on: ubuntu-latest
