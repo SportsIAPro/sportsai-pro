@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.3)
+KromoScore · /api/partidos (v2.4)
 - GET ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
 - POST → reporte de pago legacy
 - Devuelve: partidos, combinada_dia (prob_promedio + prob_producto), tendencia_7d,
@@ -23,16 +23,18 @@ if API_DIR not in sys.path:
 
 try:
     from google.cloud.firestore_v1.base_query import FieldFilter
-    from comun import get_db, limpiar, ahora, parsear_fecha, config
+    from comun import get_db, limpiar, ahora, parsear_fecha, config, plan_por_id
 except ImportError:
     get_db = None
     limpiar = lambda x: x
     ahora = lambda: dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
     parsear_fecha = lambda x: None
     config = lambda: {}
+    plan_por_id = lambda x: None
     FieldFilter = None
 
 FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
 MAX_DOCS_FALLBACK = 500
 ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
@@ -248,25 +250,25 @@ def _leer_vip_recomendados(db, fecha):
 
 
 class handler(BaseHTTPRequestHandler):
+    def _cors_headers(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
     def _json(self, code, payload, cache="no-store"):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
-        origin = self.headers.get("Origin", "")
-        if origin in ALLOWED_ORIGINS:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
+        self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
-        origin = self.headers.get("Origin", "")
-        if origin in ALLOWED_ORIGINS:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
+        self._cors_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Max-Age", "86400")
@@ -280,12 +282,21 @@ class handler(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n) or b"{}")
             plan_id = str(d.get("plan_id") or d.get("plan") or "7d").strip().lower()
             monto = d.get("monto_usdt") or d.get("monto") or 0
-            metodo = str(d.get("metodo") or "usdt_bep20").strip()
-            referencia = str(d.get("referencia") or "").strip()
+            metodo = str(d.get("metodo") or "usdt_bep20").strip().lower()
+            referencia = re.sub(r"\s+", " ", str(d.get("referencia") or "").strip()).upper()
             contacto = str(d.get("contacto") or "").strip()
 
             if plan_id not in ("1d", "7d", "30d"):
                 return self._json(400, {"ok": False, "error": "plan_id inválido"})
+            plan = plan_por_id(plan_id) if plan_por_id else None
+            if plan_por_id and not plan:
+                return self._json(400, {"ok": False, "error": "Plan no configurado"})
+            if metodo not in ("pago_movil", "binance", "usdt_bep20"):
+                return self._json(400, {"ok": False, "error": "Método inválido"})
+            if not REF_RE.match(referencia):
+                return self._json(400, {"ok": False, "error": "Referencia inválida (4-60 letras, números, - _ .)"})
+            if not contacto:
+                return self._json(400, {"ok": False, "error": "Falta contacto (correo o WhatsApp)"})
 
             db = get_db()
             pago_id = None
@@ -294,7 +305,9 @@ class handler(BaseHTTPRequestHandler):
                     doc_ref = db.collection("pagos_pendientes").document()
                     doc_ref.set({
                         "plan_id": plan_id,
-                        "monto_usdt": int(monto) if monto else 0,
+                        "plan_nombre": (plan or {}).get("nombre", plan_id),
+                        "dias": (plan or {}).get("dias", 7),
+                        "monto_usdt": float((plan or {}).get("monto_usdt", monto or 0) or 0),
                         "metodo": metodo,
                         "referencia": referencia,
                         "contacto": contacto,
