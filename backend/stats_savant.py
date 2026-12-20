@@ -1,15 +1,17 @@
-# -- coding: utf-8 --
+# -*- coding: utf-8 -*-
 """
-KromoScore - Baseball Savant (Statcast CSV) para stats avanzadas MLB
+KromoScore - Baseball Savant (Statcast CSV) para stats avanzadas MLB · v2.0
 - wOBA, xwOBA, barrel%, hard_hit% por bateador -> agregado por equipo
-- Caché en memoria 2 horas
+- Caché en memoria 2 horas + LRU
 - Best-effort con fallback silencioso
 - Solo se llama para top 10 partidos (desde main.py)
+- v2.0: _abbr_equipo() con desempate + alias st louis sin punto + content-type flexible + logging
 """
 import os
 import io
 import csv
 import time
+import logging
 import datetime as dt
 from typing import Dict, Any, Optional
 
@@ -18,10 +20,13 @@ try:
 except Exception:
     requests = None
 
+log = logging.getLogger("stats_savant")
+
 SAVANT_BASE = "https://baseballsavant.mlb.com"
 TIMEOUT = float(os.environ.get("SAVANT_TIMEOUT", "20"))
 _CACHE: Dict[str, Any] = {}
-_CACHE_TTL = 7200  # 2 horas
+_CACHE_TTL = 7200
+_CACHE_MAX = 50
 
 MLB_TEAM_ABBR = {
     "new york yankees": "NYY", "ny yankees": "NYY", "yankees": "NYY",
@@ -44,7 +49,7 @@ MLB_TEAM_ABBR = {
     "tampa bay rays": "TB", "rays": "TB",
     "detroit tigers": "DET", "tigers": "DET",
     "kansas city royals": "KC", "royals": "KC",
-    "st. louis cardinals": "STL", "cardinals": "STL",
+    "st. louis cardinals": "STL", "st louis cardinals": "STL", "cardinals": "STL",
     "cincinnati reds": "CIN", "reds": "CIN",
     "pittsburgh pirates": "PIT", "pirates": "PIT",
     "colorado rockies": "COL", "rockies": "COL",
@@ -66,23 +71,30 @@ def _get_cached(key: str) -> Optional[Any]:
 
 def _set_cached(key: str, data: Any):
     _CACHE[key] = {"ts": time.time(), "data": data}
+    if len(_CACHE) > _CACHE_MAX:
+        viejo = sorted(_CACHE.items(), key=lambda x: x[1]["ts"])[0][0]
+        _CACHE.pop(viejo, None)
 
 
 def _abbr_equipo(nombre: str) -> Optional[str]:
     n = (nombre or "").strip().lower()
+    if not n:
+        return None
     if n in MLB_TEAM_ABBR:
         return MLB_TEAM_ABBR[n]
+    candidatos = []
     for full, abbr in MLB_TEAM_ABBR.items():
-        if n and (n in full or full in n):
-            return abbr
-    return None
+        if n in full or full in n:
+            candidatos.append((full, abbr))
+    if not candidatos:
+        return None
+    if len(candidatos) == 1:
+        return candidatos[0][1]
+    candidatos.sort(key=lambda x: abs(len(x[0]) - len(n)))
+    return candidatos[0][1]
 
 
 def obtener_leaderboard_bateo(year: Optional[int] = None) -> Dict[str, Dict[str, float]]:
-    """
-    Descarga el leaderboard custom de Savant (CSV) y agrega por equipo.
-    Retorna {abbr_equipo: {woba, xwoba, barrel_pct, hard_hit}}.
-    """
     if requests is None:
         return {}
     if year is None:
@@ -103,8 +115,10 @@ def obtener_leaderboard_bateo(year: Optional[int] = None) -> Dict[str, Dict[str,
     }
     try:
         r = requests.get(url, params=params, timeout=TIMEOUT,
-                          headers={"User-Agent": "KromoScore/1.0"})
-        if r.status_code != 200 or "text/csv" not in r.headers.get("content-type", ""):
+                         headers={"User-Agent": "KromoScore/1.0"})
+        content_type = (r.headers.get("content-type") or "").lower()
+        if r.status_code != 200 or "csv" not in content_type:
+            log.warning(f"⚠️ Savant respondió {r.status_code} (content-type={content_type})")
             _set_cached(cache_key, {})
             return {}
         reader = csv.DictReader(io.StringIO(r.text))
@@ -134,13 +148,13 @@ def obtener_leaderboard_bateo(year: Optional[int] = None) -> Dict[str, Dict[str,
                 resultado[team] = out
         _set_cached(cache_key, resultado)
         return resultado
-    except Exception:
+    except Exception as ex:
+        log.warning(f"⚠️ Savant leaderboard falló: {ex}")
         _set_cached(cache_key, {})
         return {}
 
 
 def obtener_stats_equipo_mlb(equipo: str, year: Optional[int] = None) -> Dict[str, Any]:
-    """Retorna stats avanzadas del equipo (wOBA, xwOBA, barrel%, hard_hit%)."""
     abbr = _abbr_equipo(equipo)
     if not abbr:
         return {}
@@ -149,7 +163,6 @@ def obtener_stats_equipo_mlb(equipo: str, year: Optional[int] = None) -> Dict[st
 
 
 def obtener_stats_partido_mlb(local: str, visitante: str, year: Optional[int] = None) -> Dict[str, Any]:
-    """Retorna stats avanzadas de ambos equipos + comparativa."""
     st_l = obtener_stats_equipo_mlb(local, year)
     st_v = obtener_stats_equipo_mlb(visitante, year)
     if not st_l and not st_v:
