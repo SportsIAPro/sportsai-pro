@@ -1,16 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.4
+KromoScore · backend/main.py · v7.5 (Sincronizado)
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
-- Ensemble selectivo: Gemini para todos, Groq solo para top 10 (compatible con seccion7_pronostico)
-- Calibración ECE por liga (ajusta probabilidades según historial)
-- Etiqueta determinista de probabilidad: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%)
-- Cálculo matemático real de EV% (edge_pct) y Kelly fraccionario (0.25x) -> stake_unidades (1-5)
-- Módulo "5 Picks del Día": 2 abiertos (con calculadora) + 3 bloqueados VIP
-- Blindaje real en backend: la Cuota Pick y justificación VIP solo viven en matches_vip
-- Tendencia 7d corregida (usa `fecha` YYYY-MM-DD en vez de `fecha_utc`)
-- Bandera unificada de autoaprendizaje (`leccion_hecha` y `leccion_registrada`)
-- Cap 84% estricto · NFL eliminado · Desbloqueo post-finalización
+- Blindaje real en backend: pick/cuota/justificación VIP solo en matches_vip (salvo 2 top5 abiertos)
+- historial_vip normalizado con campos compatibles con frontend y auditoría
+- Tendencia 7d por `fecha` (YYYY-MM-DD) · Cap 84% · Calibración ECE · EV% y Kelly 0.25x
 """
 import os
 import re
@@ -154,6 +148,7 @@ SCHEDULE_CACHE = {}
 ODDS_CACHE = {}
 APISPORTS_CACHE = {}
 PREV = {}
+VIP_CACHE = {}
 LECC = {}
 CUOTA_AGOTADA = False
 CONTADOR_IA_USADAS = 0
@@ -182,7 +177,6 @@ def _es_futbol(deporte, liga=""):
 
 
 def _etiqueta_confianza(prob_max):
-    """Regla única de confianza en todo KromoScore."""
     pm = float(prob_max or 0)
     if pm >= 70:
         return "ALTA"
@@ -197,7 +191,6 @@ def semaforo(pm):
 
 
 def _cuota_americana_a_decimal(cuota):
-    """Convierte cuota americana (+120 / -150) o decimal (1.85) a decimal."""
     if cuota is None or cuota == "":
         return None
     try:
@@ -217,10 +210,6 @@ def _cuota_americana_a_decimal(cuota):
 
 
 def calcular_ev_y_kelly(prob_pct, cuota_raw):
-    """
-    Calcula Valor Esperado (EV%) y Kelly Fraccionario (0.25x) real.
-    Retorna (edge_pct, stake_unidades, cuota_decimal) o (None, 1, None) si no hay cuota real.
-    """
     dec = _cuota_americana_a_decimal(cuota_raw)
     if not dec or prob_pct <= 0:
         return None, 1, None
@@ -231,7 +220,6 @@ def calcular_ev_y_kelly(prob_pct, cuota_raw):
     q = 1.0 - p
     kelly_full = (b * p - q) / b if b > 0 else 0.0
     kelly_frac = max(0.0, kelly_full * 0.25)
-    # Escala conservadora de unidades (1 a 5)
     if edge_pct <= 0:
         stake = 1
     elif kelly_frac >= 0.08:
@@ -568,7 +556,6 @@ def _norm_eq(nombre):
 
 
 def obtener_lvbp_mlb(fecha):
-    """Consulta LVBP desde MLB Stats API y enriquece con datos reales de fuentes.lvbp()."""
     tsdb_lvbp = []
     try:
         tsdb_lvbp = fuentes.lvbp(fecha) or []
@@ -620,7 +607,6 @@ def obtener_lvbp_mlb(fecha):
                         except Exception:
                             pass
 
-                    # Cruce con fuentes.lvbp() para no mandar datos vacíos a la IA
                     match_tsdb = None
                     nh, na = _norm_eq(nombre_h), _norm_eq(nombre_a)
                     for cand in tsdb_lvbp:
@@ -748,15 +734,10 @@ def _enriquecer_top_partidos(partidos):
 
 
 def _aplicar_reparto_fijo(partidos):
-    """
-    Reserva primero los cupos exactos de REPARTO_FIJO (garantizando cobertura multideporte)
-    y luego añade el resto ordenado por prioridad de liga hasta completar MAX_PARTIDOS_IA.
-    """
     hoy_str = datetime.now(VZLA).strftime("%Y-%m-%d")
     prioritarios = []
     vistos = set()
 
-    # 1. Reservar cupos duros de ligas top (solo partidos analizables de hoy no finalizados)
     for liga_nom, cupo in REPARTO_FIJO.items():
         candidatos_liga = [
             p for p in partidos
@@ -766,13 +747,11 @@ def _aplicar_reparto_fijo(partidos):
             and (not SOLO_HOY_IA or p.get("fecha") == hoy_str)
             and p.get("game_id") not in vistos
         ]
-        # Preferir los que ya tienen cuota real de mercado
         candidatos_liga.sort(key=lambda p: (0 if p.get("mercado_apuestas") else 1, p.get("game_id", "")))
         for p in candidatos_liga[:cupo]:
             prioritarios.append(p)
             vistos.add(p["game_id"])
 
-    # 2. Agregar el resto ordenado por prioridad de liga sin eliminar ningún evento
     restantes = [p for p in partidos if p.get("game_id") not in vistos]
     restantes.sort(key=lambda p: PRIORIDAD_LIGAS.get(p.get("league", ""), 99))
     return prioritarios + restantes
@@ -892,7 +871,9 @@ def cargar_previos():
     try:
         for d in db.collection("matches").where("fecha", "in", fechas).stream():
             PREV[d.id] = d.to_dict() or {}
-        log.info(f"📥 Precargados {len(PREV)} partidos previos de Firestore")
+        for d in db.collection("matches_vip").where("fecha", "in", fechas).stream():
+            VIP_CACHE[d.id] = d.to_dict() or {}
+        log.info(f"📥 Precargados {len(PREV)} partidos y {len(VIP_CACHE)} VIP de Firestore")
     except Exception as ex:
         log.warning(f"⚠️ No se pudieron precargar previos: {_censurar_secretos(ex)}")
 
@@ -1013,8 +994,6 @@ def validar_y_normalizar(a, deporte, liga=""):
     )
     p["prob_local"], p["prob_visitante"], p["prob_empate"] = pl, pv, pe
     pm = max(pl, pv, pe)
-
-    # Regla única determinista: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%)
     p["nivel_confianza"] = _etiqueta_confianza(pm)
 
     try:
@@ -1170,6 +1149,51 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
     PREV[partido["game_id"]] = doc
 
 
+def _sincronizar_historial_vip_doc(gid, m, veredicto, pick_prev="", mercado_prev="", linea_prev="", pron_full=None):
+    pron = pron_full or ((m.get("analisis") or {}).get("seccion7_pronostico") or {})
+    prob_l = float(m.get("prob_local", 0) or 0)
+    prob_v = float(m.get("prob_visitante", 0) or 0)
+    prob_e = float(m.get("prob_empate", 0) or 0)
+    prob_pick = float(m.get("prob_max", 0) or max(prob_l, prob_v, prob_e))
+    pick_txt = pick_prev or pron.get("pick_recomendado", "")
+    mercado_txt = mercado_prev or pron.get("mercado", "")
+    linea_txt = linea_prev or pron.get("linea_mercado", "")
+    just_txt = (pron.get("justificacion") or "")[:220]
+    marcador = f"{m.get('goles_local', '-')}-{m.get('goles_visitante', '-')}"
+
+    doc_hist_vip = {
+        "game_id": gid,
+        "match_id": gid,
+        "fecha": m.get("fecha", ""),
+        "sport": m.get("sport", ""),
+        "deporte": m.get("sport", ""),
+        "league": m.get("league", ""),
+        "liga": m.get("league", ""),
+        "home": m.get("home", ""),
+        "local": m.get("home", ""),
+        "away": m.get("away", ""),
+        "visitante": m.get("away", ""),
+        "goles_local": m.get("goles_local", "-"),
+        "goles_visitante": m.get("goles_visitante", "-"),
+        "pick": pick_txt,
+        "pick_recomendado": pick_txt,
+        "tipo_mercado": mercado_txt,
+        "linea_mercado": linea_txt,
+        "edge_pct": m.get("edge_pct"),
+        "cuota_mercado": m.get("cuota_mercado"),
+        "prob_max": prob_pick,
+        "prob_pick": prob_pick,
+        "confianza": _etiqueta_confianza(prob_pick),
+        "confianza_ensemble": m.get("confianza_ensemble", "media"),
+        "justificacion_vip": just_txt,
+        "resultado_ia": veredicto,
+        "marcador_real": marcador,
+        "marcador_estimado": pron.get("marcador_estimado", ""),
+        "fecha_finalizado": datetime.now(timezone.utc).isoformat(),
+    }
+    db.collection("historial_vip").document(gid).set(doc_hist_vip, merge=True)
+
+
 def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, game_id, partido):
     cambios = {k: v for k, v in base.items() if prev.get(k) != v}
     if veredicto and prev.get("resultado_ia") != veredicto:
@@ -1177,10 +1201,19 @@ def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, g
         cambios["acierto_tipo"] = acierto_tipo
     if cambios:
         prev.update(cambios)
-        cambios["actualizado_en"] = firestore.SERVER_TIMESTAMP
-        doc_ref.set(cambios, merge=True)
+        cambios_fs = dict(cambios, actualizado_en=firestore.SERVER_TIMESTAMP)
+        doc_ref.set(cambios_fs, merge=True)
         if es_vip_prev:
-            db.collection("matches_vip").document(game_id).set(cambios, merge=True)
+            db.collection("matches_vip").document(game_id).set(cambios_fs, merge=True)
+            VIP_CACHE.setdefault(game_id, {}).update(cambios)
+        if partido.get("estado") == "FINALIZADO" and prev.get("archivado"):
+            db.collection("historial").document(game_id).set({
+                "estado": "FINALIZADO",
+                "goles_local": partido["goles_local"],
+                "goles_visitante": partido["goles_visitante"],
+                "resultado_ia": prev.get("resultado_ia", veredicto),
+                "acierto_tipo": prev.get("acierto_tipo", acierto_tipo),
+            }, merge=True)
         log.info(f"🔄 {game_id} | {partido['estado']} ({partido['goles_local']}-{partido['goles_visitante']}) {veredicto}")
 
 
@@ -1225,9 +1258,13 @@ def procesar_y_guardar(partido, modo):
     tiene_vip_doc = False
 
     if es_vip_prev:
-        vip_snap = db.collection("matches_vip").document(game_id).get()
-        if vip_snap.exists:
-            vp = vip_snap.to_dict() or {}
+        vp = VIP_CACHE.get(game_id)
+        if vp is None:
+            vip_snap = db.collection("matches_vip").document(game_id).get()
+            if vip_snap.exists:
+                vp = vip_snap.to_dict() or {}
+                VIP_CACHE[game_id] = vp
+        if vp:
             tiene_vip_doc = bool(vp.get("analisis"))
             if not (prob_l or prob_v or prob_e) or not pick_prev:
                 prob_l, prob_v, prob_e = (float(vp.get(k, 0) or 0) for k in ("prob_local", "prob_visitante", "prob_empate"))
@@ -1253,28 +1290,23 @@ def procesar_y_guardar(partido, modo):
             pass
         if es_vip_prev and not gratis_prev:
             try:
-                pron_full = ((prev.get("analisis") or {}).get("seccion7_pronostico") or {})
-                db.collection("historial_vip").document(game_id).set({
-                    "match_id": game_id,
+                vp_full = VIP_CACHE.get(game_id) or {}
+                pron_full = ((vp_full.get("analisis") or prev.get("analisis") or {}).get("seccion7_pronostico") or {})
+                base_hist = {
+                    **prev,
+                    "estado": "FINALIZADO",
+                    "goles_local": partido["goles_local"],
+                    "goles_visitante": partido["goles_visitante"],
                     "fecha": partido["fecha"],
-                    "deporte": partido["sport"],
-                    "liga": partido["league"],
-                    "local": partido["home"]["nombre"],
-                    "visitante": partido["away"]["nombre"],
-                    "pick_recomendado": pick_prev,
-                    "tipo_mercado": mercado_prev,
-                    "linea_mercado": linea_prev,
-                    "edge_pct": prev.get("edge_pct"),
-                    "cuota_mercado": prev.get("cuota_mercado"),
-                    "prob_pick": max(prob_l, prob_v, prob_e),
-                    "confianza": _etiqueta_confianza(max(prob_l, prob_v, prob_e)),
-                    "confianza_ensemble": prev.get("confianza_ensemble", "media"),
-                    "justificacion_vip": (pron_full.get("justificacion") or "")[:220],
-                    "resultado_ia": veredicto,
-                    "marcador_real": f"{partido['goles_local']}-{partido['goles_visitante']}",
-                    "marcador_estimado": pron_full.get("marcador_estimado", ""),
-                    "fecha_finalizado": datetime.now(timezone.utc).isoformat(),
-                }, merge=True)
+                    "home": partido["home"]["nombre"],
+                    "away": partido["away"]["nombre"],
+                    "sport": partido["sport"],
+                    "league": partido["league"],
+                }
+                _sincronizar_historial_vip_doc(
+                    game_id, base_hist, veredicto,
+                    pick_prev=pick_prev, mercado_prev=mercado_prev, linea_prev=linea_prev, pron_full=pron_full
+                )
             except Exception:
                 pass
 
@@ -1325,7 +1357,6 @@ def procesar_y_guardar(partido, modo):
     prob_l, prob_v, prob_e = float(p["prob_local"]), float(p["prob_visitante"]), float(p["prob_empate"])
     pm = max(prob_l, prob_v, prob_e)
 
-    # Calibración ECE por liga
     try:
         cal_liga = C.obtener_calibracion_para_liga(db, partido["league"])
         if cal_liga and cal_liga.get("confiable"):
@@ -1340,8 +1371,6 @@ def procesar_y_guardar(partido, modo):
     p["nivel_confianza"] = conf
     es_vip = conf == "ALTA" or pm >= UMBRAL_VIP
 
-    # EV% y Kelly fraccionario (0.25x) SOLO cuando el mercado recomendado es "Ganador" (Moneyline)
-    # para no mezclar probabilidad de ganar con cuotas de Totales, BTTS o Hándicap.
     mercado_rec = p.get("mercado") or "Ganador"
     if mercado_rec == "Ganador":
         mercado_info = partido.get("mercado_apuestas") or {}
@@ -1392,11 +1421,13 @@ def procesar_y_guardar(partido, modo):
     if es_vip and not gratis_prev:
         doc_ref.set(datos_publicos)
         db.collection("matches_vip").document(game_id).set(datos_completos)
+        VIP_CACHE[game_id] = {k: v for k, v in datos_completos.items() if k != "actualizado_en"}
         log.info(f"👑 VIP {game_id} ({pm}% · {conf} | EV={edge_pct})")
     else:
         doc_ref.set(datos_completos)
         if es_vip_prev and not es_vip:
             db.collection("matches_vip").document(game_id).delete()
+            VIP_CACHE.pop(game_id, None)
         log.info(f"💾 ABIERTO {game_id} ({pm}% · {conf})")
 
     PREV[game_id] = {
@@ -1423,11 +1454,6 @@ def _indice_certeza(d):
 
 
 def construir_top5_picks(fecha):
-    """
-    Selecciona los 5 mejores picks del día (multideporte):
-    - 2 abiertos (pick_gratis=True, con pick y calculadora en abierto)
-    - 3 bloqueados VIP (sin pick/cuota/justificación en la colección pública `matches`)
-    """
     docs_vip = [d.to_dict() for d in db.collection("matches_vip").where("fecha", "==", fecha).stream()]
     docs_vip = [d for d in docs_vip if d.get("analisis") and float(d.get("prob_max", 0) or 0) >= UMBRAL_VIP]
     ordenados = sorted(docs_vip, key=_indice_certeza, reverse=True)[:MAX_TOP5_PICKS]
@@ -1577,7 +1603,6 @@ def construir_parlay(fecha):
 
 
 def calcular_tendencia_7d():
-    """CORREGIDO: Usa el campo real `fecha` (YYYY-MM-DD) de matches/historial."""
     try:
         hoy = datetime.now(VZLA).date()
         fechas = [(hoy - timedelta(days=6 - i)).strftime("%Y-%m-%d") for i in range(7)]
@@ -1658,15 +1683,19 @@ def archivar_finalizados():
     for gid, m in list(PREV.items()):
         if m.get("estado") != "FINALIZADO" or m.get("archivado"):
             continue
+        vp = VIP_CACHE.get(gid) or {}
         pick = str(((m.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
         if not pick and m.get("es_vip"):
-            try:
-                vip_snap = db.collection("matches_vip").document(gid).get()
-                if vip_snap.exists:
-                    vp = vip_snap.to_dict() or {}
-                    pick = str(((vp.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
-            except Exception:
-                pass
+            if not vp:
+                try:
+                    vip_snap = db.collection("matches_vip").document(gid).get()
+                    if vip_snap.exists:
+                        vp = vip_snap.to_dict() or {}
+                        VIP_CACHE[gid] = vp
+                except Exception:
+                    pass
+            pick = str(((vp.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
+
         db.collection("historial").document(gid).set({
             "game_id": gid,
             "fecha": m.get("fecha", ""),
@@ -1690,6 +1719,17 @@ def archivar_finalizados():
             "resultado_ia": m.get("resultado_ia", ""),
             "acierto_tipo": m.get("acierto_tipo", "GANADOR"),
         }, merge=True)
+
+        if m.get("es_vip") and not m.get("pick_gratis") and m.get("resultado_ia") in ("ACIERTO", "FALLO"):
+            pron_full = ((vp.get("analisis") or m.get("analisis") or {}).get("seccion7_pronostico") or {})
+            _sincronizar_historial_vip_doc(
+                gid, {**m, **vp}, m.get("resultado_ia", ""),
+                pick_prev=pick,
+                mercado_prev=pron_full.get("mercado", ""),
+                linea_prev=pron_full.get("linea_mercado", ""),
+                pron_full=pron_full,
+            )
+
         db.collection("matches").document(gid).set({"archivado": True}, merge=True)
         m["archivado"] = True
         n += 1
@@ -1775,7 +1815,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.4 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.5 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.error("Sin eventos: abortando para NO publicar datos vacíos")
