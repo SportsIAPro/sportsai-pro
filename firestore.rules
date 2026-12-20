@@ -1,11 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ===== Públicas (lectura abierta) =====
     match /matches/{doc} {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /snapshorts/{doc} {
       allow read: if true;
       allow write: if false;
     }
@@ -13,16 +10,18 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
-    match /Parlay_vip/{doc} {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /parlays_vip/{doc} {
+    match /snapshots/tendencia_7d {
       allow read: if true;
       allow write: if false;
     }
     match /historial_vip/{doc} {
       allow read: if true;
+      allow write: if false;
+    }
+
+    // ===== Privadas (solo Admin SDK bypassa reglas) =====
+    match /parlays_vip/{doc} {
+      allow read: if false;
       allow write: if false;
     }
     match /matches_vip/{doc} {
