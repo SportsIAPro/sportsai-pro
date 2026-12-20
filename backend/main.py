@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.5 (Sincronizado)
+KromoScore · backend/main.py · v7.6 (Sincronizado)
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
+- --modo vivo arranca sin exigir GEMINI_API_KEY (evita fallo en workflows sin IA)
 - Blindaje real en backend: pick/cuota/justificación VIP solo en matches_vip (salvo 2 top5 abiertos)
 - historial_vip normalizado con campos compatibles con frontend y auditoría
 - Tendencia 7d por `fecha` (YYYY-MM-DD) · Cap 84% · Calibración ECE · EV% y Kelly 0.25x
@@ -11,6 +12,7 @@ import re
 import sys
 import json
 import time
+import math
 import logging
 import argparse
 from datetime import datetime, timezone, timedelta
@@ -52,11 +54,11 @@ log = logging.getLogger("main")
 SCHEMA_VERSION = 8
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
-MAX_PARTIDOS_IA = int(os.environ.get("MAX_PARTIDOS_IA", "28"))
+MAX_PARTIDOS_IA = max(0, int(os.environ.get("MAX_PARTIDOS_IA", "28")))
 SOLO_HOY_IA = (os.environ.get("SOLO_HOY_IA", "1").strip() == "1")
-MAX_REINTENTOS = int(os.environ.get("MAX_REINTENTOS", "2"))
-PAUSA_ENTRE_IA = float(os.environ.get("PAUSA_ENTRE_IA", "6.5"))
-MAX_GRATIS_POR_DIA = int(os.environ.get("MAX_GRATIS_POR_DIA", "2"))
+MAX_REINTENTOS = max(1, int(os.environ.get("MAX_REINTENTOS", "2")))
+PAUSA_ENTRE_IA = max(0.0, float(os.environ.get("PAUSA_ENTRE_IA", "6.5")))
+MAX_GRATIS_POR_DIA = max(0, int(os.environ.get("MAX_GRATIS_POR_DIA", "2")))
 MAX_TOP5_PICKS = 5
 UMBRAL_GRATIS = float(os.environ.get("UMBRAL_GRATIS", "70"))
 UMBRAL_VIP = float(os.environ.get("UMBRAL_VIP", "68"))
@@ -65,7 +67,7 @@ CAP_PROB_MAX = 84
 
 ODDS_API_KEY = (os.environ.get("ODDS_API_KEY") or "").strip()
 APISPORTS_KEY = (os.environ.get("APISPORTS_KEY") or "").strip()
-MAX_ENRIQUECIMIENTO_TOP = int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "10"))
+MAX_ENRIQUECIMIENTO_TOP = max(0, int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "10")))
 
 REPARTO_FIJO = {
     "LVBP · Venezuela": 2,
@@ -129,6 +131,8 @@ if not raw_creds:
     raise RuntimeError("Falta FIREBASE_CREDENTIALS_JSON en variables de entorno")
 
 info = json.loads(raw_creds)
+if not isinstance(info, dict):
+    raise RuntimeError("FIREBASE_CREDENTIALS_JSON debe ser un objeto JSON")
 if isinstance(info.get("private_key"), str):
     info["private_key"] = info["private_key"].replace("\\n", "\n")
 if not firebase_admin._apps:
@@ -137,11 +141,11 @@ db = firestore.client()
 log.info("✅ Conectado a Firebase")
 
 api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-if not api_key:
-    raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno")
-
-client = genai.Client(api_key=api_key)
-log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA}, max_ia={MAX_PARTIDOS_IA}, solo_hoy={SOLO_HOY_IA})")
+client = genai.Client(api_key=api_key) if api_key else None
+if client:
+    log.info(f"✅ Conectado a Gemini IA (modelo={MODELO_IA}, max_ia={MAX_PARTIDOS_IA}, solo_hoy={SOLO_HOY_IA})")
+else:
+    log.warning("⚠️ GEMINI_API_KEY no configurada (solo --modo vivo o fallback Groq)")
 
 LESIONES_CACHE = {}
 SCHEDULE_CACHE = {}
@@ -196,7 +200,7 @@ def _cuota_americana_a_decimal(cuota):
     try:
         s = str(cuota).strip().upper().replace("EV", "+100").replace("EVEN", "+100")
         v = float(s)
-        if v == 0:
+        if math.isnan(v) or math.isinf(v) or v == 0:
             return None
         if 1.01 <= v <= 15.0 and not s.startswith(("+", "-")):
             return round(v, 3)
@@ -485,7 +489,7 @@ def lesiones_liga(ruta):
     try:
         resp = SESSION.get(f"{ESPN_BASE}{ruta}/injuries", timeout=15)
         if resp.ok:
-            data = resp.json()
+            data = resp.json() or {}
             for team in data.get("injuries", []):
                 items = []
                 for inj in team.get("injuries", [])[:8]:
@@ -775,7 +779,7 @@ def obtener_partidos():
                 if not resp.ok:
                     log.warning(f"⚠️ HTTP {resp.status_code} en {nombre_liga} ({fecha_consulta})")
                     continue
-                data = resp.json()
+                data = resp.json() or {}
                 debe_analizar_dia = analizar and (not SOLO_HOY_IA or fecha_consulta == hoy_str)
                 lesiones = lesiones_liga(ruta) if debe_analizar_dia else {}
                 for e in data.get("events", []):
@@ -981,7 +985,8 @@ def validar_y_normalizar(a, deporte, liga=""):
 
     def num(v):
         try:
-            return float(v)
+            f = float(v)
+            return 0.0 if (math.isnan(f) or math.isinf(f)) else f
         except (TypeError, ValueError):
             return 0.0
 
@@ -1016,7 +1021,8 @@ def validar_y_normalizar(a, deporte, liga=""):
 def texto_lecciones(liga):
     if liga not in LECC:
         try:
-            snap = db.collection("lecciones_liga").document(liga.replace("/", "-")).get()
+            doc_id = re.sub(r"[^A-Za-z0-9_.-]", "-", str(liga or ""))[:100]
+            snap = db.collection("lecciones_liga").document(doc_id).get()
             LECC[liga] = (snap.to_dict() or {}).get("lecciones", []) if snap.exists else []
         except Exception:
             LECC[liga] = []
@@ -1072,6 +1078,14 @@ def analizar_partido(partido, usar_ensemble=False):
                 CUOTA_AGOTADA = True
                 raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
             log.warning(f"⚠️ Ensemble falló {partido['game_id']}: {_censurar_secretos(e)}")
+
+    if client is None:
+        resp_fb, conf_fb = _fallback_groq(prompt, partido)
+        if resp_fb:
+            analisis = validar_y_normalizar(resp_fb, partido["sport"], partido.get("league", ""))
+            log.info(f"✅ FALLBACK GROQ OK {partido['game_id']} · confianza={conf_fb}")
+            return analisis, conf_fb
+        raise RuntimeError("Falta GEMINI_API_KEY y fallback Groq no disponible")
 
     config = types.GenerateContentConfig(response_mime_type="application/json")
     for intento in range(1, MAX_REINTENTOS + 1):
@@ -1241,11 +1255,11 @@ def procesar_y_guardar(partido, modo):
         "hora": partido["hora"],
     }
 
-    if partido.get("solo_marcador"):
+    if partido.get("solo_marcador") or modo == "vivo":
         if existe:
             aplicar_cambios(doc_ref, prev, base, "", "GANADOR", False, game_id, partido)
         else:
-            guardar_minimo(partido, schema=SCHEMA_VERSION)
+            guardar_minimo(partido, schema=SCHEMA_VERSION if partido.get("solo_marcador") else 0)
         return False
 
     prob_l = float(prev.get("prob_local", 0) or 0)
@@ -1331,9 +1345,6 @@ def procesar_y_guardar(partido, modo):
     else:
         if partido["estado"] == "FINALIZADO":
             guardar_minimo(partido, schema=SCHEMA_VERSION)
-            return False
-        if modo == "vivo":
-            guardar_minimo(partido, schema=0)
             return False
 
     if CUOTA_AGOTADA or MAX_PARTIDOS_IA == 0:
@@ -1663,7 +1674,7 @@ def registrar_lecciones_fallos():
         por_liga.setdefault(liga, []).append((gid, regla))
 
     for liga, items in por_liga.items():
-        doc_id = liga.replace("/", "-")
+        doc_id = re.sub(r"[^A-Za-z0-9_.-]", "-", str(liga))[:100]
         ref = db.collection("lecciones_liga").document(doc_id)
         snap = ref.get()
         actuales = list((snap.to_dict() or {}).get("lecciones", [])) if snap.exists else []
@@ -1815,7 +1826,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.5 · modo={args.modo}")
+    if args.modo == "full" and client is None and not (os.environ.get("GROQ_API_KEY") or "").strip():
+        raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
+    log.info(f"🚀 KromoScore v7.6 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.error("Sin eventos: abortando para NO publicar datos vacíos")
