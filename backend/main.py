@@ -748,8 +748,34 @@ def _enriquecer_top_partidos(partidos):
 
 
 def _aplicar_reparto_fijo(partidos):
-    """Prioriza las ligas top en el orden de procesamiento sin eliminar el resto."""
-    return sorted(partidos, key=lambda p: PRIORIDAD_LIGAS.get(p.get("league", ""), 99))
+    """
+    Reserva primero los cupos exactos de REPARTO_FIJO (garantizando cobertura multideporte)
+    y luego añade el resto ordenado por prioridad de liga hasta completar MAX_PARTIDOS_IA.
+    """
+    hoy_str = datetime.now(VZLA).strftime("%Y-%m-%d")
+    prioritarios = []
+    vistos = set()
+
+    # 1. Reservar cupos duros de ligas top (solo partidos analizables de hoy no finalizados)
+    for liga_nom, cupo in REPARTO_FIJO.items():
+        candidatos_liga = [
+            p for p in partidos
+            if p.get("league") == liga_nom
+            and not p.get("solo_marcador")
+            and p.get("estado") != "FINALIZADO"
+            and (not SOLO_HOY_IA or p.get("fecha") == hoy_str)
+            and p.get("game_id") not in vistos
+        ]
+        # Preferir los que ya tienen cuota real de mercado
+        candidatos_liga.sort(key=lambda p: (0 if p.get("mercado_apuestas") else 1, p.get("game_id", "")))
+        for p in candidatos_liga[:cupo]:
+            prioritarios.append(p)
+            vistos.add(p["game_id"])
+
+    # 2. Agregar el resto ordenado por prioridad de liga sin eliminar ningún evento
+    restantes = [p for p in partidos if p.get("game_id") not in vistos]
+    restantes.sort(key=lambda p: PRIORIDAD_LIGAS.get(p.get("league", ""), 99))
+    return prioritarios + restantes
 
 
 def obtener_partidos():
@@ -1314,11 +1340,17 @@ def procesar_y_guardar(partido, modo):
     p["nivel_confianza"] = conf
     es_vip = conf == "ALTA" or pm >= UMBRAL_VIP
 
-    # EV% y Kelly fraccionario (0.25x) real si hay cuota de mercado
-    mercado_info = partido.get("mercado_apuestas") or {}
-    cuota_raw = mercado_info.get("moneyline_local") if prob_l >= prob_v else mercado_info.get("moneyline_visitante")
-    edge_pct, stake_kelly, cuota_dec = calcular_ev_y_kelly(pm, cuota_raw)
-    stake_final = stake_kelly if cuota_dec else p.get("stake_unidades", 1)
+    # EV% y Kelly fraccionario (0.25x) SOLO cuando el mercado recomendado es "Ganador" (Moneyline)
+    # para no mezclar probabilidad de ganar con cuotas de Totales, BTTS o Hándicap.
+    mercado_rec = p.get("mercado") or "Ganador"
+    if mercado_rec == "Ganador":
+        mercado_info = partido.get("mercado_apuestas") or {}
+        cuota_raw = mercado_info.get("moneyline_local") if prob_l >= prob_v else mercado_info.get("moneyline_visitante")
+        edge_pct, stake_kelly, cuota_dec = calcular_ev_y_kelly(pm, cuota_raw)
+        stake_final = stake_kelly if cuota_dec else p.get("stake_unidades", 1)
+    else:
+        edge_pct, cuota_dec = None, None
+        stake_final = p.get("stake_unidades", 1)
 
     datos_publicos = {
         "game_id": game_id,
