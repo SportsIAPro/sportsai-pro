@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Stats avanzadas NBA desde stats.nba.com · v2.0
-- ORtg, DRtg, NetRtg, Pace, eFG%, TS%, PIE
-- Headers especiales requeridos (x-nba-stats-origin, x-nba-stats-token)
-- Caché en memoria + fallback silencioso
-- Solo se llama para top 10 partidos (desde main.py)
-- v2.0: temporada dinámica + _team_id() con desempate + logging + caché LRU
+KromoScore - Stats avanzadas NBA desde stats.nba.com · v2.1
+- Conserva ORtg, DRtg, NetRtg, Pace, eFG%, TS%, PIE, AST_Ratio, REB_Pct,
+  temporada dinámica, _team_id() con desempate y caché LRU.
+- Agrega cierre limpio de sesión, validación de temporada y guardia contra NaN/inf.
 """
 import os
+import re
 import time
+import math
 import logging
 from datetime import datetime
 from typing import Dict, Any, Optional
@@ -31,10 +31,11 @@ NBA_HEADERS = {
 }
 
 NBA_BASE = "https://stats.nba.com/stats"
-TIMEOUT = float(os.environ.get("NBA_TIMEOUT", "12"))
+TIMEOUT = max(3.0, float(os.environ.get("NBA_TIMEOUT", "12")))
 _CACHE: Dict[str, Any] = {}
 _CACHE_TTL = 3600
 _CACHE_MAX = 200
+_SEASON_RE = re.compile(r"^\d{4}-\d{2}$")
 
 NBA_TEAM_IDS = {
     "atlanta hawks": 1610612737, "boston celtics": 1610612738, "brooklyn nets": 1610612751,
@@ -78,10 +79,7 @@ def _team_id(equipo: str) -> Optional[int]:
         return None
     if eq in NBA_TEAM_IDS:
         return NBA_TEAM_IDS[eq]
-    candidatos = []
-    for nombre, tid in NBA_TEAM_IDS.items():
-        if eq in nombre or nombre in eq:
-            candidatos.append((nombre, tid))
+    candidatos = [(nombre, tid) for nombre, tid in NBA_TEAM_IDS.items() if eq in nombre or nombre in eq]
     if not candidatos:
         return None
     if len(candidatos) == 1:
@@ -90,16 +88,25 @@ def _team_id(equipo: str) -> Optional[int]:
     return candidatos[0][1]
 
 
+def _num_finito(val: Any) -> Optional[float]:
+    try:
+        f = float(val)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except Exception:
+        return None
+
+
 def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
     if requests is None:
         return {}
     tid = _team_id(equipo)
     if not tid:
         return {}
-    if not season:
-        season = _temporada_actual()
+    season_clean = (season or "").strip()
+    if not _SEASON_RE.match(season_clean):
+        season_clean = _temporada_actual()
 
-    cache_key = f"nba_team_{tid}_{season}"
+    cache_key = f"nba_team_{tid}_{season_clean}"
     cached = _get_cached(cache_key)
     if cached is not None:
         return cached
@@ -107,7 +114,7 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
     url = f"{NBA_BASE}/teamdashboardbygeneralsplits"
     params = {
         "TeamID": tid,
-        "Season": season,
+        "Season": season_clean,
         "SeasonType": "Regular Season",
         "MeasureType": "Advanced",
         "PerMode": "PerGame",
@@ -129,12 +136,13 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
         "RestDays": "0",
     }
     try:
-        r = requests.get(url, params=params, headers=NBA_HEADERS, timeout=TIMEOUT)
+        with requests.Session() as s:
+            r = s.get(url, params=params, headers=NBA_HEADERS, timeout=TIMEOUT)
         if r.status_code != 200:
             log.warning(f"⚠️ NBA Stats {equipo} respondió {r.status_code}")
             _set_cached(cache_key, {})
             return {}
-        data = r.json()
+        data = r.json() or {}
         rs = data.get("resultSets", [])
         if not rs:
             _set_cached(cache_key, {})
@@ -144,8 +152,7 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
         if not rows:
             _set_cached(cache_key, {})
             return {}
-        row = rows[0]
-        d = dict(zip(headers, row))
+        d = dict(zip(headers, rows[0]))
         result = {
             "ORtg": d.get("OFF_RATING"),
             "DRtg": d.get("DEF_RATING"),
@@ -167,19 +174,19 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
 
 
 def obtener_stats_partido(local: str, visitante: str, season: str = "") -> Dict[str, Any]:
-    if not season:
-        season = _temporada_actual()
-    st_l = obtener_stats_equipo(local, season)
-    st_v = obtener_stats_equipo(visitante, season)
+    season_clean = (season or "").strip()
+    if not _SEASON_RE.match(season_clean):
+        season_clean = _temporada_actual()
+    st_l = obtener_stats_equipo(local, season_clean)
+    st_v = obtener_stats_equipo(visitante, season_clean)
     if not st_l and not st_v:
         return {}
     comparativa = {}
     for k in ("ORtg", "DRtg", "Pace", "eFG", "TS"):
-        if k in st_l and k in st_v:
-            try:
-                comparativa[k] = round(float(st_l[k]) - float(st_v[k]), 2)
-            except Exception:
-                pass
+        fl = _num_finito(st_l.get(k)) if k in st_l else None
+        fv = _num_finito(st_v.get(k)) if k in st_v else None
+        if fl is not None and fv is not None:
+            comparativa[k] = round(fl - fv, 2)
     return {
         "local": st_l,
         "visitante": st_v,
