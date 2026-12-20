@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.2
-- Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP + Gemini 3.5 Flash Lite
+KromoScore · backend/main.py · v7.3
+- Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API) + Gemini 3.5 Flash Lite
+- LVBP ahora se obtiene desde MLB Stats API (sportId=17, leagueId=135) — sin API Key, JSON directo
 - Ensemble selectivo: Gemini para todos, Groq solo para top 10 (confianza alta/media/baja)
 - Calibración ECE por liga (ajusta probabilidades según historial)
 - Stats avanzadas: NBA (ORtg/DRtg/Pace), MLB (Savant wOBA/xwOBA), Fútbol (FBref xG, best-effort)
@@ -82,13 +83,13 @@ APISPORTS_KEY = (os.environ.get("APISPORTS_KEY") or "").strip()
 MAX_ENRIQUECIMIENTO_TOP = int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "10"))
 
 REPARTO_FIJO = {
-    "LVBP": 4,
+    "LVBP": 2,
     "MLB": 5,
-    "Champions League": 3,
+    "Champions League": 4,
     "Premier League": 4,
     "La Liga": 4,
     "NBA": 4,
-    "NHL": 2,
+    "NHL": 3,
 }
 
 PRIORIDAD_LIGAS = {
@@ -620,6 +621,77 @@ def _enriquecer_top_partidos(partidos):
     return partidos
 
 
+def obtener_lvbp_mlb(fecha):
+    """Consulta LVBP desde MLB Stats API (sportId=17, leagueId=135)."""
+    try:
+        url = "https://statsapi.mlb.com/api/v1/schedule"
+        params = {
+            "sportId": 17,
+            "leagueId": 135,
+            "date": fecha,
+            "hydrate": "team,linescore,probablePitcher",
+        }
+        r = SESSION.get(url, params=params, timeout=15)
+        if not r.ok:
+            log.warning(f"⚠️ MLB Stats API LVBP respondió {r.status_code}")
+            return []
+        data = r.json() or {}
+        partidos = []
+        for fecha_obj in data.get("dates", []):
+            for game in fecha_obj.get("games", []):
+                try:
+                    home = game.get("teams", {}).get("home", {})
+                    away = game.get("teams", {}).get("away", {})
+                    team_h = home.get("team", {})
+                    team_a = away.get("team", {})
+                    nombre_h = team_h.get("name", "Local")
+                    nombre_a = team_a.get("name", "Visitante")
+                    game_id = f"LVBP_{game.get('gamePk', 'x')}"
+                    estado_raw = (game.get("status") or {}).get("detailedState", "")
+                    if "Final" in estado_raw or "Finalizado" in estado_raw:
+                        estado = "FINALIZADO"
+                    elif "In Progress" in estado_raw or "En curso" in estado_raw:
+                        estado = "EN VIVO"
+                    else:
+                        estado = "PROGRAMADO"
+                    goles_h = home.get("score", "-")
+                    goles_a = away.get("score", "-")
+                    hora_iso = game.get("gameDate", "")
+                    hora_vzla = "TBD"
+                    fecha_evento = fecha
+                    if hora_iso:
+                        try:
+                            dt_utc = datetime.fromisoformat(hora_iso.replace("Z", "+00:00"))
+                            hora_vzla = dt_utc.astimezone(VZLA).strftime("%I:%M %p")
+                            fecha_evento = dt_utc.astimezone(VZLA).strftime("%Y-%m-%d")
+                        except Exception:
+                            pass
+                    partidos.append({
+                        "sport": "LVBP",
+                        "league": "LVBP · Venezuela",
+                        "game_id": game_id,
+                        "solo_marcador": False,
+                        "home": {"nombre": nombre_h, "escudo": ""},
+                        "away": {"nombre": nombre_a, "escudo": ""},
+                        "goles_local": goles_h,
+                        "goles_visitante": goles_a,
+                        "estado": estado,
+                        "minuto": estado_raw,
+                        "hora": hora_vzla,
+                        "fecha": fecha_evento,
+                        "venue": (game.get("venue") or {}).get("name", "Estadio LVBP"),
+                        "datos_local": {},
+                        "datos_visitante": {},
+                        "h2h_reciente": [],
+                    })
+                except Exception as ex:
+                    log.warning(f"⚠️ LVBP juego saltado: {ex}")
+        return partidos
+    except Exception as ex:
+        log.warning(f"⚠️ MLB Stats API LVBP no disponible: {ex}")
+        return []
+
+
 def obtener_partidos():
     hoy = datetime.now(VZLA)
     hoy_str = hoy.strftime("%Y-%m-%d")
@@ -712,7 +784,7 @@ def obtener_partidos():
                 log.error(f"❌ Error {nombre_liga}: {_censurar_secretos(ex)}")
 
         try:
-            for lv in fuentes.obtener("LVBP", fecha_consulta):
+            for lv in obtener_lvbp_mlb(fecha_consulta):
                 if lv["game_id"] in vistos:
                     continue
                 vistos.add(lv["game_id"])
@@ -720,7 +792,7 @@ def obtener_partidos():
                     lv["solo_marcador"] = True
                 partidos.append(lv)
         except Exception as ex:
-            log.warning(f"⚠️ LVBP no disponible: {_censurar_secretos(ex)}")
+            log.warning(f"⚠️ LVBP MLB Stats API no disponible: {_censurar_secretos(ex)}")
 
     partidos = _aplicar_reparto_fijo(partidos)
     partidos = _enriquecer_top_partidos(partidos)
@@ -730,7 +802,7 @@ def obtener_partidos():
 
 def _aplicar_reparto_fijo(partidos):
     """
-    v7.2: Ya NO degrada los partidos que no entran en REPARTO_FIJO.
+    v7.3: Ya NO degrada los partidos que no entran en REPARTO_FIJO.
     Solo asegura que los partidos de las ligas top estén presentes.
     La degradación a solo_marcador la hace _enriquecer_top_partidos() (solo los que no entran en MAX_PARTIDOS_IA).
     """
@@ -1609,7 +1681,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modo", choices=["full", "vivo"], default="full")
     args = parser.parse_args()
-    log.info(f"🚀 KromoScore v7.2 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.3 · modo={args.modo}")
     partidos = obtener_partidos()
     total_eventos = len(partidos)
     if total_eventos == 0:
