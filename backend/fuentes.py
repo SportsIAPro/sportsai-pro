@@ -1,8 +1,11 @@
+# -*- coding: utf-8 -*-
 """
-KromoScore · backend/fuentes.py · v2.2
-- Fallback legacy de LVBP (TheSportsDB) + parse_fecha_tsdb().
-- Cálculo cronológico estricto sin fuga de datos futuros.
-- Conversión exacta UTC -> VZLA (-4) y JSON ultra-compacto sin claves vacías.
+KromoScore · backend/fuentes.py · v2.3
+- Restaura _es_lvbp_texto() y las variables explícitas (pond_favor, pond_contra,
+  prom_loc_favor, prom_loc_contra, prom_vis_favor, prom_vis_contra) de v2.1.
+- Mantiene parse_fecha_tsdb(), cascada de temporadas, cálculo cronológico estricto
+  sin fuga de datos futuros, conversión UTC -> VZLA (-4) y params= en requests.
+- Fallback legacy de LVBP (TheSportsDB) sincronizado con main.py v7.5 y prompts.py v5.7.
 """
 import logging
 import re
@@ -19,6 +22,7 @@ _CACHE_TEMPORADAS = {}
 
 
 def parse_fecha_tsdb(fecha_str):
+    """Parsea una fecha de TheSportsDB (YYYY-MM-DD o ISO) a datetime UTC aware."""
     if not fecha_str:
         return None
     try:
@@ -31,6 +35,16 @@ def parse_fecha_tsdb(fecha_str):
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except Exception:
         return None
+
+
+def _es_lvbp_texto(txt):
+    """Detecta si un texto corresponde a LVBP o a equipos/regiones de Venezuela."""
+    t = (txt or "").lower()
+    return any(k in t for k in (
+        "lvbp", "venezuel", "caracas", "magallanes", "cardenales",
+        "tiburones", "caribes", "aguilas", "águilas", "tigres",
+        "bravos", "lara", "zulia", "aragua", "margarita", "anzoategui", "anzoátegui"
+    ))
 
 
 def _temporada_lvbp(fecha_str=None):
@@ -251,7 +265,9 @@ def _promedio_ponderado(u5, cf, cc, jj):
     contra5 = sum(x["en_contra"] for x in u5) / n5
     favor_temp = cf / jj
     contra_temp = cc / jj
-    return round(0.60 * favor5 + 0.40 * favor_temp, 2), round(0.60 * contra5 + 0.40 * contra_temp, 2)
+    favor_pond = round(0.60 * favor5 + 0.40 * favor_temp, 2)
+    contra_pond = round(0.60 * contra5 + 0.40 * contra_temp, 2)
+    return favor_pond, contra_pond
 
 
 def lvbp(fecha):
@@ -260,6 +276,7 @@ def lvbp(fecha):
         return []
 
     hist_stats, previos = _resumen_historico_hasta(finalizados, fecha)
+
     out = []
     for e in eventos:
         est, min_txt = _estado_tsdb(e)
@@ -273,6 +290,7 @@ def lvbp(fecha):
 
         gl = "-" if est == "PROGRAMADO" else int(e.get("intHomeScore") or 0)
         gv = "-" if est == "PROGRAMADO" else int(e.get("intAwayScore") or 0)
+
         escudo_h = tabla.get(h, {}).get("strTeamBadge", "") or e.get("strHomeTeamBadge", "")
         escudo_a = tabla.get(a, {}).get("strTeamBadge", "") or e.get("strAwayTeamBadge", "")
 
@@ -297,8 +315,14 @@ def lvbp(fecha):
             total_carreras = round((st["cf"] + st["cc"]) / jj, 2) if jj else None
             descanso = _dias_descanso(st.get("ultima_fecha", ""), fecha) if st.get("ultima_fecha") else None
             pond = _promedio_ponderado(u5, st["cf"], st["cc"], jj)
+            pond_favor = pond[0] if pond else None
+            pond_contra = pond[1] if pond else None
             loc_jj = st.get("loc_g", 0) + st.get("loc_p", 0)
             vis_jj = st.get("vis_g", 0) + st.get("vis_p", 0)
+            prom_loc_favor = round(st.get("loc_cf", 0) / loc_jj, 2) if loc_jj else None
+            prom_loc_contra = round(st.get("loc_cc", 0) / loc_jj, 2) if loc_jj else None
+            prom_vis_favor = round(st.get("vis_cf", 0) / vis_jj, 2) if vis_jj else None
+            prom_vis_contra = round(st.get("vis_cc", 0) / vis_jj, 2) if vis_jj else None
 
             stats_dest = {}
             if t or jj:
@@ -326,8 +350,8 @@ def lvbp(fecha):
                 "n_muestra": jj,
                 "promedio_ponderado_reciente": {
                     k: v for k, v in {
-                        "a_favor_pond": pond[0] if pond else None,
-                        "en_contra_pond": pond[1] if pond else None,
+                        "a_favor_pond": pond_favor,
+                        "en_contra_pond": pond_contra,
                     }.items() if v is not None
                 },
                 "promedios_reales": {
@@ -339,10 +363,10 @@ def lvbp(fecha):
                 },
                 "splits": {
                     k: v for k, v in {
-                        "prom_local_favor": round(st.get("loc_cf", 0) / loc_jj, 2) if loc_jj else None,
-                        "prom_local_contra": round(st.get("loc_cc", 0) / loc_jj, 2) if loc_jj else None,
-                        "prom_visita_favor": round(st.get("vis_cf", 0) / vis_jj, 2) if vis_jj else None,
-                        "prom_visita_contra": round(st.get("vis_cc", 0) / vis_jj, 2) if vis_jj else None,
+                        "prom_local_favor": prom_loc_favor,
+                        "prom_local_contra": prom_loc_contra,
+                        "prom_visita_favor": prom_vis_favor,
+                        "prom_visita_contra": prom_vis_contra,
                     }.items() if v is not None
                 },
             }
