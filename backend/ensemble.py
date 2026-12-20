@@ -1,20 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Ensemble selectivo Gemini + Groq · v2.3
+KromoScore - Ensemble selectivo Gemini + Groq · v2.4
 - Modelo 1: Gemini (Google AI Studio) — gemini-3.5-flash-lite
 - Modelo 2: Groq (Llama/GPT OSS) — openai/gpt-oss-120b
-- Lee y promedia probabilidades anidadas dentro de seccion7_pronostico
-  (100% compatible con prompts.py v5.5 y main.py v7.5::validar_y_normalizar).
+- Sincronizado con prompts.py v5.6 y main.py v7.5::validar_y_normalizar().
 - Etiqueta determinista única: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%).
-- Cap estricto 50-84% en prob_pick y <=84% en prob_local/prob_empate/prob_visitante.
-- Normalización consistente tanto cuando responden ambos modelos como en fallback (1 modelo).
-- Promedia score_confianza_datos y usa stake conservador cuando hay desacuerdo.
-- API keys leídas en runtime (no al importar).
+- Censura de secretos en logs, guardas contra respuestas vacías/NaN y backoff acotado.
 """
 import os
 import json
 import time
 import re
+import math
 import logging
 from typing import Dict, Any, Tuple
 
@@ -46,27 +43,35 @@ def _groq_model():
 
 
 def _pausa():
-    return float(os.environ.get("ENSEMBLE_PAUSA", "4.2"))
+    return max(0.5, float(os.environ.get("ENSEMBLE_PAUSA", "4.2")))
 
 
 def _timeout():
-    return float(os.environ.get("ENSEMBLE_TIMEOUT", "60"))
+    return max(5.0, float(os.environ.get("ENSEMBLE_TIMEOUT", "60")))
 
 
-def _num(x, default=0.0):
+def _censurar(msg: Any) -> str:
+    txt = str(msg or "")
+    for secret in (_gemini_key(), _groq_key()):
+        if secret:
+            txt = txt.replace(secret, "***")
+    return re.sub(r"key=[^&\s]+", "key=***", txt)
+
+
+def _num(x, default=0.0) -> float:
     try:
-        return float(x)
+        v = float(x)
+        return default if (math.isnan(v) or math.isinf(v)) else v
     except Exception:
         return default
 
 
-def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX):
+def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX) -> int:
     x = _num(v, 0.0)
     return int(round(max(lo, min(hi, x))))
 
 
 def _etiqueta_confianza(prob_max: float) -> str:
-    """Regla única de confianza en todo KromoScore."""
     pm = _num(prob_max, 0.0)
     if pm >= 70:
         return "ALTA"
@@ -76,7 +81,6 @@ def _etiqueta_confianza(prob_max: float) -> str:
 
 
 def _extraer_pronostico(doc: Dict[str, Any]) -> Dict[str, Any]:
-    """Extrae el bloque de pronóstico tanto si viene anidado en seccion7_pronostico como plano."""
     if not isinstance(doc, dict):
         return {}
     s7 = doc.get("seccion7_pronostico")
@@ -86,7 +90,6 @@ def _extraer_pronostico(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _aplicar_etiqueta_y_cap(doc: Dict[str, Any]) -> Dict[str, Any]:
-    """Asegura cap <=84%, suma coherente y etiqueta BAJA/MEDIA/ALTA en un solo modelo o ensemble."""
     if not isinstance(doc, dict) or not doc:
         return {}
     s7 = dict(_extraer_pronostico(doc))
@@ -109,8 +112,10 @@ def _aplicar_etiqueta_y_cap(doc: Dict[str, Any]) -> Dict[str, Any]:
         pe_i = _cap(pe, 0, CAP_PROB_MAX) if pe > 0 else 0
         pv_i = _cap(pv, 0, CAP_PROB_MAX)
         if pe_i == 0:
+            pl_i = max(0, min(CAP_PROB_MAX, pl_i))
             pv_i = max(0, min(CAP_PROB_MAX, 100 - pl_i))
-            pl_i = 100 - pv_i
+            if pl_i + pv_i != 100:
+                pl_i = 100 - pv_i
         pm = max(pl_i, pe_i, pv_i)
     else:
         pl_i, pe_i, pv_i = 0, 0, 0
@@ -123,12 +128,12 @@ def _aplicar_etiqueta_y_cap(doc: Dict[str, Any]) -> Dict[str, Any]:
     s7["nivel_confianza"] = _etiqueta_confianza(s7["prob_pick"])
 
     try:
-        s7["stake_unidades"] = max(1, min(5, int(s7.get("stake_unidades") or 1)))
+        s7["stake_unidades"] = max(1, min(5, int(_num(s7.get("stake_unidades"), 1))))
     except Exception:
         s7["stake_unidades"] = 1
 
     try:
-        s7["score_confianza_datos"] = max(0, min(100, int(s7.get("score_confianza_datos") or 0)))
+        s7["score_confianza_datos"] = max(0, min(100, int(_num(s7.get("score_confianza_datos"), 0))))
     except Exception:
         s7["score_confianza_datos"] = 0
 
@@ -149,12 +154,14 @@ def _aplicar_etiqueta_y_cap(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
-    if not _gemini_key() or requests is None:
+    key = _gemini_key()
+    if not key or requests is None:
         return {}
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{_gemini_model()}:generateContent?key={_gemini_key()}"
+        f"{_gemini_model()}:generateContent"
     )
+    headers = {"x-goog-api-key": key, "Content-Type": "application/json"}
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -165,17 +172,17 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
     }
     for intento in range(3):
         try:
-            r = requests.post(url, json=body, timeout=_timeout())
+            r = requests.post(url, headers=headers, json=body, timeout=_timeout())
             if r.status_code in (401, 403):
-                log.error(f"  [Gemini {r.status_code}] API key inválida")
+                log.error(f"  [Gemini {r.status_code}] API key inválida o sin permisos")
                 return {}
             if r.status_code == 429:
-                time.sleep(_pausa() * (intento + 1))
+                time.sleep(min(30.0, _pausa() * (2 ** intento)))
                 continue
             if r.status_code == 400:
                 try:
-                    err_msg = r.json().get("error", {}).get("message", "")
-                    log.warning(f"  [Gemini 400] {err_msg}")
+                    err_msg = (r.json() or {}).get("error", {}).get("message", "")
+                    log.warning(f"  [Gemini 400] {_censurar(err_msg)}")
                 except Exception:
                     pass
                 time.sleep(2.0)
@@ -183,25 +190,25 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
             if r.status_code != 200:
                 time.sleep(2.0)
                 continue
-            data = r.json()
+            data = r.json() or {}
             candidates = data.get("candidates") or []
             if not candidates:
                 return {}
-            texto = (
-                candidates[0].get("content", {}).get("parts", [{}])[0].get("text") or ""
-            )
+            parts = ((candidates[0].get("content") or {}).get("parts")) or []
+            texto = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
             return _parsear_json(texto)
         except Exception as e:
-            log.warning(f"  [Gemini excepción] {e}")
+            log.warning(f"  [Gemini excepción] {_censurar(e)}")
             time.sleep(2.0)
     return {}
 
 
 def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
-    if not _groq_key() or requests is None:
+    key = _groq_key()
+    if not key or requests is None:
         return {}
     headers = {
-        "Authorization": f"Bearer {_groq_key()}",
+        "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
     body = {
@@ -228,19 +235,19 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
                 log.error("  [Groq 401] API key inválida")
                 return {}
             if r.status_code == 429:
-                time.sleep(_pausa() * (intento + 1))
+                time.sleep(min(30.0, _pausa() * (2 ** intento)))
                 continue
             if r.status_code != 200:
                 time.sleep(2.0)
                 continue
-            data = r.json()
+            data = r.json() or {}
             choices = data.get("choices") or []
             if not choices:
                 return {}
-            texto = (choices[0].get("message", {}).get("content") or "")
+            texto = ((choices[0].get("message") or {}).get("content")) or ""
             return _parsear_json(texto)
         except Exception as e:
-            log.warning(f"  [Groq excepción] {e}")
+            log.warning(f"  [Groq excepción] {_censurar(e)}")
             time.sleep(2.0)
     return {}
 
@@ -256,25 +263,21 @@ def _parsear_json(texto: str) -> Dict[str, Any]:
     j = t.rfind("}")
     if i == -1 or j == -1 or j <= i:
         return {}
-    try:
-        return json.loads(t[i : j + 1])
-    except Exception:
+    candidato = t[i : j + 1]
+    for parser in (
+        lambda s: json.loads(s),
+        lambda s: json.loads(re.sub(r",\s*([}\]])", r"\1", s)),
+    ):
         try:
-            limpio = re.sub(r",\s*([}\]])", r"\1", t[i : j + 1])
-            return json.loads(limpio)
+            obj = parser(candidato)
+            if isinstance(obj, dict):
+                return obj
         except Exception:
-            try:
-                limpio2 = t[i : j + 1].replace("'", '"')
-                return json.loads(limpio2)
-            except Exception:
-                return {}
+            pass
+    return {}
 
 
 def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Promedia las respuestas de Gemini (a) y Groq (b) respetando el esquema anidado
-    `seccion7_pronostico` requerido por main.py::validar_y_normalizar().
-    """
     if not a and not b:
         return {}
     if not a:
@@ -296,7 +299,6 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     prob_empate = (pe_a + pe_b) / 2.0
     prob_visitante = (pv_a + pv_b) / 2.0
 
-    # Base del modelo con mayor claridad/probabilidad
     base_doc, base_p = (a, pa) if pp_a >= pp_b else (b, pb)
 
     pick_a = str(pa.get("pick_recomendado") or "").strip()
@@ -312,7 +314,6 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
         pick_final = str(base_p.get("pick_recomendado") or pick_a or pick_b or "Ganador").strip()
         mercado_final = base_p.get("mercado") or base_p.get("tipo_mercado") or "Ganador"
         linea_final = base_p.get("linea_mercado") or ""
-        # Conservador cuando los modelos discrepan
         stake_final = int(min(_num(pa.get("stake_unidades"), 1), _num(pb.get("stake_unidades"), 1)))
 
     sc_a = _num(pa.get("score_confianza_datos"), 50)
@@ -361,7 +362,7 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
 def _calcular_confianza(ensemble_data: Dict[str, Any]) -> str:
     meta = ensemble_data.get("_ensemble", {})
     coinciden = meta.get("coinciden_pick", False)
-    diff = meta.get("diferencia_prob", 0)
+    diff = _num(meta.get("diferencia_prob"), 0.0)
     if coinciden and diff < 5:
         return "alta"
     if coinciden and diff < 15:
