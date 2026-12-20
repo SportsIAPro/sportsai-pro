@@ -11,6 +11,8 @@ from comun import (
     buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual
 )
 
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
+
 
 def _texto_planes(cfg):
     planes = cfg.get("planes") or []
@@ -64,14 +66,22 @@ class handler(BaseHTTPRequestHandler):
                 if not admin_id or str((cq.get("from") or {}).get("id", "")) != str(admin_id):
                     tg_answer(cq.get("id"), "No autorizado")
                     return self._json(200, {"ok": True})
-                data = str(cq.get("data", ""))
+                data = str(cq.get("data", "")).strip()
                 base = h(msg.get("text") or "")
                 if data.startswith("ap:"):
-                    clave, err = aprobar_pago(db, data[3:], por="telegram")
+                    pago_id = data[3:]
+                    if not ID_RE.match(pago_id):
+                        tg_answer(cq["id"], "ID inválido")
+                        return self._json(200, {"ok": True})
+                    clave, err = aprobar_pago(db, pago_id, por="telegram")
                     tg_answer(cq["id"], "Aprobado" if clave else err)
                     tg_edit(chat_id, mid, base + (f"\n\n✅ APROBADO · Clave: <code>{h(clave)}</code>" if clave else f"\n\n⚠️ {h(err)}"))
                 elif data.startswith("re:"):
-                    err = rechazar_pago(db, data[3:], "Rechazado desde Telegram", por="telegram")
+                    pago_id = data[3:]
+                    if not ID_RE.match(pago_id):
+                        tg_answer(cq["id"], "ID inválido")
+                        return self._json(200, {"ok": True})
+                    err = rechazar_pago(db, pago_id, "Rechazado desde Telegram", por="telegram")
                     tg_answer(cq["id"], "Rechazado" if not err else err)
                     tg_edit(chat_id, mid, base + ("\n\n❌ RECHAZADO" if not err else f"\n\n⚠️ {h(err)}"))
                 return self._json(200, {"ok": True})
