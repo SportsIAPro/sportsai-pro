@@ -11,9 +11,12 @@ Permite imports como:
     from backend import stats_nba
     from backend import stats_savant
     from backend import stats_fbref
+    from backend import autoaprendizaje
+    from backend import publicar_canal
+    from backend import generar_clave
 """
 
-_all_ = [
+__all__ = [
     "fuentes",
     "prompts",
     "main",
