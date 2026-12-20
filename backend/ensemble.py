@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Ensemble selectivo Gemini + Groq · v2.2
+KromoScore - Ensemble selectivo Gemini + Groq · v2.3
 - Modelo 1: Gemini (Google AI Studio) — gemini-3.5-flash-lite
 - Modelo 2: Groq (Llama/GPT OSS) — openai/gpt-oss-120b
-- CORREGIDO: Lee y promedia probabilidades anidadas dentro de seccion7_pronostico
-  (100% compatible con prompts.py y main.py::validar_y_normalizar).
-- Cap 50-84% en probabilidades (regla de oro #2).
-- Si un modelo falla, usa el otro (fallback elegante).
+- Lee y promedia probabilidades anidadas dentro de seccion7_pronostico
+  (100% compatible con prompts.py v5.5 y main.py v7.5::validar_y_normalizar).
+- Etiqueta determinista única: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%).
+- Cap estricto 50-84% en prob_pick y <=84% en prob_local/prob_empate/prob_visitante.
+- Normalización consistente tanto cuando responden ambos modelos como en fallback (1 modelo).
+- Promedia score_confianza_datos y usa stake conservador cuando hay desacuerdo.
 - API keys leídas en runtime (no al importar).
 """
 import os
@@ -63,6 +65,16 @@ def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX):
     return int(round(max(lo, min(hi, x))))
 
 
+def _etiqueta_confianza(prob_max: float) -> str:
+    """Regla única de confianza en todo KromoScore."""
+    pm = _num(prob_max, 0.0)
+    if pm >= 70:
+        return "ALTA"
+    if pm >= 60:
+        return "MEDIA"
+    return "BAJA"
+
+
 def _extraer_pronostico(doc: Dict[str, Any]) -> Dict[str, Any]:
     """Extrae el bloque de pronóstico tanto si viene anidado en seccion7_pronostico como plano."""
     if not isinstance(doc, dict):
@@ -71,6 +83,69 @@ def _extraer_pronostico(doc: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(s7, dict) and s7:
         return s7
     return doc
+
+
+def _aplicar_etiqueta_y_cap(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Asegura cap <=84%, suma coherente y etiqueta BAJA/MEDIA/ALTA en un solo modelo o ensemble."""
+    if not isinstance(doc, dict) or not doc:
+        return {}
+    s7 = dict(_extraer_pronostico(doc))
+    pl = max(0.0, _num(s7.get("prob_local")))
+    pe = max(0.0, _num(s7.get("prob_empate")))
+    pv = max(0.0, _num(s7.get("prob_visitante")))
+
+    total = pl + pe + pv
+    if total > 0:
+        pl = pl * 100.0 / total
+        pe = pe * 100.0 / total
+        pv = pv * 100.0 / total
+        if pe <= 0.5:
+            pe = 0.0
+            total2 = pl + pv
+            if total2 > 0:
+                pl = pl * 100.0 / total2
+                pv = pv * 100.0 / total2
+        pl_i = _cap(pl, 0, CAP_PROB_MAX)
+        pe_i = _cap(pe, 0, CAP_PROB_MAX) if pe > 0 else 0
+        pv_i = _cap(pv, 0, CAP_PROB_MAX)
+        if pe_i == 0:
+            pv_i = max(0, min(CAP_PROB_MAX, 100 - pl_i))
+            pl_i = 100 - pv_i
+        pm = max(pl_i, pe_i, pv_i)
+    else:
+        pl_i, pe_i, pv_i = 0, 0, 0
+        pm = _cap(s7.get("prob_pick"), CAP_PROB_MIN, CAP_PROB_MAX)
+
+    s7["prob_local"] = pl_i
+    s7["prob_empate"] = pe_i
+    s7["prob_visitante"] = pv_i
+    s7["prob_pick"] = _cap(pm, CAP_PROB_MIN, CAP_PROB_MAX) if pm > 0 else 0
+    s7["nivel_confianza"] = _etiqueta_confianza(s7["prob_pick"])
+
+    try:
+        s7["stake_unidades"] = max(1, min(5, int(s7.get("stake_unidades") or 1)))
+    except Exception:
+        s7["stake_unidades"] = 1
+
+    try:
+        s7["score_confianza_datos"] = max(0, min(100, int(s7.get("score_confianza_datos") or 0)))
+    except Exception:
+        s7["score_confianza_datos"] = 0
+
+    resultado = dict(doc)
+    resultado["seccion7_pronostico"] = s7
+    resultado["prob_local"] = s7["prob_local"]
+    resultado["prob_empate"] = s7["prob_empate"]
+    resultado["prob_visitante"] = s7["prob_visitante"]
+    resultado["prob_pick"] = s7["prob_pick"]
+    resultado["nivel_confianza"] = s7["nivel_confianza"]
+    if s7.get("pick_recomendado"):
+        resultado["pick_recomendado"] = s7["pick_recomendado"]
+    if s7.get("mercado"):
+        resultado["mercado"] = s7["mercado"]
+    if s7.get("linea_mercado") is not None:
+        resultado["linea_mercado"] = s7["linea_mercado"]
+    return resultado
 
 
 def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
@@ -135,7 +210,7 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "temperature": 0.3,
+        "temperature": 0.25,
         "max_completion_tokens": 2048,
         "top_p": 1,
         "reasoning_effort": "medium",
@@ -203,9 +278,9 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     if not a and not b:
         return {}
     if not a:
-        return dict(b)
+        return _aplicar_etiqueta_y_cap(b)
     if not b:
-        return dict(a)
+        return _aplicar_etiqueta_y_cap(a)
 
     pa = _extraer_pronostico(a)
     pb = _extraer_pronostico(b)
@@ -220,7 +295,6 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     prob_local = (pl_a + pl_b) / 2.0
     prob_empate = (pe_a + pe_b) / 2.0
     prob_visitante = (pv_a + pv_b) / 2.0
-    prob_pick = (pp_a + pp_b) / 2.0
 
     # Base del modelo con mayor claridad/probabilidad
     base_doc, base_p = (a, pa) if pp_a >= pp_b else (b, pb)
@@ -233,33 +307,33 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
         pick_final = pick_a
         mercado_final = pa.get("mercado") or pa.get("tipo_mercado") or pb.get("mercado") or "Ganador"
         linea_final = pa.get("linea_mercado") or pb.get("linea_mercado") or ""
+        stake_final = int(round((_num(pa.get("stake_unidades"), 1) + _num(pb.get("stake_unidades"), 1)) / 2.0))
     else:
         pick_final = str(base_p.get("pick_recomendado") or pick_a or pick_b or "Ganador").strip()
         mercado_final = base_p.get("mercado") or base_p.get("tipo_mercado") or "Ganador"
         linea_final = base_p.get("linea_mercado") or ""
+        # Conservador cuando los modelos discrepan
+        stake_final = int(min(_num(pa.get("stake_unidades"), 1), _num(pb.get("stake_unidades"), 1)))
 
-    # Construir seccion7_pronostico promediada
+    sc_a = _num(pa.get("score_confianza_datos"), 50)
+    sc_b = _num(pb.get("score_confianza_datos"), 50)
+    score_datos_final = int(round((sc_a + sc_b) / 2.0))
+
     s7_final = dict(base_p)
     s7_final.update({
-        "prob_local": _cap(prob_local, 0, CAP_PROB_MAX),
-        "prob_empate": _cap(prob_empate, 0, CAP_PROB_MAX) if prob_empate > 0 else 0,
-        "prob_visitante": _cap(prob_visitante, 0, CAP_PROB_MAX),
-        "prob_pick": _cap(prob_pick, CAP_PROB_MIN, CAP_PROB_MAX),
+        "prob_local": prob_local,
+        "prob_empate": prob_empate,
+        "prob_visitante": prob_visitante,
         "pick_recomendado": pick_final,
         "mercado": mercado_final,
         "linea_mercado": linea_final,
+        "stake_unidades": max(1, min(5, stake_final)),
+        "score_confianza_datos": max(0, min(100, score_datos_final)),
     })
 
-    # Reconstruir documento completo preservando secciones analíticas
     resultado = dict(base_doc)
     resultado["seccion7_pronostico"] = s7_final
-    resultado["prob_local"] = s7_final["prob_local"]
-    resultado["prob_empate"] = s7_final["prob_empate"]
-    resultado["prob_visitante"] = s7_final["prob_visitante"]
-    resultado["prob_pick"] = s7_final["prob_pick"]
-    resultado["pick_recomendado"] = pick_final
-    resultado["mercado"] = mercado_final
-    resultado["linea_mercado"] = linea_final
+    resultado = _aplicar_etiqueta_y_cap(resultado)
 
     resultado["_ensemble"] = {
         "modelos": {
@@ -310,12 +384,13 @@ def analizar_ensemble(
     if solo_gemini:
         if not resp_gemini:
             return {}, "sin_datos"
-        resp_gemini["_confianza"] = "media"
-        return resp_gemini, "media"
+        normalizado = _aplicar_etiqueta_y_cap(resp_gemini)
+        normalizado["_confianza"] = "media"
+        return normalizado, "media"
     resp_groq = _llamar_groq(prompt, system_prompt)
     if not resp_gemini and not resp_groq:
         return {}, "sin_datos"
     ensemble = _promediar_probs(resp_gemini, resp_groq)
-    confianza = _calcular_confianza(ensemble)
+    confianza = _calcular_confianza(ensemble) if (resp_gemini and resp_groq) else "media"
     ensemble["_confianza"] = confianza
     return ensemble, confianza
