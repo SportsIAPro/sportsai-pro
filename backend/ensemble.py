@@ -1,10 +1,16 @@
-# -- coding: utf-8 --
+# -*- coding: utf-8 -*-
 """
-KromoScore - Ensemble selectivo Gemini + Groq
+KromoScore - Ensemble selectivo Gemini + Groq · v2.1
 - Modelo 1: Gemini (Google AI Studio) — gemini-3.5-flash-lite
 - Modelo 2: Groq (Llama/GPT OSS) — openai/gpt-oss-120b
 - Promedia probabilidades y calcula confianza del consenso
 - Si un modelo falla, usa el otro (fallback elegante)
+- Cap 50-84% en probabilidades (regla de oro #2)
+- Manejo de 401/403 en Gemini (sin reintentar)
+- Validación de candidates/choices vacíos
+- Parseo robusto de JSON con backticks y comillas simples
+- Logging con logging (no print)
+- API keys leídas en runtime (no al importar)
 
 ⚠️ IMPORTANTE sobre gemini-3.5-flash-lite:
 - NO soporta temperature personalizado (sería ignorado)
@@ -20,6 +26,7 @@ import os
 import json
 import time
 import re
+import logging
 from typing import Dict, Any, Optional, Tuple
 
 try:
@@ -27,31 +34,41 @@ try:
 except Exception:
     requests = None
 
-# ---------- Configuración ----------
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+log = logging.getLogger("ensemble")
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-
-PAUSA_REINTENTO = float(os.environ.get("ENSEMBLE_PAUSA", "4.2"))
-TIMEOUT = float(os.environ.get("ENSEMBLE_TIMEOUT", "60"))
+CAP_PROB_MIN = 50
+CAP_PROB_MAX = 84
 
 
-# ---------- Llamada a Gemini ----------
+def _gemini_key():
+    return (os.environ.get("GEMINI_API_KEY") or "").strip()
+
+
+def _gemini_model():
+    return (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
+
+
+def _groq_key():
+    return (os.environ.get("GROQ_API_KEY") or "").strip()
+
+
+def _groq_model():
+    return (os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b").strip()
+
+
+def _pausa():
+    return float(os.environ.get("ENSEMBLE_PAUSA", "4.2"))
+
+
+def _timeout():
+    return float(os.environ.get("ENSEMBLE_TIMEOUT", "60"))
+
+
 def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
-    """
-    Llama a Gemini y devuelve el JSON parseado. {} si falla.
-    Compatible con gemini-3.5-flash-lite:
-    - NO incluimos temperature (sería ignorado)
-    - NO incluimos frequencyPenalty ni presencePenalty (daría error 400)
-    """
-    if not GEMINI_API_KEY or requests is None:
+    if not _gemini_key() or requests is None:
         return {}
-
     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-           f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}")
+           f"{_gemini_model()}:generateContent?key={_gemini_key()}")
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -62,14 +79,17 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
     }
     for intento in range(3):
         try:
-            r = requests.post(url, json=body, timeout=TIMEOUT)
+            r = requests.post(url, json=body, timeout=_timeout())
+            if r.status_code in (401, 403):
+                log.error(f"  [Gemini {r.status_code}] API key inválida")
+                return {}
             if r.status_code == 429:
-                time.sleep(PAUSA_REINTENTO * (intento + 1))
+                time.sleep(_pausa() * (intento + 1))
                 continue
             if r.status_code == 400:
                 try:
                     err_msg = r.json().get("error", {}).get("message", "")
-                    print(f"  [Gemini 400] {err_msg}")
+                    log.warning(f"  [Gemini 400] {err_msg}")
                 except Exception:
                     pass
                 time.sleep(2.0)
@@ -78,26 +98,26 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
                 time.sleep(2.0)
                 continue
             data = r.json()
-            texto = (data["candidates"][0]["content"]["parts"][0].get("text") or "")
+            candidates = data.get("candidates") or []
+            if not candidates:
+                return {}
+            texto = (candidates[0].get("content", {}).get("parts", [{}])[0].get("text") or "")
             return _parsear_json(texto)
         except Exception as e:
-            print(f"  [Gemini excepción] {e}")
+            log.warning(f"  [Gemini excepción] {e}")
             time.sleep(2.0)
     return {}
 
 
-# ---------- Llamada a Groq ----------
 def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
-    """Llama a Groq (openai/gpt-oss-120b) y devuelve el JSON parseado. {} si falla."""
-    if not GROQ_API_KEY or requests is None:
+    if not _groq_key() or requests is None:
         return {}
-
     headers = {
-        "Authorization": f"Bearer {GROQ_API_KEY}",
+        "Authorization": f"Bearer {_groq_key()}",
         "Content-Type": "application/json",
     }
     body = {
-        "model": GROQ_MODEL,
+        "model": _groq_model(),
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -110,32 +130,36 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
     }
     for intento in range(3):
         try:
-            r = requests.post(GROQ_URL, headers=headers, json=body, timeout=TIMEOUT)
-            if r.status_code == 429:
-                time.sleep(PAUSA_REINTENTO * (intento + 1))
-                continue
+            r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                              headers=headers, json=body, timeout=_timeout())
             if r.status_code == 401:
-                print("  [Groq 401] API key inválida")
+                log.error("  [Groq 401] API key inválida")
                 return {}
+            if r.status_code == 429:
+                time.sleep(_pausa() * (intento + 1))
+                continue
             if r.status_code != 200:
                 time.sleep(2.0)
                 continue
             data = r.json()
-            texto = (data["choices"][0]["message"]["content"] or "")
+            choices = data.get("choices") or []
+            if not choices:
+                return {}
+            texto = (choices[0].get("message", {}).get("content") or "")
             return _parsear_json(texto)
         except Exception as e:
-            print(f"  [Groq excepción] {e}")
+            log.warning(f"  [Groq excepción] {e}")
             time.sleep(2.0)
     return {}
 
 
-# ---------- Parseo robusto ----------
 def _parsear_json(texto: str) -> Dict[str, Any]:
     if not texto:
         return {}
     t = texto.strip()
-    t = re.sub(r"^(?:json)?\s*", "", t)
-    t = re.sub(r"\s*$", "", t)
+    t = re.sub(r"^```(?:json)?\s*", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*```$", "", t)
+    t = re.sub(r"^(?:json)?\s*", "", t, flags=re.IGNORECASE)
     i = t.find("{")
     j = t.rfind("}")
     if i == -1 or j == -1 or j <= i:
@@ -147,15 +171,22 @@ def _parsear_json(texto: str) -> Dict[str, Any]:
             limpio = re.sub(r",\s*([}\]])", r"\1", t[i:j+1])
             return json.loads(limpio)
         except Exception:
-            return {}
+            try:
+                limpio2 = t[i:j+1].replace("'", '"')
+                return json.loads(limpio2)
+            except Exception:
+                return {}
 
 
-# ---------- Ensemble: combinar 2 respuestas ----------
+def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX):
+    try:
+        x = float(v)
+    except Exception:
+        x = 0.0
+    return int(round(max(lo, min(hi, x))))
+
+
 def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Promedia probabilidades de 2 respuestas.
-    Si una falta, usa la otra. Si ambas faltan, retorna {}.
-    """
     if not a and not b:
         return {}
     if not a:
@@ -189,6 +220,8 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
             pick_final = pick_b or pick_a
             tipo_final = b.get("tipo_mercado") or "GANAR"
             linea_final = b.get("linea_mercado") or ""
+    if not pick_final:
+        pick_final = "GANAR"
 
     orden_sem = {"verde": 0, "amarillo": 1, "rojo": 2}
     sem_a = (a.get("semaforo") or "amarillo").lower()
@@ -196,10 +229,10 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     sem_final = sem_a if orden_sem.get(sem_a, 1) >= orden_sem.get(sem_b, 1) else sem_b
 
     return {
-        "prob_local": int(round(prob_local)),
-        "prob_empate": int(round(prob_empate)),
-        "prob_visitante": int(round(prob_visitante)),
-        "prob_pick": int(round(prob_pick)),
+        "prob_local": _cap(prob_local),
+        "prob_empate": _cap(prob_empate) if prob_empate > 0 else 0,
+        "prob_visitante": _cap(prob_visitante),
+        "prob_pick": _cap(prob_pick),
         "pick_recomendado": pick_final,
         "tipo_mercado": tipo_final,
         "linea_mercado": linea_final,
@@ -241,16 +274,9 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _calcular_confianza(ensemble_data: Dict[str, Any]) -> str:
-    """
-    Confianza del consenso:
-    - alta: coinciden pick Y diferencia de prob < 5%
-    - media: coinciden pick Y diferencia 5-15%, O difieren pick pero prob similar
-    - baja: difieren pick Y diferencia > 15%
-    """
     meta = ensemble_data.get("_ensemble", {})
     coinciden = meta.get("coinciden_pick", False)
     diff = meta.get("diferencia_prob", 0)
-
     if coinciden and diff < 5:
         return "alta"
     if coinciden and diff < 15:
@@ -260,39 +286,25 @@ def _calcular_confianza(ensemble_data: Dict[str, Any]) -> str:
     return "baja"
 
 
-# ---------- Función pública ----------
 def analizar_ensemble(
     prompt: str,
     system_prompt: str,
     solo_gemini: bool = False,
 ) -> Tuple[Dict[str, Any], str]:
-    """
-    Llama a los 2 modelos (o solo Gemini si solo_gemini=True),
-    promedia y calcula confianza.
-    
-    Args:
-        prompt: prompt del partido
-        system_prompt: system prompt
-        solo_gemini: si True, solo llama a Gemini (para partidos no-top)
-    
-    Retorna (respuesta_ensemble, confianza).
-    confianza: "alta" | "media" | "baja" | "sin_datos"
-    """
+    if not prompt or not system_prompt:
+        return {}, "sin_datos"
+    if not _gemini_key() and not _groq_key():
+        return {}, "sin_datos"
     resp_gemini = _llamar_gemini(prompt, system_prompt)
-    
     if solo_gemini:
         if not resp_gemini:
             return {}, "sin_datos"
         resp_gemini["_confianza"] = "media"
         return resp_gemini, "media"
-    
     resp_groq = _llamar_groq(prompt, system_prompt)
-    
     if not resp_gemini and not resp_groq:
         return {}, "sin_datos"
-    
     ensemble = _promediar_probs(resp_gemini, resp_groq)
     confianza = _calcular_confianza(ensemble)
     ensemble["_confianza"] = confianza
-    
     return ensemble, confianza
