@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 KromoScore · backend/prompts.py · v5.7
-- Contrato estricto con main.py v7.5, ensemble.py v2.4 y fuentes.py v2.2.
+- Contrato estricto con main.py v7.6, ensemble.py v2.5 y fuentes.py v2.4.
 - Auditoría estricta sobre datos REALES recibidos en `datos_partido` (cero alucinaciones).
 - Escala determinista de confianza: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%).
 - Cap máximo estricto: 84% (prohibido emitir probabilidades > 84%).
