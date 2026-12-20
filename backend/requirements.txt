@@ -2,9 +2,11 @@
 # Base
 firebase-admin>=6.5.0,<7.0.0
 requests>=2.32.0,<3.0.0
+google-cloud-firestore>=2.0.0,<3.0.0
 
 # Gemini SDK (para main.py, autoaprendizaje.py, ensemble.py)
 google-genai>=1.0.0,<2.0.0
+protobuf>=4.0.0,<6.0.0
 
 # Stats avanzadas (NBA Stats, Baseball Savant, FBref)
 pandas>=2.2.0,<3.0.0
