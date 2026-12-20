@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/fuentes.py · v2.3
-- Restaura _es_lvbp_texto() y las variables explícitas (pond_favor, pond_contra,
-  prom_loc_favor, prom_loc_contra, prom_vis_favor, prom_vis_contra) de v2.1.
+KromoScore · backend/fuentes.py · v2.4
+- Mantiene _es_lvbp_texto() y las variables explícitas (pond_favor, pond_contra,
+  prom_loc_favor, prom_loc_contra, prom_vis_favor, prom_vis_contra).
 - Mantiene parse_fecha_tsdb(), cascada de temporadas, cálculo cronológico estricto
   sin fuga de datos futuros, conversión UTC -> VZLA (-4) y params= en requests.
-- Fallback legacy de LVBP (TheSportsDB) sincronizado con main.py v7.5 y prompts.py v5.7.
+- Fallback legacy de LVBP (TheSportsDB) sincronizado con main.py v7.6 y prompts.py v5.7.
 """
 import logging
 import re
@@ -142,7 +142,7 @@ def _cargar_lvbp(fecha_ref=None):
             try:
                 _, fecha_vzla = _convertir_hora_vzla(e.get("dateEvent", ""), e.get("strTime", ""), e.get("dateEvent", ""))
                 finalizados.append({
-                    "fecha": fecha_vzla or e.get("dateEvent", ""),
+                    "fecha": str(fecha_vzla or e.get("dateEvent", "")),
                     "home": e.get("strHomeTeam", ""),
                     "away": e.get("strAwayTeam", ""),
                     "gl": int(e["intHomeScore"]),
@@ -150,7 +150,7 @@ def _cargar_lvbp(fecha_ref=None):
                 })
             except Exception:
                 pass
-    finalizados.sort(key=lambda x: x["fecha"])
+    finalizados.sort(key=lambda x: str(x.get("fecha") or ""))
 
     resultado = (eventos, tabla, finalizados)
     if eventos:
