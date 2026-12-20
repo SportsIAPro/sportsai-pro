@@ -1,4 +1,4 @@
-"""KromoScore · /api/vip (v2.1) — puerta VIP server-side (valida clave, entrega picks ordenados y combinada)."""
+"""KromoScore · /api/vip (v2.2) — puerta VIP server-side (valida clave, entrega picks ordenados y combinada)."""
 import json
 import os
 import re
@@ -24,7 +24,7 @@ CAMPOS_INTERNOS = (
     "leccion_registrada",
     "archivado",
 )
-DEFAULT_ORIGINS = "https://kromoscore.vercel.app,https://sportsai-pro.vercel.app,https://sportsai-pro-backend.vercel.app"
+DEFAULT_ORIGINS = "[https://kromoscore.vercel.app](https://kromoscore.vercel.app),[https://sportsai-pro.vercel.app](https://sportsai-pro.vercel.app),[https://sportsai-pro-backend.vercel.app](https://sportsai-pro-backend.vercel.app)"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 
 
@@ -105,18 +105,25 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self._cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.end_headers()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
 
     def do_GET(self):
         self._json(405, {"ok": False, "error": "Método no permitido"})
 
     def do_POST(self):
         try:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype and ctype != "application/json":
+                return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
+
             try:
                 length = int(self.headers.get("Content-Length", 0) or 0)
             except ValueError:
