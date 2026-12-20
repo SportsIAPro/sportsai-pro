@@ -1,11 +1,15 @@
 """
-KromoScore · backend/autoaprendizaje.py · v2.2 (Súper Versión Fusionada)
+KromoScore · backend/autoaprendizaje.py · v2.3
 - Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
 - Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga en matches e historial usando FieldFilter.
 - Recupera el análisis previo desde matches o matches_vip (incluyendo marcador_estimado y razonamiento).
 - Hace 1 sola llamada a Gemini por liga con response_mime_type="application/json" y orden Local vs Visitante.
 - Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga> bajo la clave "lecciones".
 - Freno inmediato (break) ante error 429 / RESOURCE_EXHAUSTED sin marcar los pendientes.
+- Failover a Groq si Gemini da JSON inválido o timeout.
+- Filtro de fecha estricto (excluye fallos sin fecha o muy antiguos).
+- Query con order_by + limit (rendimiento).
+- Búsqueda de análisis en matches_vip Y matches (fallback).
 """
 import os
 import json
@@ -22,11 +26,12 @@ from google.genai import types
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("autoaprendizaje")
 
-MODELO_IA = "gemini-3.5-flash-lite"
+MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
 PAUSA_ENTRE_LIGAS = float(os.environ.get("PAUSA_ENTRE_IA", "5"))
 MAX_FALLOS_POR_LIGA = 10
 MAX_LECCIONES = 8
+MAX_DOCS_SCAN = 200
 
 raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
 if not raw_creds:
@@ -43,6 +48,10 @@ api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
 if not api_key:
     raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno")
 client = genai.Client(api_key=api_key)
+
+GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
+GROQ_MODEL = (os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b").strip()
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 def _es_error_429(err):
@@ -61,7 +70,14 @@ def _extraer_lista_json(texto):
     ini, fin = t.find("["), t.rfind("]")
     if ini != -1 and fin > ini:
         t = t[ini:fin + 1]
-    data = json.loads(t)
+    try:
+        data = json.loads(t)
+    except json.JSONDecodeError:
+        try:
+            limpio = t.replace(",]", "]").replace(",}", "}")
+            data = json.loads(limpio)
+        except Exception:
+            return []
     if isinstance(data, dict):
         data = data.get("lecciones") or []
     if not isinstance(data, list):
@@ -78,35 +94,46 @@ def _obtener_analisis_y_marcador(d, gid):
     analisis = d.get("analisis")
     marcador_est = d.get("marcador_estimado", "")
     if not analisis:
-        try:
-            v = db.collection("matches_vip").document(gid).get()
-            if v.exists:
-                vd = v.to_dict() or {}
-                analisis = vd.get("analisis")
-                marcador_est = marcador_est or vd.get("marcador_estimado", "")
-        except Exception:
-            pass
+        for col in ("matches_vip", "matches"):
+            try:
+                v = db.collection(col).document(gid).get()
+                if v.exists:
+                    vd = v.to_dict() or {}
+                    analisis = vd.get("analisis")
+                    marcador_est = marcador_est or vd.get("marcador_estimado", "")
+                    if analisis:
+                        break
+            except Exception:
+                pass
     if not marcador_est and isinstance(analisis, dict):
         marcador_est = (analisis.get("seccion7_pronostico") or {}).get("marcador_estimado", "")
     return analisis or {}, marcador_est
 
 
 def recolectar_fallos_por_liga():
-    """Busca fallos recientes en matches e historial sin lección procesada y los agrupa por liga."""
     por_liga = {}
     sin_analisis = []
     vistos = set()
     limite_fecha = (datetime.now(VZLA) - timedelta(days=7)).strftime("%Y-%m-%d")
 
     for col in ("matches", "historial"):
-        docs = db.collection(col).where(filter=FieldFilter("resultado_ia", "==", "FALLO")).stream()
+        try:
+            query = (
+                db.collection(col)
+                .where(filter=FieldFilter("resultado_ia", "==", "FALLO"))
+                .order_by("fecha", direction=firestore.Query.DESCENDING)
+                .limit(MAX_DOCS_SCAN)
+            )
+            docs = query.stream()
+        except Exception:
+            docs = db.collection(col).where(filter=FieldFilter("resultado_ia", "==", "FALLO")).stream()
         for snap in docs:
             d = snap.to_dict() or {}
             gid = d.get("game_id") or snap.id
             if gid in vistos or d.get("leccion_hecha"):
                 continue
             fecha = str(d.get("fecha", ""))
-            if fecha and fecha < limite_fecha:
+            if not fecha or fecha < limite_fecha:
                 continue
             vistos.add(gid)
 
@@ -139,8 +166,41 @@ def recolectar_fallos_por_liga():
     return por_liga, sin_analisis
 
 
+def _extraer_lecciones_groq(texto):
+    return _extraer_lista_json(texto)
+
+
+def _fallback_groq(prompt):
+    if not GROQ_API_KEY:
+        return []
+    try:
+        import requests
+        headers = {
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json",
+        }
+        body = {
+            "model": GROQ_MODEL,
+            "messages": [
+                {"role": "system", "content": "Eres un Head Quant auditor. Responde ÚNICAMENTE con un arreglo JSON de strings."},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.2,
+            "max_completion_tokens": 1024,
+            "response_format": {"type": "json_object"},
+        }
+        r = requests.post(GROQ_URL, headers=headers, json=body, timeout=30)
+        if r.status_code != 200:
+            return []
+        data = r.json() or {}
+        texto = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+        return _extraer_lista_json(texto)
+    except Exception as ex:
+        log.warning(f"⚠️ Fallback Groq falló: {ex}")
+        return []
+
+
 def generar_lecciones_liga(liga, fallos):
-    """Ejecuta 1 sola llamada a Gemini para extraer 1-2 lecciones cuantitativas por liga."""
     resumen_fallos = []
     for f in fallos[:MAX_FALLOS_POR_LIGA]:
         linea = (
@@ -168,14 +228,24 @@ def generar_lecciones_liga(liga, fallos):
           'Ejemplo de formato exacto: ["Lección 1...", "Lección 2..."]'
     )
 
-    config = types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
-    resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
-    return _extraer_lista_json(resp.text)
+    try:
+        config = types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
+        resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
+        return _extraer_lista_json(resp.text)
+    except Exception as e:
+        if _es_error_429(e):
+            raise
+        log.warning(f"⚠️ Gemini falló en {liga}: {e}. Intentando fallback Groq.")
+        return _fallback_groq(prompt)
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.2 · modelo={MODELO_IA}")
-    por_liga, sin_analisis = recolectar_fallos_por_liga()
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.3 · modelo={MODELO_IA}")
+    try:
+        por_liga, sin_analisis = recolectar_fallos_por_liga()
+    except Exception as ex:
+        log.error(f"❌ Error recolectando fallos: {ex}")
+        return
 
     for gid in sin_analisis:
         try:
@@ -195,6 +265,8 @@ def main():
             ref = db.collection("lecciones_liga").document(doc_id)
             snap = ref.get()
             anteriores = (snap.to_dict() or {}).get("lecciones", []) if snap.exists else []
+            if not isinstance(anteriores, list):
+                anteriores = []
 
             combinadas = list(anteriores)
             for lec in nuevas:
