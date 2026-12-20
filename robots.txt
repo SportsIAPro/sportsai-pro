@@ -4,3 +4,5 @@ Disallow: /api/
 Disallow: /admin
 
 Sitemap: https://kromoscore.vercel.app/sitemap.xml
+# LLMs
+# https://kromoscore.vercel.app/llms.txt
