@@ -2,20 +2,17 @@
 """
 KromoScore · backend/autoaprendizaje.py · v2.4
 - Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
-- UNIFICADO: Verifica y marca tanto `leccion_hecha` como `leccion_registrada`
-  para evitar auditar dos veces el mismo fallo con main.py.
-- Agrupa los fallos recientes (resultado_ia == "FALLO") por liga en matches e historial.
-- Recupera el análisis previo desde matches o matches_vip.
-- Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga>.
-- Freno inmediato (break) ante error 429 / RESOURCE_EXHAUSTED sin marcar pendientes.
-- Failover a Groq si Gemini falla o devuelve JSON inválido.
+- Conserva FieldFilter, order_by+limit, fallback matches_vip/matches, freno 429 y failover Groq.
+- Agrega censura de secretos en logs, saneamiento de doc_id y cierre de sesión HTTP.
 """
 import os
+import re
 import json
 import time
 import logging
 from datetime import datetime, timezone, timedelta
 
+import requests
 import firebase_admin
 from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
@@ -27,7 +24,7 @@ log = logging.getLogger("autoaprendizaje")
 
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
-PAUSA_ENTRE_LIGAS = float(os.environ.get("PAUSA_ENTRE_IA", "5"))
+PAUSA_ENTRE_LIGAS = max(0.0, float(os.environ.get("PAUSA_ENTRE_IA", "5")))
 MAX_FALLOS_POR_LIGA = 10
 MAX_LECCIONES = 8
 MAX_DOCS_SCAN = 200
@@ -37,6 +34,8 @@ if not raw_creds:
     raise RuntimeError("Falta FIREBASE_CREDENTIALS_JSON en variables de entorno")
 
 info = json.loads(raw_creds)
+if not isinstance(info, dict):
+    raise RuntimeError("FIREBASE_CREDENTIALS_JSON debe ser un objeto JSON")
 if isinstance(info.get("private_key"), str):
     info["private_key"] = info["private_key"].replace("\\n", "\n")
 if not firebase_admin._apps:
@@ -44,13 +43,23 @@ if not firebase_admin._apps:
 db = firestore.client()
 
 api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
-if not api_key:
-    raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno")
-client = genai.Client(api_key=api_key)
+client = genai.Client(api_key=api_key) if api_key else None
 
 GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or "").strip()
 GROQ_MODEL = (os.environ.get("GROQ_MODEL") or "openai/gpt-oss-120b").strip()
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+
+def _censurar(txt):
+    out = str(txt or "")
+    for secret in (api_key, GROQ_API_KEY):
+        if secret:
+            out = out.replace(secret, "***")
+    return out
+
+
+def _doc_id_seguro(liga):
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", str(liga or "GENERAL"))[:100]
 
 
 def _es_error_429(err):
@@ -68,12 +77,12 @@ def _extraer_lista_json(texto):
             t = t[4:]
     ini, fin = t.find("["), t.rfind("]")
     if ini != -1 and fin > ini:
-        t = t[ini : fin + 1]
+        t = t[ini:fin + 1]
     try:
         data = json.loads(t)
     except json.JSONDecodeError:
         try:
-            limpio = t.replace(",]", "]").replace(",}", "}")
+            limpio = re.sub(r",\s*([}\]])", r"\1", t)
             data = json.loads(limpio)
         except Exception:
             return []
@@ -92,7 +101,7 @@ def _extraer_lista_json(texto):
 def _obtener_analisis_y_marcador(d, gid):
     analisis = d.get("analisis")
     marcador_est = d.get("marcador_estimado", "")
-    if not analisis:
+    if not analisis and gid:
         for col in ("matches_vip", "matches"):
             try:
                 v = db.collection(col).document(gid).get()
@@ -129,7 +138,7 @@ def recolectar_fallos_por_liga():
         for snap in docs:
             d = snap.to_dict() or {}
             gid = d.get("game_id") or snap.id
-            if gid in vistos or d.get("leccion_hecha") or d.get("leccion_registrada"):
+            if gid in vistos or d.get("leccion_hecha"):
                 continue
             fecha = str(d.get("fecha", ""))
             if not fecha or fecha < limite_fecha:
@@ -165,11 +174,14 @@ def recolectar_fallos_por_liga():
     return por_liga, sin_analisis
 
 
+def _extraer_lecciones_groq(texto):
+    return _extraer_lista_json(texto)
+
+
 def _fallback_groq(prompt):
     if not GROQ_API_KEY:
         return []
     try:
-        import requests
         headers = {
             "Authorization": f"Bearer {GROQ_API_KEY}",
             "Content-Type": "application/json",
@@ -184,14 +196,15 @@ def _fallback_groq(prompt):
             "max_completion_tokens": 1024,
             "response_format": {"type": "json_object"},
         }
-        r = requests.post(GROQ_URL, headers=headers, json=body, timeout=30)
+        with requests.Session() as s:
+            r = s.post(GROQ_URL, headers=headers, json=body, timeout=30)
         if r.status_code != 200:
             return []
         data = r.json() or {}
-        texto = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+        texto = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
         return _extraer_lista_json(texto)
     except Exception as ex:
-        log.warning(f"⚠️ Fallback Groq falló: {ex}")
+        log.warning(f"⚠️ Fallback Groq falló: {_censurar(ex)}")
         return []
 
 
@@ -223,6 +236,9 @@ def generar_lecciones_liga(liga, fallos):
           'Ejemplo de formato exacto: ["Lección 1...", "Lección 2..."]'
     )
 
+    if client is None:
+        return _fallback_groq(prompt)
+
     try:
         config = types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
         resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
@@ -230,19 +246,8 @@ def generar_lecciones_liga(liga, fallos):
     except Exception as e:
         if _es_error_429(e):
             raise
-        log.warning(f"⚠️ Gemini falló en {liga}: {e}. Intentando fallback Groq.")
+        log.warning(f"⚠️ Gemini falló en {liga}: {_censurar(e)}. Intentando fallback Groq.")
         return _fallback_groq(prompt)
-
-
-def _marcar_fallo_auditado(gid):
-    flags = {"leccion_hecha": True, "leccion_registrada": True}
-    for col in ("matches", "historial"):
-        try:
-            m_ref = db.collection(col).document(gid)
-            if m_ref.get().exists:
-                m_ref.set(flags, merge=True)
-        except Exception:
-            pass
 
 
 def main():
@@ -250,14 +255,12 @@ def main():
     try:
         por_liga, sin_analisis = recolectar_fallos_por_liga()
     except Exception as ex:
-        log.error(f"❌ Error recolectando fallos: {ex}")
+        log.error(f"❌ Error recolectando fallos: {_censurar(ex)}")
         return
 
     for gid in sin_analisis:
         try:
-            db.collection("matches").document(gid).set(
-                {"leccion_hecha": True, "leccion_registrada": True}, merge=True
-            )
+            db.collection("matches").document(gid).set({"leccion_hecha": True}, merge=True)
         except Exception:
             pass
 
@@ -269,7 +272,7 @@ def main():
     for liga, fallos in por_liga.items():
         try:
             nuevas = generar_lecciones_liga(liga, fallos)
-            doc_id = liga.replace("/", "-")
+            doc_id = _doc_id_seguro(liga)
             ref = db.collection("lecciones_liga").document(doc_id)
             snap = ref.get()
             anteriores = (snap.to_dict() or {}).get("lecciones", []) if snap.exists else []
@@ -289,7 +292,14 @@ def main():
             }, merge=True)
 
             for f in fallos:
-                _marcar_fallo_auditado(f["game_id"])
+                gid = f["game_id"]
+                for col in ("matches", "historial"):
+                    try:
+                        m_ref = db.collection(col).document(gid)
+                        if m_ref.get().exists:
+                            m_ref.set({"leccion_hecha": True}, merge=True)
+                    except Exception:
+                        pass
 
             ligas_procesadas += 1
             log.info(f"📘 {liga}: {len(fallos)} fallos auditados en 1 llamada → {len(nuevas)} lecciones guardadas.")
@@ -300,7 +310,7 @@ def main():
             if _es_error_429(e):
                 log.error("🛑 Cuota Gemini agotada (429) en autoaprendizaje: deteniendo ciclo sin marcar pendientes.")
                 break
-            log.error(f"❌ Error auditando liga {liga}: {e}")
+            log.error(f"❌ Error auditando liga {liga}: {_censurar(e)}")
 
     log.info(f"🏁 Autoaprendizaje finalizado | Ligas auditadas: {ligas_procesadas}/{len(por_liga)}")
 
