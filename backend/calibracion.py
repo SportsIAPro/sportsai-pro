@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Calibración de probabilidades (ECE + bins + ajuste) v2.4
-- Idempotente por match_id en Firestore `calibracion`.
-- Validación estricta de floats (sin NaN/inf), normalización de fecha YYYY-MM-DD
-  y guardas en ajuste de probabilidad.
+KromoScore - Calibración de probabilidades (ECE + bins + ajuste) v2.5
+- Idempotente por match_id saneado en Firestore `calibracion`.
+- Validación estricta de floats (sin NaN/inf en prob ni edge_pct), normalización
+  de fecha YYYY-MM-DD y guardas en ajuste de probabilidad.
 """
 import re
 import math
@@ -30,6 +30,20 @@ def _normalizar_fecha_str(fecha_val) -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
 
 
+def _float_seguro(val) -> Optional[float]:
+    if val is None or val == "":
+        return None
+    try:
+        f = float(val)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except Exception:
+        return None
+
+
+def _doc_id_seguro(raw_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", str(raw_id or "").strip())[:120]
+
+
 def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: bool):
     if db is None or not isinstance(match, dict) or not isinstance(vip, dict):
         return
@@ -37,12 +51,16 @@ def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: 
         match_id = str(match.get("id") or match.get("game_id") or "").strip()
         if not match_id:
             return
+        doc_id = _doc_id_seguro(match_id)
+        if not doc_id:
+            return
+
         prob = vip.get("prob_pick") if vip.get("prob_pick") is not None else vip.get("prob_max")
-        prob_val = None
-        if prob is not None:
-            f = float(prob)
-            if not (math.isnan(f) or math.isinf(f)):
-                prob_val = round(max(0.0, min(100.0, f)), 2)
+        prob_f = _float_seguro(prob)
+        prob_val = round(max(0.0, min(100.0, prob_f)), 2) if prob_f is not None else None
+
+        edge_f = _float_seguro(vip.get("edge_pct"))
+        edge_val = round(edge_f, 2) if edge_f is not None else None
 
         doc = {
             "match_id": match_id,
@@ -52,12 +70,12 @@ def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: 
             "tipo_mercado": vip.get("tipo_mercado") or vip.get("mercado"),
             "linea_mercado": vip.get("linea_mercado"),
             "pick": vip.get("pick_recomendado"),
-            "edge_pct": vip.get("edge_pct"),
+            "edge_pct": edge_val,
             "acerto": bool(acerto),
             "fecha": _normalizar_fecha_str(match.get("fecha_utc") or match.get("fecha")),
             "creado_en": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
-        db.collection("calibracion").document(match_id).set(doc, merge=True)
+        db.collection("calibracion").document(doc_id).set(doc, merge=True)
     except Exception as ex:
         log.warning(f"⚠️ Error guardando calibración: {ex}")
 
@@ -78,7 +96,7 @@ def _parse_fecha_utc(fecha_str):
 
 
 def _leer_calibracion(db, dias: int, deporte: Optional[str] = None,
-                       liga: Optional[str] = None) -> List[Dict[str, Any]]:
+                      liga: Optional[str] = None) -> List[Dict[str, Any]]:
     if db is None:
         return []
     try:
@@ -131,16 +149,8 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
     total = 0
     descartados = 0
     for c in registros:
-        p = c.get("prob_predicha")
-        if p is None:
-            descartados += 1
-            continue
-        try:
-            p = float(p)
-        except Exception:
-            descartados += 1
-            continue
-        if math.isnan(p) or math.isinf(p) or p < 50 or p > 84:
+        p = _float_seguro(c.get("prob_predicha"))
+        if p is None or p < 50 or p > 84:
             descartados += 1
             continue
         idx = _bin_idx(p)
