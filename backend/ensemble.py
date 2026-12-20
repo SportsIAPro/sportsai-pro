@@ -1,33 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Ensemble selectivo Gemini + Groq · v2.1
+KromoScore - Ensemble selectivo Gemini + Groq · v2.2
 - Modelo 1: Gemini (Google AI Studio) — gemini-3.5-flash-lite
 - Modelo 2: Groq (Llama/GPT OSS) — openai/gpt-oss-120b
-- Promedia probabilidades y calcula confianza del consenso
-- Si un modelo falla, usa el otro (fallback elegante)
-- Cap 50-84% en probabilidades (regla de oro #2)
-- Manejo de 401/403 en Gemini (sin reintentar)
-- Validación de candidates/choices vacíos
-- Parseo robusto de JSON con backticks y comillas simples
-- Logging con logging (no print)
-- API keys leídas en runtime (no al importar)
-
-⚠️ IMPORTANTE sobre gemini-3.5-flash-lite:
-- NO soporta temperature personalizado (sería ignorado)
-- NO soporta frequencyPenalty ni presencePenalty (daría error 400)
-- Solo enviamos generationConfig con maxOutputTokens y responseMimeType
-
-⚠️ IMPORTANTE sobre Groq (openai/gpt-oss-120b):
-- Endpoint OpenAI-compatible: https://api.groq.com/openai/v1/chat/completions
-- Soporta temperature, max_completion_tokens, top_p, reasoning_effort
-- response_format: {"type": "json_object"} compatible
+- CORREGIDO: Lee y promedia probabilidades anidadas dentro de seccion7_pronostico
+  (100% compatible con prompts.py y main.py::validar_y_normalizar).
+- Cap 50-84% en probabilidades (regla de oro #2).
+- Si un modelo falla, usa el otro (fallback elegante).
+- API keys leídas en runtime (no al importar).
 """
 import os
 import json
 import time
 import re
 import logging
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Tuple
 
 try:
     import requests  # type: ignore
@@ -64,11 +51,35 @@ def _timeout():
     return float(os.environ.get("ENSEMBLE_TIMEOUT", "60"))
 
 
+def _num(x, default=0.0):
+    try:
+        return float(x)
+    except Exception:
+        return default
+
+
+def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX):
+    x = _num(v, 0.0)
+    return int(round(max(lo, min(hi, x))))
+
+
+def _extraer_pronostico(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Extrae el bloque de pronóstico tanto si viene anidado en seccion7_pronostico como plano."""
+    if not isinstance(doc, dict):
+        return {}
+    s7 = doc.get("seccion7_pronostico")
+    if isinstance(s7, dict) and s7:
+        return s7
+    return doc
+
+
 def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
     if not _gemini_key() or requests is None:
         return {}
-    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-           f"{_gemini_model()}:generateContent?key={_gemini_key()}")
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{_gemini_model()}:generateContent?key={_gemini_key()}"
+    )
     body = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -101,7 +112,9 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
             candidates = data.get("candidates") or []
             if not candidates:
                 return {}
-            texto = (candidates[0].get("content", {}).get("parts", [{}])[0].get("text") or "")
+            texto = (
+                candidates[0].get("content", {}).get("parts", [{}])[0].get("text") or ""
+            )
             return _parsear_json(texto)
         except Exception as e:
             log.warning(f"  [Gemini excepción] {e}")
@@ -122,7 +135,7 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "temperature": 0.35,
+        "temperature": 0.3,
         "max_completion_tokens": 2048,
         "top_p": 1,
         "reasoning_effort": "medium",
@@ -130,8 +143,12 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
     }
     for intento in range(3):
         try:
-            r = requests.post("https://api.groq.com/openai/v1/chat/completions",
-                              headers=headers, json=body, timeout=_timeout())
+            r = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=body,
+                timeout=_timeout(),
+            )
             if r.status_code == 401:
                 log.error("  [Groq 401] API key inválida")
                 return {}
@@ -165,28 +182,24 @@ def _parsear_json(texto: str) -> Dict[str, Any]:
     if i == -1 or j == -1 or j <= i:
         return {}
     try:
-        return json.loads(t[i:j+1])
+        return json.loads(t[i : j + 1])
     except Exception:
         try:
-            limpio = re.sub(r",\s*([}\]])", r"\1", t[i:j+1])
+            limpio = re.sub(r",\s*([}\]])", r"\1", t[i : j + 1])
             return json.loads(limpio)
         except Exception:
             try:
-                limpio2 = t[i:j+1].replace("'", '"')
+                limpio2 = t[i : j + 1].replace("'", '"')
                 return json.loads(limpio2)
             except Exception:
                 return {}
 
 
-def _cap(v, lo=CAP_PROB_MIN, hi=CAP_PROB_MAX):
-    try:
-        x = float(v)
-    except Exception:
-        x = 0.0
-    return int(round(max(lo, min(hi, x))))
-
-
 def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Promedia las respuestas de Gemini (a) y Groq (b) respetando el esquema anidado
+    `seccion7_pronostico` requerido por main.py::validar_y_normalizar().
+    """
     if not a and not b:
         return {}
     if not a:
@@ -194,83 +207,81 @@ def _promediar_probs(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
     if not b:
         return dict(a)
 
-    def _num(x, default=0):
-        try:
-            return float(x)
-        except Exception:
-            return default
+    pa = _extraer_pronostico(a)
+    pb = _extraer_pronostico(b)
 
-    prob_local = (_num(a.get("prob_local")) + _num(b.get("prob_local"))) / 2.0
-    prob_empate = (_num(a.get("prob_empate")) + _num(b.get("prob_empate"))) / 2.0
-    prob_visitante = (_num(a.get("prob_visitante")) + _num(b.get("prob_visitante"))) / 2.0
-    prob_pick = (_num(a.get("prob_pick")) + _num(b.get("prob_pick"))) / 2.0
+    pl_a, pl_b = _num(pa.get("prob_local")), _num(pb.get("prob_local"))
+    pe_a, pe_b = _num(pa.get("prob_empate")), _num(pb.get("prob_empate"))
+    pv_a, pv_b = _num(pa.get("prob_visitante")), _num(pb.get("prob_visitante"))
 
-    pick_a = (a.get("pick_recomendado") or "").strip()
-    pick_b = (b.get("pick_recomendado") or "").strip()
-    if pick_a.lower() == pick_b.lower() and pick_a:
+    pp_a = _num(pa.get("prob_pick")) or max(pl_a, pe_a, pv_a)
+    pp_b = _num(pb.get("prob_pick")) or max(pl_b, pe_b, pv_b)
+
+    prob_local = (pl_a + pl_b) / 2.0
+    prob_empate = (pe_a + pe_b) / 2.0
+    prob_visitante = (pv_a + pv_b) / 2.0
+    prob_pick = (pp_a + pp_b) / 2.0
+
+    # Base del modelo con mayor claridad/probabilidad
+    base_doc, base_p = (a, pa) if pp_a >= pp_b else (b, pb)
+
+    pick_a = str(pa.get("pick_recomendado") or "").strip()
+    pick_b = str(pb.get("pick_recomendado") or "").strip()
+    coinciden = bool(pick_a and pick_b and pick_a.lower() == pick_b.lower())
+
+    if coinciden:
         pick_final = pick_a
-        tipo_final = a.get("tipo_mercado") or b.get("tipo_mercado") or "GANAR"
-        linea_final = a.get("linea_mercado") or b.get("linea_mercado") or ""
+        mercado_final = pa.get("mercado") or pa.get("tipo_mercado") or pb.get("mercado") or "Ganador"
+        linea_final = pa.get("linea_mercado") or pb.get("linea_mercado") or ""
     else:
-        if _num(a.get("prob_pick")) >= _num(b.get("prob_pick")):
-            pick_final = pick_a or pick_b
-            tipo_final = a.get("tipo_mercado") or "GANAR"
-            linea_final = a.get("linea_mercado") or ""
-        else:
-            pick_final = pick_b or pick_a
-            tipo_final = b.get("tipo_mercado") or "GANAR"
-            linea_final = b.get("linea_mercado") or ""
-    if not pick_final:
-        pick_final = "GANAR"
+        pick_final = str(base_p.get("pick_recomendado") or pick_a or pick_b or "Ganador").strip()
+        mercado_final = base_p.get("mercado") or base_p.get("tipo_mercado") or "Ganador"
+        linea_final = base_p.get("linea_mercado") or ""
 
-    orden_sem = {"verde": 0, "amarillo": 1, "rojo": 2}
-    sem_a = (a.get("semaforo") or "amarillo").lower()
-    sem_b = (b.get("semaforo") or "amarillo").lower()
-    sem_final = sem_a if orden_sem.get(sem_a, 1) >= orden_sem.get(sem_b, 1) else sem_b
-
-    return {
-        "prob_local": _cap(prob_local),
-        "prob_empate": _cap(prob_empate) if prob_empate > 0 else 0,
-        "prob_visitante": _cap(prob_visitante),
-        "prob_pick": _cap(prob_pick),
+    # Construir seccion7_pronostico promediada
+    s7_final = dict(base_p)
+    s7_final.update({
+        "prob_local": _cap(prob_local, 0, CAP_PROB_MAX),
+        "prob_empate": _cap(prob_empate, 0, CAP_PROB_MAX) if prob_empate > 0 else 0,
+        "prob_visitante": _cap(prob_visitante, 0, CAP_PROB_MAX),
+        "prob_pick": _cap(prob_pick, CAP_PROB_MIN, CAP_PROB_MAX),
         "pick_recomendado": pick_final,
-        "tipo_mercado": tipo_final,
+        "mercado": mercado_final,
         "linea_mercado": linea_final,
-        "semaforo": sem_final,
-        "es_banquero": bool(prob_pick >= 75),
-        "justificacion_vip": (
-            a.get("justificacion_vip") if _num(a.get("prob_pick")) >= _num(b.get("prob_pick"))
-            else b.get("justificacion_vip")
-        ) or "",
-        "seccion2_bajas": a.get("seccion2_bajas") or b.get("seccion2_bajas") or {},
-        "seccion6_mercados": a.get("seccion6_mercados") or b.get("seccion6_mercados") or [],
-        "cadena_razonamiento_quant": (
-            a.get("cadena_razonamiento_quant") if _num(a.get("prob_pick")) >= _num(b.get("prob_pick"))
-            else b.get("cadena_razonamiento_quant")
-        ) or "",
-        "marcador_estimado": a.get("marcador_estimado") or b.get("marcador_estimado") or "",
-        "nivel_confianza": a.get("nivel_confianza") or b.get("nivel_confianza") or "MEDIA",
-        "_ensemble": {
-            "modelos": {
-                "gemini": {
-                    "pick": pick_a,
-                    "prob_pick": _num(a.get("prob_pick")),
-                    "prob_local": _num(a.get("prob_local")),
-                    "prob_visitante": _num(a.get("prob_visitante")),
-                    "tipo_mercado": a.get("tipo_mercado"),
-                },
-                "groq": {
-                    "pick": pick_b,
-                    "prob_pick": _num(b.get("prob_pick")),
-                    "prob_local": _num(b.get("prob_local")),
-                    "prob_visitante": _num(b.get("prob_visitante")),
-                    "tipo_mercado": b.get("tipo_mercado"),
-                },
+    })
+
+    # Reconstruir documento completo preservando secciones analíticas
+    resultado = dict(base_doc)
+    resultado["seccion7_pronostico"] = s7_final
+    resultado["prob_local"] = s7_final["prob_local"]
+    resultado["prob_empate"] = s7_final["prob_empate"]
+    resultado["prob_visitante"] = s7_final["prob_visitante"]
+    resultado["prob_pick"] = s7_final["prob_pick"]
+    resultado["pick_recomendado"] = pick_final
+    resultado["mercado"] = mercado_final
+    resultado["linea_mercado"] = linea_final
+
+    resultado["_ensemble"] = {
+        "modelos": {
+            "gemini": {
+                "pick": pick_a,
+                "prob_pick": round(pp_a, 1),
+                "prob_local": round(pl_a, 1),
+                "prob_visitante": round(pv_a, 1),
+                "mercado": pa.get("mercado") or pa.get("tipo_mercado") or "",
             },
-            "coinciden_pick": bool(pick_a.lower() == pick_b.lower() and pick_a),
-            "diferencia_prob": round(abs(_num(a.get("prob_pick")) - _num(b.get("prob_pick"))), 1),
+            "groq": {
+                "pick": pick_b,
+                "prob_pick": round(pp_b, 1),
+                "prob_local": round(pl_b, 1),
+                "prob_visitante": round(pv_b, 1),
+                "mercado": pb.get("mercado") or pb.get("tipo_mercado") or "",
+            },
         },
+        "coinciden_pick": coinciden,
+        "diferencia_prob": round(abs(pp_a - pp_b), 1),
     }
+    return resultado
 
 
 def _calcular_confianza(ensemble_data: Dict[str, Any]) -> str:
