@@ -1,4 +1,8 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint)."""
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.3
+- v2.3: notify_telegram/notify_whatsapp en try/except + parsear_fecha con Timestamp
+  + buscar_pago_por_referencia valida vacía + nueva_clave verifica colisión
+  + get_db con manejo de error + config con TTL
+"""
 import hashlib
 import hmac
 import html
@@ -32,14 +36,22 @@ ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 _db = None
 _cfg = None
+_cfg_ts = 0.0
+_CFG_TTL = 300.0
 
 
 def get_db():
     global _db
     if _db is not None:
         return _db
+    raw = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
+    if not raw:
+        raise RuntimeError("Falta FIREBASE_CREDENTIALS_JSON en variables de entorno")
+    try:
+        info = json.loads(raw)
+    except json.JSONDecodeError as ex:
+        raise RuntimeError(f"FIREBASE_CREDENTIALS_JSON inválido: {ex}")
     if not firebase_admin._apps:
-        info = json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"])
         if isinstance(info.get("private_key"), str):
             info["private_key"] = info["private_key"].replace("\\n", "\n")
         firebase_admin.initialize_app(credentials.Certificate(info))
@@ -48,8 +60,8 @@ def get_db():
 
 
 def config():
-    global _cfg
-    if _cfg is not None:
+    global _cfg, _cfg_ts
+    if _cfg is not None and (time.time() - _cfg_ts) < _CFG_TTL:
         return _cfg
     base = os.path.dirname(os.path.realpath(__file__))
     rutas = (
@@ -61,6 +73,7 @@ def config():
         if os.path.exists(ruta):
             with open(ruta, "r", encoding="utf-8") as f:
                 _cfg = json.load(f)
+            _cfg_ts = time.time()
             return _cfg
     raise FileNotFoundError("pagos_config.json no encontrado")
 
@@ -77,8 +90,6 @@ def config_publica():
 
 
 def plan_por_id(plan_id):
-    """Busca un plan por su id en la configuración del servidor. Única fuente de verdad
-    para días y monto: el cliente nunca puede inventar estos valores."""
     for p in config().get("planes", []):
         if str(p.get("id", "")) == str(plan_id):
             return p
@@ -90,12 +101,10 @@ def ahora():
 
 
 def h(valor):
-    """Escapa texto para Telegram (parse_mode HTML)."""
     return html.escape(str(valor if valor is not None else ""), quote=False)
 
 
 def limpiar(valor):
-    """Convierte fechas/Timestamps/objetos Firestore a tipos serializables por json.dumps."""
     if isinstance(valor, (datetime, date)):
         return valor.isoformat()
     if isinstance(valor, dict):
@@ -114,6 +123,11 @@ def parsear_fecha(valor):
         return valor.astimezone(VZLA).date() if valor.tzinfo else valor.date()
     if isinstance(valor, date):
         return valor
+    if hasattr(valor, "to_datetime"):
+        try:
+            return valor.to_datetime().astimezone(VZLA).date()
+        except Exception:
+            pass
     try:
         a, m, d = str(valor or "").strip()[:10].split("-")
         return date(int(a), int(m), int(d))
@@ -131,7 +145,6 @@ def seguro_igual(a, b):
 
 
 def exceso_limite(db, nombre, ident, maximo, ventana_seg):
-    """Cuenta un intento. Devuelve True si ya superó 'maximo' dentro de la ventana."""
     ref = db.collection("rate_limit").document(f"{nombre}_{ident}")
 
     @firestore.transactional
@@ -159,7 +172,12 @@ def generar_clave():
 
 
 def nueva_clave(db, dias, email="sin-email", origen="manual"):
-    clave = generar_clave()
+    for _ in range(100):
+        clave = generar_clave()
+        if not db.collection("suscriptores_vip").document(clave).get().exists:
+            break
+    else:
+        raise RuntimeError("No se pudo generar una clave única")
     vence = ahora() + timedelta(days=dias)
     db.collection("suscriptores_vip").document(clave).set({
         "activo": True, "vence": vence.strftime("%Y-%m-%d"),
@@ -169,7 +187,6 @@ def nueva_clave(db, dias, email="sin-email", origen="manual"):
     return clave, vence.strftime("%Y-%m-%d")
 
 
-# ---------- Telegram ----------
 def _tg(metodo, payload):
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     if not token:
@@ -214,7 +231,6 @@ def tg_send(chat_id, texto):
     return _tg("sendMessage", {"chat_id": chat_id, "text": texto[:4000], "parse_mode": "HTML"})
 
 
-# ---------- WhatsApp (Cloud API de Meta) ----------
 def notify_whatsapp(numero, texto):
     token = os.environ.get("WHATSAPP_TOKEN", "")
     phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
@@ -241,7 +257,6 @@ def notify_whatsapp(numero, texto):
         return False
 
 
-# ---------- Verificación on-chain (RPC público de BNB Chain, sin API key) ----------
 def _rpc(metodo, params):
     ultimo = None
     for url in BSC_RPCS:
@@ -257,7 +272,6 @@ def _rpc(metodo, params):
 
 
 def verificar_tx_bep20(txid, direccion, minimo_usdt):
-    """Devuelve (ok, detalle, direccion_emisor)."""
     txid = (txid or "").strip().lower()
     if not TX_RE.match(txid):
         return False, "TXID con formato inválido", None
@@ -292,9 +306,11 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
     return False, "La transacción no envía USDT a tu dirección", None
 
 
-# ---------- Pagos ----------
 def buscar_pago_por_referencia(db, referencia):
-    for doc in db.collection("pagos_pendientes").where(filter=FieldFilter("referencia", "==", referencia)).limit(1).stream():
+    ref_clean = re.sub(r"\s+", " ", str(referencia or "").strip()).upper()
+    if len(ref_clean) < 4:
+        return None
+    for doc in db.collection("pagos_pendientes").where(filter=FieldFilter("referencia", "==", ref_clean)).limit(1).stream():
         d = doc.to_dict() or {}
         d["id"] = doc.id
         return d
@@ -314,7 +330,6 @@ def contacto_coincide(pago, texto):
 
 
 def aprobar_pago(db, pago_id, por="admin"):
-    """Aprobación atómica: dos clics simultáneos nunca generan dos claves."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return None, "ID inválido"
     ref = db.collection("pagos_pendientes").document(pago_id)
@@ -348,17 +363,23 @@ def aprobar_pago(db, pago_id, por="admin"):
         return None, "Error interno al aprobar el pago, reintenta"
     if err:
         return None, err
-    notify_telegram(
-        f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
-        f"Método: {h(p.get('metodo'))}\nPlan: {h(p.get('plan_nombre') or 'N/D')}\n"
-        f"Clave: <code>{h(clave)}</code>"
-    )
-    if p.get("telefono"):
-        notify_whatsapp(
-            p["telefono"],
-            f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-            f"Válida hasta {vence}. Ingresa en {config().get('url_web')}",
+    try:
+        notify_telegram(
+            f"✅ <b>PAGO APROBADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\n"
+            f"Método: {h(p.get('metodo'))}\nPlan: {h(p.get('plan_nombre') or 'N/D')}\n"
+            f"Clave: <code>{h(clave)}</code>"
         )
+    except Exception as ex:
+        log.warning(f"⚠️ notify_telegram falló tras aprobar: {ex}")
+    if p.get("telefono"):
+        try:
+            notify_whatsapp(
+                p["telefono"],
+                f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
+                f"Válida hasta {vence}. Ingresa en {config().get('url_web')}",
+            )
+        except Exception as ex:
+            log.warning(f"⚠️ notify_whatsapp falló tras aprobar: {ex}")
     return clave, None
 
 
@@ -389,11 +410,17 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
         return "Error interno al rechazar el pago, reintenta"
     if err:
         return err
-    notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
+    try:
+        notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
+    except Exception as ex:
+        log.warning(f"⚠️ notify_telegram falló tras rechazar: {ex}")
     if p.get("telefono"):
-        notify_whatsapp(
-            p["telefono"],
-            f"❌ KromoScore: tu pago ref {p.get('referencia')} fue rechazado: "
-            f"{motivo}. Escríbenos para revisarlo.",
-        )
+        try:
+            notify_whatsapp(
+                p["telefono"],
+                f"❌ KromoScore: tu pago ref {p.get('referencia')} fue rechazado: "
+                f"{motivo}. Escríbenos para revisarlo.",
+            )
+        except Exception as ex:
+            log.warning(f"⚠️ notify_whatsapp falló tras rechazar: {ex}")
     return None
