@@ -1,10 +1,11 @@
 """
-KromoScore · /api/partido?id=GAME_ID — ficha individual de un partido (SEO + verificación pública).
+KromoScore · /api/partido?id=GAME_ID — ficha individual de un partido (v2.0).
 - GET ?id=... → devuelve el partido desde Firestore (matches / historial).
-- Blindaje VIP: si es_vip y no pick_gratis y no está FINALIZADO, elimina campos privados.
+- Blindaje VIP estricto: si es_vip y no pick_gratis y no está FINALIZADO, elimina
+  la Cuota Pick, línea, mercado recomendado, edge_pct, justificación y análisis privado.
 - Desbloqueo post-finalización: si estado == FINALIZADO, expone verificacion_publica.
+- Sincronización de confianza: calcula BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%) si falta.
 - CORS whitelist (ALLOWED_ORIGINS env var).
-- Tolera estados vacíos: nunca devuelve 500 por datos.
 """
 import json
 import os
@@ -22,12 +23,27 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 ID_RE = re.compile(r"^[A-Za-z0-9_\-]{3,120}$")
 
 CAMPOS_VIP_PRIVADOS = (
-    "pick_recomendado", "tipo_mercado", "linea_mercado",
+    "pick_recomendado", "tipo_mercado", "mercado", "linea_mercado",
     "edge_pct", "justificacion_vip", "seccion6_mercados",
     "justificacion_abierta", "prob_pick", "cuota_mercado",
     "analisis", "marcador_estimado", "ensemble_meta",
-    "cadena_razonamiento_quant",
+    "cadena_razonamiento_quant", "stake_unidades", "score_confianza_datos",
 )
+
+
+def _etiqueta_confianza(prob_max):
+    """Regla única de confianza en todo KromoScore."""
+    try:
+        pm = float(prob_max or 0)
+    except (TypeError, ValueError):
+        return ""
+    if pm <= 0:
+        return ""
+    if pm >= 70:
+        return "ALTA"
+    if pm >= 60:
+        return "MEDIA"
+    return "BAJA"
 
 
 def _sanear_partido(item):
@@ -41,6 +57,10 @@ def _sanear_partido(item):
         copia["id"] = gid
         copia["game_id"] = gid
 
+    # Sincronizar etiqueta de confianza BAJA / MEDIA / ALTA
+    if not copia.get("confianza") and float(copia.get("prob_max", 0) or 0) > 0:
+        copia["confianza"] = _etiqueta_confianza(copia.get("prob_max", 0))
+
     estado = (copia.get("estado") or "").upper()
     es_vip = bool(copia.get("es_vip"))
     es_pick_gratis = bool(copia.get("pick_gratis"))
@@ -53,6 +73,7 @@ def _sanear_partido(item):
     elif es_vip and not es_pick_gratis:
         for campo in CAMPOS_VIP_PRIVADOS:
             copia.pop(campo, None)
+        copia["bloqueado_vip"] = True
     return limpiar(copia)
 
 
