@@ -1,12 +1,7 @@
-# KromoScore - Root dependencies (Vercel + GitHub Actions)
-# Base
+# KromoScore - Root dependencies (Vercel Serverless Functions)
+# Las funciones de api/ solo usan firebase-admin y requests.
+# pandas, beautifulsoup4, lxml, google-genai, protobuf NO se usan en api/.
+# Están en backend/requirements.txt para GitHub Actions.
 firebase-admin>=6.5.0,<7.0.0
 requests>=2.32.0,<3.0.0
-
-# Gemini SDK (para main.py, autoaprendizaje.py, ensemble.py)
-google-genai>=1.0.0,<2.0.0
-
-# Stats avanzadas (NBA Stats, Baseball Savant, FBref)
-pandas>=2.2.0,<3.0.0
-beautifulsoup4>=4.12.0,<5.0.0
-lxml>=5.3.0,<6.0.0
+google-cloud-firestore>=2.0.0,<3.0.0
