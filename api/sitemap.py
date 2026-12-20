@@ -8,10 +8,11 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import quote
 
 from google.cloud.firestore_v1.base_query import FieldFilter
-from comun import get_db, config, ahora
+from comun import get_db, config, ahora, limpiar
 
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+MAX_URLS = 1000
 
 
 class handler(BaseHTTPRequestHandler):
@@ -49,18 +50,29 @@ class handler(BaseHTTPRequestHandler):
                 f"<changefreq>hourly</changefreq>"
                 f"<priority>1.0</priority></url>"
             ]
-            for d in get_db().collection("matches").where(filter=FieldFilter("fecha", "in", fechas)).stream():
-                x = d.to_dict() or {}
-                if x.get("analisis_error") or not float(x.get("prob_max", 0) or 0):
-                    continue
-                fecha_partido = str(x.get("fecha", "")) or ahora_iso[:10]
-                lastmod = fecha_partido + "T00:00:00Z" if len(fecha_partido) == 10 else ahora_iso
-                filas.append(
-                    f"<url><loc>{html.escape(web + '/partido/' + quote(d.id))}</loc>"
-                    f"<lastmod>{html.escape(lastmod)}</lastmod>"
-                    f"<changefreq>daily</changefreq>"
-                    f"<priority>0.8</priority></url>"
+            db = get_db()
+            if db is not None:
+                query = (
+                    db.collection("matches")
+                    .where(filter=FieldFilter("fecha", "in", fechas))
+                    .limit(MAX_URLS)
                 )
+                for d in query.stream():
+                    x = d.to_dict() or {}
+                    if x.get("analisis_error") or not float(x.get("prob_max", 0) or 0):
+                        continue
+                    fecha_raw = limpiar(x.get("fecha"))
+                    fecha_partido = str(fecha_raw) if fecha_raw else ahora_iso[:10]
+                    if len(fecha_partido) >= 10 and fecha_partido[4] == "-" and fecha_partido[7] == "-":
+                        lastmod = fecha_partido[:10] + "T00:00:00Z"
+                    else:
+                        lastmod = ahora_iso
+                    filas.append(
+                        f"<url><loc>{html.escape(web + '/partido/' + quote(d.id))}</loc>"
+                        f"<lastmod>{html.escape(lastmod)}</lastmod>"
+                        f"<changefreq>daily</changefreq>"
+                        f"<priority>0.8</priority></url>"
+                    )
             xml = (
                 '<?xml version="1.0" encoding="UTF-8"?>\n'
                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
