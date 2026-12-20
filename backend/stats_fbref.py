@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - FBref (xG/xGA para fútbol) - BEST-EFFORT · v2.0
-⚠️ FBref está detrás de Cloudflare Bot Management
-- El scraping falla ~30-50% de las veces
-- Rate limiting agresivo obligatorio (12s entre requests)
-- Usar SOLO como enriquecimiento opcional, NUNCA en camino crítico
-- Fallback silencioso: si falla, el partido se analiza igual con TheSportsDB/ESPN
-- Solo se llama para top 10 partidos (desde main.py)
-- v2.0: normalización de nombres con acentos + no eliminar city/united + thread-safe + logging
+KromoScore - FBref (xG/xGA para fútbol) - BEST-EFFORT · v2.1
+- Mantiene rate limiting thread-safe, caché LRU con TTL, normalización con acentos
+  y desempate en obtener_stats_equipo().
+- Agrega validación de esquema de URL (https://fbref.com/), cierre limpio de sesión
+  y manejo seguro de valores no finitos.
 """
 import os
 import time
+import math
 import random
 import re
 import logging
@@ -36,7 +34,7 @@ FBREF_LEAGUES = {
     "laliga":    "https://fbref.com/en/comps/12/La-Liga-Stats",
 }
 
-TIMEOUT = float(os.environ.get("FBREF_TIMEOUT", "25"))
+TIMEOUT = max(5.0, float(os.environ.get("FBREF_TIMEOUT", "25")))
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -86,12 +84,20 @@ def _normalizar_nombre(nombre: str) -> str:
     return n
 
 
+def _finito(val: Any) -> Optional[float]:
+    try:
+        f = float(val)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except Exception:
+        return None
+
+
 def obtener_tabla_xg(liga_key: str) -> Dict[str, Dict[str, float]]:
     if requests is None or BeautifulSoup is None:
         return {}
 
     url = FBREF_LEAGUES.get(liga_key)
-    if not url:
+    if not url or not url.startswith("https://fbref.com/"):
         return {}
 
     cache_key = f"fbref_{liga_key}"
@@ -102,20 +108,20 @@ def obtener_tabla_xg(liga_key: str) -> Dict[str, Dict[str, float]]:
     _rate_limit()
     headers = {
         "User-Agent": random.choice(USER_AGENTS),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,/;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Accept-Encoding": "gzip, deflate, br",
         "Connection": "keep-alive",
         "Upgrade-Insecure-Requests": "1",
     }
     try:
-        r = requests.get(url, headers=headers, timeout=TIMEOUT)
+        with requests.Session() as s:
+            r = s.get(url, headers=headers, timeout=TIMEOUT)
         if r.status_code != 200:
             _set_cached(cache_key, {})
             return {}
         soup = BeautifulSoup(r.text, "lxml")
-        tablas = soup.find_all("table")
-        for tabla in tablas:
+        for tabla in soup.find_all("table"):
             headers_row = tabla.find("thead")
             if not headers_row:
                 continue
@@ -132,7 +138,7 @@ def obtener_tabla_xg(liga_key: str) -> Dict[str, Dict[str, float]]:
                     col_idx["xg"] = idx
                 elif txt == "xga":
                     col_idx["xga"] = idx
-            if "squad" not in col_idx or "xg" not in col_idx or "xga" not in col_idx:
+            if not {"squad", "xg", "xga"}.issubset(col_idx):
                 continue
 
             tbody = tabla.find("tbody")
@@ -146,10 +152,9 @@ def obtener_tabla_xg(liga_key: str) -> Dict[str, Dict[str, float]]:
                 squad = cells[col_idx["squad"]].get_text(" ", strip=True)
                 if squad.strip().lower() in _FILAS_IGNORAR:
                     continue
-                try:
-                    xg = float(cells[col_idx["xg"]].get_text(" ", strip=True))
-                    xga = float(cells[col_idx["xga"]].get_text(" ", strip=True))
-                except Exception:
+                xg = _finito(cells[col_idx["xg"]].get_text(" ", strip=True))
+                xga = _finito(cells[col_idx["xga"]].get_text(" ", strip=True))
+                if xg is None or xga is None:
                     continue
                 key = _normalizar_nombre(squad)
                 if key:
@@ -174,10 +179,7 @@ def obtener_stats_equipo(liga_key: str, equipo: str) -> Dict[str, Any]:
         return {}
     if eq_norm in tabla:
         return tabla[eq_norm]
-    candidatos = []
-    for key, val in tabla.items():
-        if eq_norm in key or key in eq_norm:
-            candidatos.append((key, val))
+    candidatos = [(key, val) for key, val in tabla.items() if eq_norm in key or key in eq_norm]
     if len(candidatos) == 1:
         return candidatos[0][1]
     if len(candidatos) > 1:
