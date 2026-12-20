@@ -1,34 +1,52 @@
-# -- coding: utf-8 --
+# -*- coding: utf-8 -*-
 """
-KromoScore - Calibración de probabilidades (ECE + bins + ajuste)
-- Guarda cada pronóstico finalizado en Firestore colección calibracion
-- Calcula ECE (Expected Calibration Error) por liga
-- Ajusta probabilidades futuras según desviación histórica del bin
-- Requiere 200+ pronósticos para ser confiable
-- Por liga (no por deporte, no global): Champions ≠ Premier ≠ La Liga
+KromoScore - Calibración de probabilidades (ECE + bins + ajuste) v2.3
+- Guarda cada pronóstico finalizado en Firestore colección calibracion (idempotente por match_id).
+- Calcula ECE (Expected Calibration Error) por liga.
+- Ajusta probabilidades futuras según desviación histórica del bin.
+- Requiere 200+ pronósticos para ser confiable.
+- Por liga (no por deporte, no global): Champions ≠ Premier ≠ La Liga.
+- Query con where(fecha >=) + order_by + limit (rendimiento).
+- Manejo de fechas naive vs aware.
+- Parseo robusto de b["bin"] con regex.
+- Validaciones de entrada (match, vip, liga).
+- Logging de errores.
 """
 import os
+import re
+import logging
 import datetime as dt
 from typing import Dict, Any, List, Optional
 from collections import defaultdict
 
+from google.cloud.firestore_v1.base_query import FieldFilter
+
+log = logging.getLogger("calibracion")
+
 MIN_MUESTRAS_POR_BIN = 15
-MIN_TOTAL_PARA_MOSTRAR = 200  # no mostrar ECE hasta tener 200+ pronósticos
+MIN_TOTAL_PARA_MOSTRAR = 200
+MAX_DOCS_SCAN = 1000
 
 
 def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: bool):
     """
     Guarda un pronóstico finalizado con su resultado en la colección calibracion.
-    Se llama desde main.py cuando un partido finaliza.
+    Idempotente por match_id (usa document(match_id) con merge=True).
     """
     if db is None:
         return
+    if not isinstance(match, dict) or not isinstance(vip, dict):
+        return
     try:
-        db.collection("calibracion").add({
-            "match_id": match.get("id") or match.get("game_id"),
+        match_id = match.get("id") or match.get("game_id") or ""
+        if not match_id:
+            return
+        prob = vip.get("prob_pick") if vip.get("prob_pick") is not None else vip.get("prob_max")
+        doc = {
+            "match_id": match_id,
             "deporte": match.get("deporte") or match.get("sport"),
             "liga": match.get("liga") or match.get("league"),
-            "prob_predicha": vip.get("prob_pick") or vip.get("prob_max"),
+            "prob_predicha": prob,
             "tipo_mercado": vip.get("tipo_mercado"),
             "linea_mercado": vip.get("linea_mercado"),
             "pick": vip.get("pick_recomendado"),
@@ -36,9 +54,28 @@ def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: 
             "acerto": bool(acerto),
             "fecha": match.get("fecha_utc") or match.get("fecha"),
             "creado_en": dt.datetime.now(dt.timezone.utc).isoformat(),
-        })
+        }
+        db.collection("calibracion").document(str(match_id)).set(doc, merge=True)
+    except Exception as ex:
+        log.warning(f"⚠️ Error guardando calibración: {ex}")
+
+
+def _parse_fecha_utc(fecha_str):
+    """Parsea fecha ISO o YYYY-MM-DD a datetime UTC (aware)."""
+    if not fecha_str:
+        return None
+    try:
+        s = str(fecha_str).strip()
+        if len(s) == 10:
+            return dt.datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        d = dt.datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=dt.timezone.utc)
+        return d
     except Exception:
-        pass
+        return None
 
 
 def _leer_calibracion(db, dias: int, deporte: Optional[str] = None,
@@ -48,7 +85,17 @@ def _leer_calibracion(db, dias: int, deporte: Optional[str] = None,
         return []
     try:
         hace = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=dias)
-        docs = db.collection("calibracion").stream()
+        hace_str = hace.strftime("%Y-%m-%d")
+        try:
+            query = (
+                db.collection("calibracion")
+                .where(filter=FieldFilter("fecha", ">=", hace_str))
+                .order_by("fecha", direction="DESCENDING")
+                .limit(MAX_DOCS_SCAN)
+            )
+            docs = query.stream()
+        except Exception:
+            docs = db.collection("calibracion").limit(MAX_DOCS_SCAN).stream()
         salida = []
         for d in docs:
             c = d.to_dict() or {}
@@ -57,15 +104,13 @@ def _leer_calibracion(db, dias: int, deporte: Optional[str] = None,
             if liga and c.get("liga") != liga:
                 continue
             fecha_str = c.get("fecha") or c.get("creado_en") or ""
-            try:
-                fecha = dt.datetime.fromisoformat(fecha_str.replace("Z", "+00:00"))
-                if fecha < hace:
-                    continue
-            except Exception:
+            fecha = _parse_fecha_utc(fecha_str)
+            if fecha and fecha < hace:
                 continue
             salida.append(c)
         return salida
-    except Exception:
+    except Exception as ex:
+        log.warning(f"⚠️ Error leyendo calibración: {ex}")
         return []
 
 
@@ -91,15 +136,19 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     bins = defaultdict(lambda: {"n": 0, "aciertos": 0, "prob_sum": 0.0})
     total = 0
+    descartados = 0
     for c in registros:
         p = c.get("prob_predicha")
         if p is None:
+            descartados += 1
             continue
         try:
             p = float(p)
         except Exception:
+            descartados += 1
             continue
         if p < 50 or p > 84:
+            descartados += 1
             continue
         idx = _bin_idx(p)
         b = bins[idx]
@@ -113,6 +162,8 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
     ece_num = 0.0
     for idx in sorted(bins.keys()):
         b = bins[idx]
+        if b["n"] <= 0:
+            continue
         prob_media = b["prob_sum"] / b["n"]
         tasa_real = 100.0 * b["aciertos"] / b["n"]
         desviacion = tasa_real - prob_media
@@ -130,6 +181,7 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
         "ece": ece,
         "bins": resultado,
         "n_total": total,
+        "descartados": descartados,
         "confiable": total >= MIN_TOTAL_PARA_MOSTRAR,
     }
 
@@ -170,11 +222,13 @@ def ajustar_prob_por_calibracion(prob_raw: int, calibracion: Dict[str, Any]) -> 
     if not calibracion.get("confiable", False):
         return prob_raw
 
-    idx = _bin_idx(float(prob_raw))
     for b in calibracion["bins"]:
-        low, high = b["bin"].replace("%", "").split("-")
         try:
-            if float(low) <= prob_raw < float(high):
+            partes = re.split(r"\s*-\s*", b["bin"].replace("%", ""))
+            if len(partes) != 2:
+                continue
+            low, high = float(partes[0]), float(partes[1])
+            if low <= prob_raw < high:
                 if b["n"] < MIN_MUESTRAS_POR_BIN:
                     return prob_raw
                 desviacion = b["desviacion"]
@@ -188,7 +242,7 @@ def ajustar_prob_por_calibracion(prob_raw: int, calibracion: Dict[str, Any]) -> 
 
 def obtener_calibracion_para_liga(db, liga: str, dias: int = 30) -> Dict[str, Any]:
     """Atajo: obtiene la calibración de una liga específica."""
-    if db is None:
+    if db is None or not liga:
         return {"ece": None, "bins": [], "n_total": 0, "confiable": False}
     registros = _leer_calibracion(db, dias, liga=liga)
     return calcular_ece(registros)
