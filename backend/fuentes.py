@@ -1,7 +1,8 @@
 """
-KromoScore · backend/fuentes.py · v2.0
-LVBP (TheSportsDB id=5112) con:
-- Normalización explícita LVBP (sport="LVBP", league="LVBP · Venezuela").
+KromoScore · backend/fuentes.py · v2.1
+- Agrega parse_fecha_tsdb() para que main.py pueda parsear fechas de TheSportsDB.
+- LVBP se obtiene desde MLB Stats API (en main.py). fuentes.py queda como fallback legacy.
+- Normalización LVBP explícita (sport="LVBP", league="LVBP · Venezuela").
 - Cascada de temporadas: 2026-2027 → 2026 → 2025-2026.
 - Cálculo cronológico estricto (fecha < fecha_limite) sin fuga de datos futuros.
 - Conversión exacta UTC -> VZLA (-4) en formato %I:%M %p y escudos oficiales.
@@ -16,31 +17,27 @@ from datetime import datetime, timezone, timedelta
 import requests
 
 log = logging.getLogger("fuentes")
-TSDB = "https://www.thesportsdb.com/api/v1/json/3"
+TSDB = "https://www.thesportsdb.com/api/v1/json/123"
 VZLA = timezone(timedelta(hours=-4))
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
 
 _CACHE_TEMPORADAS = {}
 
-EQUIPOS_LVBP_NORM = {
-    "leones": "Leones del Caracas",
-    "caracas": "Leones del Caracas",
-    "magallanes": "Navegantes del Magallanes",
-    "cardenales": "Cardenales de Lara",
-    "lara": "Cardenales de Lara",
-    "tiburones": "Tiburones de La Guaira",
-    "caribes": "Caribes de Anzoátegui",
-    "anzoategui": "Caribes de Anzoátegui",
-    "anzoátegui": "Caribes de Anzoátegui",
-    "aguilas": "Águilas del Zulia",
-    "águilas": "Águilas del Zulia",
-    "zulia": "Águilas del Zulia",
-    "tigres": "Tigres de Aragua",
-    "aragua": "Tigres de Aragua",
-    "bravos": "Bravos de Margarita",
-    "margarita": "Bravos de Margarita",
-}
+
+def parse_fecha_tsdb(fecha_str):
+    """Parsea una fecha de TheSportsDB (YYYY-MM-DD o ISO) a datetime UTC."""
+    if not fecha_str:
+        return None
+    try:
+        s = str(fecha_str).strip()
+        if len(s) == 10:
+            return datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        return datetime.fromisoformat(s)
+    except Exception:
+        return None
 
 
 def _es_lvbp_texto(txt):
