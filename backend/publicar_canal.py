@@ -1,12 +1,14 @@
-"""KromoScore · publica en el canal de Telegram: resultados de ayer (acierto de ganador) + pick gratis + link VIP · v2.0
-- Validación de FIREBASE_CREDENTIALS_JSON y db
+"""KromoScore · publica en el canal de Telegram: resultados de ayer (acierto de ganador) + pick gratis + link VIP · v2.1
+- Validación estricta de FIREBASE_CREDENTIALS_JSON, db y variables de entorno
 - Busca analisis en matches_vip si el pick gratis está en matches sin analisis
 - Orden home vs away (consistente con main.py y frontend)
-- Censura del token en logs de error
+- Censura de token y canal en logs/errores + reintento seguro ante 429/red
 """
 import os
+import re
 import sys
 import json
+import time
 import html
 from datetime import datetime, timezone, timedelta
 
@@ -16,7 +18,8 @@ from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 VZLA = timezone(timedelta(hours=-4))
-WEB = "https://kromoscore.vercel.app"
+WEB = (os.environ.get("KROMOSCORE_WEB_URL") or "https://kromoscore.vercel.app").strip()
+ID_RE = re.compile(r"^[A-Za-z0-9_:-]{2,120}$")
 
 raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
 if not raw_creds:
@@ -24,7 +27,9 @@ if not raw_creds:
     sys.exit(1)
 try:
     info = json.loads(raw_creds)
-except json.JSONDecodeError as ex:
+    if not isinstance(info, dict):
+        raise ValueError("Credenciales no es un objeto JSON")
+except Exception as ex:
     print(f"❌ FIREBASE_CREDENTIALS_JSON inválido: {ex}")
     sys.exit(1)
 if isinstance(info.get("private_key"), str):
@@ -41,13 +46,22 @@ def e(v):
     return html.escape(str(v if v is not None else ""), quote=False)
 
 
+def _censurar(txt, token, canal):
+    out = str(txt or "")
+    if token:
+        out = out.replace(token, "***")
+    if canal:
+        out = out.replace(str(canal), "***")
+    return out
+
+
 def _pick_de_partido(d):
     """Obtiene pick_recomendado desde matches o matches_vip."""
     pick = ((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", "")
     if pick:
         return pick
-    gid = d.get("game_id") or d.get("id")
-    if gid:
+    gid = str(d.get("game_id") or d.get("id") or "").strip()
+    if gid and ID_RE.match(gid):
         try:
             vip = db.collection("matches_vip").document(gid).get()
             if vip.exists:
@@ -59,8 +73,8 @@ def _pick_de_partido(d):
 
 
 def main():
-    canal = os.environ.get("TELEGRAM_CHANNEL_ID", "")
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    canal = os.environ.get("TELEGRAM_CHANNEL_ID", "").strip()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not canal or not token:
         print("❌ Falta TELEGRAM_CHANNEL_ID o TELEGRAM_BOT_TOKEN")
         sys.exit(1)
@@ -80,7 +94,7 @@ def main():
     if fin:
         pct = round(100 * len(aciertos) / len(fin))
         lineas.append(f"🎯 Acierto de ganador de ayer: <b>{pct}%</b> ({len(aciertos)}/{len(fin)})")
-        for d in sorted(fin, key=lambda x: float(x.get("prob_max", 0)), reverse=True)[:10]:
+        for d in sorted(fin, key=lambda x: float(x.get("prob_max", 0) or 0), reverse=True)[:10]:
             icono = "✅" if d["resultado_ia"] == "ACIERTO" else "❌"
             lineas.append(f"{icono} {e(d.get('home'))} vs {e(d.get('away'))} · {e(d.get('prob_max', 0))}%")
     else:
@@ -101,24 +115,33 @@ def main():
             lineas.append(f"🔥 {e(d.get('home'))} vs {e(d.get('away'))} · <b>{e(d.get('prob_max', 0))}%</b> → {e(pick)}")
     else:
         lineas.append("🎁 Hoy aún no hay pick gratis publicado; revisa la web más tarde.")
-    lineas += ["", f"👑 Todos los picks de alta probabilidad: {WEB}",
+    lineas += ["", f"👑 Todos los picks de alta probabilidad: {e(WEB)}",
                "⚠️ Análisis estadístico informativo. +18. Juega con responsabilidad."]
     texto = "\n".join(lineas)[:4000]
 
-    try:
-        r = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": canal, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True},
-            timeout=15,
-        )
-    except requests.RequestException as err:
-        detalle = str(err).replace(token, "***")
-        print(f"❌ Error de red enviando mensaje a Telegram ({type(err).__name__}): {detalle}")
-        sys.exit(1)
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {"chat_id": canal, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True}
 
-    if r.status_code != 200:
-        resp_segura = r.text[:300].replace(token, "***")
-        print(f"❌ Telegram respondió {r.status_code}: {resp_segura}")
+    r = None
+    for intento in range(3):
+        try:
+            r = requests.post(url, json=payload, timeout=15)
+            if r.status_code == 429 and intento < 2:
+                time.sleep(2 * (intento + 1))
+                continue
+            break
+        except requests.RequestException as err:
+            if intento < 2:
+                time.sleep(2 * (intento + 1))
+                continue
+            detalle = _censurar(err, token, canal)
+            print(f"❌ Error de red enviando mensaje a Telegram ({type(err).__name__}): {detalle}")
+            sys.exit(1)
+
+    if r is None or r.status_code != 200:
+        status = r.status_code if r is not None else "N/A"
+        resp_segura = _censurar((r.text[:300] if r is not None else ""), token, canal)
+        print(f"❌ Telegram respondió {status}: {resp_segura}")
         sys.exit(1)
     print("✅ Publicado")
 
