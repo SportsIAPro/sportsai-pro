@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/prompts.py · v5.6
+KromoScore · backend/prompts.py · v5.7
 - Contrato estricto con main.py v7.5, ensemble.py v2.4 y fuentes.py v2.2.
 - Auditoría estricta sobre datos REALES recibidos en `datos_partido` (cero alucinaciones).
 - Escala determinista de confianza: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%).
-- Cap máximo estricto: 84%.
+- Cap máximo estricto: 84% (prohibido emitir probabilidades > 84%).
+- Mercados sincronizados con main.py::MERCADOS_VALIDOS y evaluar_acierto().
+- Saneamiento anti-inyección en campos de identidad + ejemplos de referencia en reglas y esquema.
+- Responde ÚNICAMENTE con JSON válido sin markdown ni texto adicional.
 """
 import json
 import re
@@ -21,15 +24,15 @@ Tu misión es transformar exclusivamente los DATOS REALES entregados en `datos_p
    - Si la probabilidad máxima es **< 60%** -> `"BAJA"`
    - Si la probabilidad máxima es **60% a 69%** -> `"MEDIA"`
    - Si la probabilidad máxima es **70% a 84%** -> `"ALTA"`
-5. **Regresión a la media:** Si `n_muestra` es bajo (< 5 juegos), modera las probabilidades hacia el equilibrio.
+5. **Regresión a la media:** Si `n_muestra` es bajo (< 5 juegos), modera las probabilidades hacia el equilibrio (50/50 o 33/33/33).
 6. **Fatiga y calendario:** Si `dias_descanso` es 0 o 1 (juego seguido / back-to-back), penaliza levemente la eficiencia esperada del equipo afectado.
 7. **Factor localía y splits:** Compara `prom_local_favor/contra` del local contra `prom_visita_favor/contra` del visitante cuando existan en `splits`.
 8. **Mercados exactos por disciplina (usa uno de estos valores en `mercado`):**
    - **Fútbol (Champions, Premier, La Liga):** `"Ganador"`, `"Doble Oportunidad"`, `"Totales"`, `"Ambos Anotan"`
    - **MLB / LVBP:** `"Ganador"`, `"Handicap"`, `"Totales"`
    - **NBA / NHL:** `"Ganador"`, `"Handicap"`, `"Totales"`
-9. **Justificación causal del pick:** En `justificacion`, explica de forma directa y técnica qué variables reales respaldan el mercado y línea recomendada.
-10. **Formato de salida:** Responde ÚNICAMENTE con un objeto JSON válido sin markdown ni texto adicional.
+9. **Justificación causal del pick:** En `justificacion`, explica de forma directa y técnica qué variables reales (bajas, pitchers probables, efficiency ratings/xG/wOBA, splits local/visita, racha reciente) respaldan el mercado y línea recomendada.
+10. **Formato de salida:** Responde ÚNICAMENTE con un objeto JSON válido que cumpla exactamente el esquema solicitado. Sin ```json, sin explicaciones antes ni después.
 
 ## ESQUEMA JSON OBLIGATORIO
 {
@@ -58,7 +61,7 @@ Tu misión es transformar exclusivamente los DATOS REALES entregados en `datos_p
     "Tendencia real 1 (ej. racha, H2H, promedio de carreras/goles o descanso)"
   ],
   "seccion4_diagnostico_tactico": "Análisis táctico y de ritmo de juego basado únicamente en los datos.",
-  "seccion5_matchup_clave": "El duelo determinante del encuentro.",
+  "seccion5_matchup_clave": "El duelo determinante del encuentro (ej. ofensiva local vs pitcheo/defensa visitante).",
   "seccion6_mercados": {
     "ganador_evaluacion": "Evaluación corta del Moneyline / 1X2",
     "totales_evaluacion": "Evaluación corta de Over/Under según promedios reales",
@@ -72,7 +75,7 @@ Tu misión es transformar exclusivamente los DATOS REALES entregados en `datos_p
     "nivel_confianza": "BAJA",
     "mercado": "Ganador",
     "linea_mercado": "ML",
-    "pick_recomendado": "Nombre exacto del pick",
+    "pick_recomendado": "Nombre exacto del pick (ej. Gana Local, Over 2.5, Runline -1.5)",
     "marcador_estimado": "ej. 4-2",
     "stake_unidades": 2,
     "score_confianza_datos": 75,
@@ -91,33 +94,39 @@ def _guia_deporte(deporte: str) -> str:
     d = (deporte or "").upper()
     if any(k in d for k in ("FÚTBOL", "FUTBOL", "SOCCER")):
         return (
-            "DEPORTE: FÚTBOL (3 vías: Local / Empate / Visitante; suman 100%). "
-            "Prioriza xG/xGA si existe en `stats_avanzadas`, splits local/visita, bajas médicas y H2H."
+            "DEPORTE: FÚTBOL (3 vías: Local / Empate / Visitante; suman 100%, regresión 33/33/33 si n_muestra < 5). "
+            "Prioriza xG/xGA si existe en `stats_avanzadas`, splits local/visita, bajas médicas y H2H. "
+            "Evalúa especialmente Ganador, Doble Oportunidad, Over/Under (1.5 o 2.5) y Ambos Anotan (BTTS)."
         )
     if "LVBP" in d:
         return (
-            "DEPORTE: BÉISBOL LVBP · VENEZUELA (2 vías: `prob_empate` = 0; suman 100%). "
-            "Considera lanzadores probables, splits Local/Visita, carreras por juego y días de descanso."
+            "DEPORTE: BÉISBOL LVBP · VENEZUELA (2 vías: `prob_empate` = 0; suman 100%, regresión 50/50 si n_muestra < 5). "
+            "Considera lanzadores probables (si aparecen), splits Local/Visita, carreras por juego, "
+            "diferencial de carreras, racha y días de descanso. Evalúa Ganador (ML), Runline (-1.5/+1.5) y Totales."
         )
     if "MLB" in d:
         return (
-            "DEPORTE: BÉISBOL MLB (2 vías: `prob_empate` = 0; suman 100%). "
-            "Pondera wOBA/xwOBA/barrel%, lanzadores probables, lesiones y bullpen/descanso."
+            "DEPORTE: BÉISBOL MLB (2 vías: `prob_empate` = 0; suman 100%, regresión 50/50 si n_muestra < 5). "
+            "Pondera wOBA/xwOBA/barrel% si existe en `stats_avanzadas`, lanzadores probables, lesiones y bullpen/descanso. "
+            "Evalúa Ganador (ML), Runline (-1.5/+1.5) y Totales de carreras."
         )
     if "NBA" in d:
         return (
-            "DEPORTE: BALONCESTO NBA (2 vías: `prob_empate` = 0; suman 100%). "
-            "Pondera ORtg, DRtg, NetRtg, Pace, eFG%, TS%, fatiga back-to-back y bajas médicas."
+            "DEPORTE: BALONCESTO NBA (2 vías: `prob_empate` = 0; suman 100%, regresión 50/50 si n_muestra < 5). "
+            "Pondera ORtg, DRtg, NetRtg, Pace, eFG% y TS% si vienen en `stats_avanzadas`, "
+            "fatiga back-to-back (`dias_descanso` <= 1) y bajas médicas. Evalúa Spread, Totales y Ganador (ML)."
         )
     if "NHL" in d:
         return (
-            "DEPORTE: HOCKEY NHL (2 vías: `prob_empate` = 0; suman 100%). "
-            "Pondera goles a favor/en contra, splits local/visita, fatiga y lesiones."
+            "DEPORTE: HOCKEY NHL (2 vías: `prob_empate` = 0; suman 100%, regresión 50/50 si n_muestra < 5). "
+            "Pondera goles a favor/en contra, splits local/visita, fatiga de calendario y lesiones. "
+            "Evalúa Puckline (-1.5/+1.5), Totales de goles y Ganador (ML)."
         )
     return "DEPORTE: GENERAL. Ajusta `prob_empate` a 0 si el deporte no admite empate."
 
 
 def construir(deporte: str, fecha_hoy: str, datos_partido: dict) -> str:
+    """Construye el prompt final compacto y saneado con los datos reales del partido."""
     seguro = dict(datos_partido or {})
     seguro["sport"] = _sanear_texto(deporte, 40)
     if isinstance(seguro.get("home"), dict):
