@@ -1,15 +1,14 @@
+# -*- coding: utf-8 -*-
 """
-KromoScore · backend/autoaprendizaje.py · v2.3
+KromoScore · backend/autoaprendizaje.py · v2.4
 - Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
-- Agrupa los fallos recientes (resultado_ia == "FALLO" y not leccion_hecha) por liga en matches e historial usando FieldFilter.
-- Recupera el análisis previo desde matches o matches_vip (incluyendo marcador_estimado y razonamiento).
-- Hace 1 sola llamada a Gemini por liga con response_mime_type="application/json" y orden Local vs Visitante.
-- Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga> bajo la clave "lecciones".
-- Freno inmediato (break) ante error 429 / RESOURCE_EXHAUSTED sin marcar los pendientes.
-- Failover a Groq si Gemini da JSON inválido o timeout.
-- Filtro de fecha estricto (excluye fallos sin fecha o muy antiguos).
-- Query con order_by + limit (rendimiento).
-- Búsqueda de análisis en matches_vip Y matches (fallback).
+- UNIFICADO: Verifica y marca tanto `leccion_hecha` como `leccion_registrada`
+  para evitar auditar dos veces el mismo fallo con main.py.
+- Agrupa los fallos recientes (resultado_ia == "FALLO") por liga en matches e historial.
+- Recupera el análisis previo desde matches o matches_vip.
+- Guarda hasta 8 lecciones accionables (<= 220 chars, mín. 20 chars) en lecciones_liga/<liga>.
+- Freno inmediato (break) ante error 429 / RESOURCE_EXHAUSTED sin marcar pendientes.
+- Failover a Groq si Gemini falla o devuelve JSON inválido.
 """
 import os
 import json
@@ -69,7 +68,7 @@ def _extraer_lista_json(texto):
             t = t[4:]
     ini, fin = t.find("["), t.rfind("]")
     if ini != -1 and fin > ini:
-        t = t[ini:fin + 1]
+        t = t[ini : fin + 1]
     try:
         data = json.loads(t)
     except json.JSONDecodeError:
@@ -130,7 +129,7 @@ def recolectar_fallos_por_liga():
         for snap in docs:
             d = snap.to_dict() or {}
             gid = d.get("game_id") or snap.id
-            if gid in vistos or d.get("leccion_hecha"):
+            if gid in vistos or d.get("leccion_hecha") or d.get("leccion_registrada"):
                 continue
             fecha = str(d.get("fecha", ""))
             if not fecha or fecha < limite_fecha:
@@ -164,10 +163,6 @@ def recolectar_fallos_por_liga():
             })
 
     return por_liga, sin_analisis
-
-
-def _extraer_lecciones_groq(texto):
-    return _extraer_lista_json(texto)
 
 
 def _fallback_groq(prompt):
@@ -239,8 +234,19 @@ def generar_lecciones_liga(liga, fallos):
         return _fallback_groq(prompt)
 
 
+def _marcar_fallo_auditado(gid):
+    flags = {"leccion_hecha": True, "leccion_registrada": True}
+    for col in ("matches", "historial"):
+        try:
+            m_ref = db.collection(col).document(gid)
+            if m_ref.get().exists:
+                m_ref.set(flags, merge=True)
+        except Exception:
+            pass
+
+
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.3 · modelo={MODELO_IA}")
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.4 · modelo={MODELO_IA}")
     try:
         por_liga, sin_analisis = recolectar_fallos_por_liga()
     except Exception as ex:
@@ -249,7 +255,9 @@ def main():
 
     for gid in sin_analisis:
         try:
-            db.collection("matches").document(gid).set({"leccion_hecha": True}, merge=True)
+            db.collection("matches").document(gid).set(
+                {"leccion_hecha": True, "leccion_registrada": True}, merge=True
+            )
         except Exception:
             pass
 
@@ -281,14 +289,7 @@ def main():
             }, merge=True)
 
             for f in fallos:
-                gid = f["game_id"]
-                for col in ("matches", "historial"):
-                    try:
-                        m_ref = db.collection(col).document(gid)
-                        if m_ref.get().exists:
-                            m_ref.set({"leccion_hecha": True}, merge=True)
-                    except Exception:
-                        pass
+                _marcar_fallo_auditado(f["game_id"])
 
             ligas_procesadas += 1
             log.info(f"📘 {liga}: {len(fallos)} fallos auditados en 1 llamada → {len(nuevas)} lecciones guardadas.")
