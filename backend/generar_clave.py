@@ -1,5 +1,7 @@
 """Panel de claves VIP KromoScore. Ejecutar en tu PC: python backend/generar_clave.py
-Acepta FIREBASE_CREDENTIALS_JSON en el entorno o un archivo local serviceAccountKey.json."""
+Acepta FIREBASE_CREDENTIALS_JSON en el entorno o un archivo local serviceAccountKey.json.
+v2.0: límite de intentos en generar_clave + validación de JSON + try/except global + validar días > 0
+"""
 import os
 import sys
 import json
@@ -14,11 +16,17 @@ BASE_DIR = os.path.dirname(os.path.realpath(sys.argv[0]))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+CLAVE_RE = None
+MAX_INTENTOS_CLAVE = 100
+
 
 def _conectar_firestore():
     raw_env = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
     if raw_env:
-        info = json.loads(raw_env)
+        try:
+            info = json.loads(raw_env)
+        except json.JSONDecodeError as ex:
+            raise RuntimeError(f"FIREBASE_CREDENTIALS_JSON inválido: {ex}")
         if isinstance(info.get("private_key"), str):
             info["private_key"] = info["private_key"].replace("\\n", "\n")
         cred = credentials.Certificate(info)
@@ -32,7 +40,10 @@ def _conectar_firestore():
             raise RuntimeError(
                 "Falta FIREBASE_CREDENTIALS_JSON en el entorno o serviceAccountKey.json local."
             )
-        cred = credentials.Certificate(ruta)
+        try:
+            cred = credentials.Certificate(ruta)
+        except Exception as ex:
+            raise RuntimeError(f"serviceAccountKey.json inválido: {ex}")
 
     if not firebase_admin._apps:
         firebase_admin.initialize_app(cred)
@@ -45,13 +56,20 @@ VZLA = timezone(timedelta(hours=-4))
 
 def generar_clave(longitud=10):
     chars = string.ascii_uppercase + string.digits
-    while True:
+    for _ in range(MAX_INTENTOS_CLAVE):
         clave = "KROMO-" + "".join(secrets.choice(chars) for _ in range(longitud))
         if not db.collection("suscriptores_vip").document(clave).get().exists:
             return clave
+    raise RuntimeError(f"No se pudo generar una clave única tras {MAX_INTENTOS_CLAVE} intentos")
 
 
 def crear_clave_vip(dias_validez=30, email=None):
+    try:
+        dias_validez = int(dias_validez)
+    except Exception:
+        dias_validez = 30
+    if dias_validez <= 0:
+        dias_validez = 30
     clave = generar_clave()
     ahora = datetime.now(VZLA)
     vence = ahora + timedelta(days=dias_validez)
@@ -108,7 +126,7 @@ def purgar_vencidas():
     print(f"🧹 {n} claves vencidas desactivadas.")
 
 
-if __name__ == "__main__":
+def main():
     print("🔐 PANEL DE CLAVES VIP - KromoScore")
     print("=" * 50)
     print("1. Crear nueva clave VIP\n2. Listar claves activas\n3. Desactivar clave\n4. Purgar vencidas")
@@ -127,3 +145,14 @@ if __name__ == "__main__":
         purgar_vencidas()
     else:
         print("❌ Opción inválida")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n👋 Cancelado por el usuario.")
+        sys.exit(0)
+    except Exception as ex:
+        print(f"❌ Error: {ex}")
+        sys.exit(1)
