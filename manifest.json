@@ -49,14 +49,26 @@
       "short_name": "Combinada",
       "description": "Ver la combinada del día",
       "url": "/#combinada",
-      "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Zona VIP",
       "short_name": "VIP",
       "description": "Acceder a la Zona VIP",
       "url": "/#vip",
-      "icons": [{ "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
