@@ -43,12 +43,15 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self._cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.end_headers()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
 
     def do_GET(self):
         try:
@@ -58,7 +61,12 @@ class handler(BaseHTTPRequestHandler):
             self._json(500, {"ok": False, "error": "Error interno"})
 
     def do_POST(self):
+        ref_lock = None
+        lock_creado = False
         try:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype and ctype != "application/json":
+                return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
             n = int(self.headers.get("Content-Length", 0) or 0)
             if n <= 0 or n > MAX_BODY:
                 return self._json(413 if n > MAX_BODY else 400, {"ok": False, "error": "Cuerpo inválido o demasiado grande"})
@@ -108,9 +116,11 @@ class handler(BaseHTTPRequestHandler):
             ref_lock = db.collection("referencias_usadas").document(referencia)
             if previo and previo.get("estado") == "RECHAZADO":
                 ref_lock.set({"creado": firestore.SERVER_TIMESTAMP, "reintento": True})
+                lock_creado = True
             else:
                 try:
                     ref_lock.create({"creado": firestore.SERVER_TIMESTAMP})
+                    lock_creado = True
                 except AlreadyExists:
                     return self._json(400, {"ok": False, "error": "Esa referencia ya fue reportada. Si es un error, contacta soporte."})
 
@@ -207,5 +217,10 @@ class handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception:
+            if lock_creado and ref_lock is not None:
+                try:
+                    ref_lock.delete()
+                except Exception:
+                    pass
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno"})
