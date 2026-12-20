@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Ensemble selectivo Gemini + Groq · v2.4
+KromoScore - Ensemble selectivo Gemini + Groq · v2.5
 - Modelo 1: Gemini (Google AI Studio) — gemini-3.5-flash-lite
 - Modelo 2: Groq (Llama/GPT OSS) — openai/gpt-oss-120b
-- Sincronizado con prompts.py v5.6 y main.py v7.5::validar_y_normalizar().
+- Sincronizado con prompts.py v5.7, main.py v7.6 y calibracion.py v2.5.
 - Etiqueta determinista única: BAJA (<60%) | MEDIA (60-69%) | ALTA (70-84%).
-- Censura de secretos en logs, guardas contra respuestas vacías/NaN y backoff acotado.
+- Cierre limpio de sesiones HTTP, censura de secretos en logs, guardas contra
+  respuestas vacías/NaN y backoff acotado.
 """
 import os
 import json
@@ -170,36 +171,37 @@ def _llamar_gemini(prompt: str, system_prompt: str) -> Dict[str, Any]:
             "responseMimeType": "application/json",
         },
     }
-    for intento in range(3):
-        try:
-            r = requests.post(url, headers=headers, json=body, timeout=_timeout())
-            if r.status_code in (401, 403):
-                log.error(f"  [Gemini {r.status_code}] API key inválida o sin permisos")
-                return {}
-            if r.status_code == 429:
-                time.sleep(min(30.0, _pausa() * (2 ** intento)))
-                continue
-            if r.status_code == 400:
-                try:
-                    err_msg = (r.json() or {}).get("error", {}).get("message", "")
-                    log.warning(f"  [Gemini 400] {_censurar(err_msg)}")
-                except Exception:
-                    pass
+    with requests.Session() as s:
+        for intento in range(3):
+            try:
+                r = s.post(url, headers=headers, json=body, timeout=_timeout())
+                if r.status_code in (401, 403):
+                    log.error(f"  [Gemini {r.status_code}] API key inválida o sin permisos")
+                    return {}
+                if r.status_code == 429:
+                    time.sleep(min(30.0, _pausa() * (2 ** intento)))
+                    continue
+                if r.status_code == 400:
+                    try:
+                        err_msg = (r.json() or {}).get("error", {}).get("message", "")
+                        log.warning(f"  [Gemini 400] {_censurar(err_msg)}")
+                    except Exception:
+                        pass
+                    time.sleep(2.0)
+                    continue
+                if r.status_code != 200:
+                    time.sleep(2.0)
+                    continue
+                data = r.json() or {}
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    return {}
+                parts = ((candidates[0].get("content") or {}).get("parts")) or []
+                texto = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
+                return _parsear_json(texto)
+            except Exception as e:
+                log.warning(f"  [Gemini excepción] {_censurar(e)}")
                 time.sleep(2.0)
-                continue
-            if r.status_code != 200:
-                time.sleep(2.0)
-                continue
-            data = r.json() or {}
-            candidates = data.get("candidates") or []
-            if not candidates:
-                return {}
-            parts = ((candidates[0].get("content") or {}).get("parts")) or []
-            texto = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
-            return _parsear_json(texto)
-        except Exception as e:
-            log.warning(f"  [Gemini excepción] {_censurar(e)}")
-            time.sleep(2.0)
     return {}
 
 
@@ -223,32 +225,33 @@ def _llamar_groq(prompt: str, system_prompt: str) -> Dict[str, Any]:
         "reasoning_effort": "medium",
         "response_format": {"type": "json_object"},
     }
-    for intento in range(3):
-        try:
-            r = requests.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers=headers,
-                json=body,
-                timeout=_timeout(),
-            )
-            if r.status_code == 401:
-                log.error("  [Groq 401] API key inválida")
-                return {}
-            if r.status_code == 429:
-                time.sleep(min(30.0, _pausa() * (2 ** intento)))
-                continue
-            if r.status_code != 200:
+    with requests.Session() as s:
+        for intento in range(3):
+            try:
+                r = s.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers=headers,
+                    json=body,
+                    timeout=_timeout(),
+                )
+                if r.status_code == 401:
+                    log.error("  [Groq 401] API key inválida")
+                    return {}
+                if r.status_code == 429:
+                    time.sleep(min(30.0, _pausa() * (2 ** intento)))
+                    continue
+                if r.status_code != 200:
+                    time.sleep(2.0)
+                    continue
+                data = r.json() or {}
+                choices = data.get("choices") or []
+                if not choices:
+                    return {}
+                texto = ((choices[0].get("message") or {}).get("content")) or ""
+                return _parsear_json(texto)
+            except Exception as e:
+                log.warning(f"  [Groq excepción] {_censurar(e)}")
                 time.sleep(2.0)
-                continue
-            data = r.json() or {}
-            choices = data.get("choices") or []
-            if not choices:
-                return {}
-            texto = ((choices[0].get("message") or {}).get("content")) or ""
-            return _parsear_json(texto)
-        except Exception as e:
-            log.warning(f"  [Groq excepción] {_censurar(e)}")
-            time.sleep(2.0)
     return {}
 
 
