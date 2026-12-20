@@ -1,0 +1,28 @@
+# KromoScore
+
+> Plataforma de pronósticos deportivos verificados con estadísticas reales, acierto verificado, picks de alta confianza y combinada del día para fútbol, NBA, MLB, LVBP y NHL.
+
+KromoScore es una plataforma de análisis estadístico deportivo. No es una casa de apuestas. Publica pronósticos con porcentajes de acierto verificados y un historial público de resultados. Cubre Fútbol Top, Champions League, NBA, MLB, LVBP y NHL.
+
+## Contenido principal
+
+- [Inicio](https://kromoscore.vercel.app/): Cartelera del día, combinada, pick gratis, historial VIP verificado.
+- [Zona VIP](https://kromoscore.vercel.app/#vip): Picks de alta confianza y combinada completa (requiere pase VIP).
+- [Guía](https://kromoscore.vercel.app/#guia): Cómo armar tu parley en 4 pasos.
+- [Historial 7D](https://kromoscore.vercel.app/#historial): Rendimiento verificado de los últimos 7 días.
+- [Noticias](https://kromoscore.vercel.app/#noticias): Lesiones, alineaciones y tendencias del deporte.
+
+## Cobertura
+
+Fútbol Top, Champions League, NBA, MLB, LVBP y NHL. NFL no está incluido.
+
+## Contacto
+
+- WhatsApp: [584241283942]
+- Telegram: https://t.me/KromoScoreBot
+- Canal: https://t.me/KromoScoreOficial
+
+## Optional
+
+- [Manifest PWA](https://kromoscore.vercel.app/manifest.json): Configuración de la aplicación web progresiva.
+- [Sitemap](https://kromoscore.vercel.app/sitemap.xml): Índice de páginas indexables.
