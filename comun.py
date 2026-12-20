@@ -1,7 +1,7 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.3
-- v2.3: notify_telegram/notify_whatsapp en try/except + parsear_fecha con Timestamp
-  + buscar_pago_por_referencia valida vacía + nueva_clave verifica colisión
-  + get_db con manejo de error + config con TTL
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.4
+- Conserva TTL de config, get_db, parsear_fecha, rate limit transaccional,
+  nueva_clave sin colisiones, verificación BEP20 y aprobar/rechazar transaccionales.
+- Agrega censura de token en logs de Telegram y manejo defensivo de errores RPC.
 """
 import hashlib
 import hmac
@@ -27,9 +27,9 @@ VZLA = timezone(timedelta(hours=-4))
 USDT_BEP20 = "0x55d398326f99059fF775485246999027B3197955"
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 BSC_RPCS = [
-    "https://bsc-dataseed.binance.org",
-    "https://bsc-dataseed1.defibit.io",
-    "https://bsc-rpc.publicnode.com",
+    "[https://bsc-dataseed.binance.org](https://bsc-dataseed.binance.org)",
+    "[https://bsc-dataseed1.defibit.io](https://bsc-dataseed1.defibit.io)",
+    "[https://bsc-rpc.publicnode.com](https://bsc-rpc.publicnode.com)",
 ]
 TX_RE = re.compile(r"^0x[0-9a-f]{64}$")
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -49,7 +49,9 @@ def get_db():
         raise RuntimeError("Falta FIREBASE_CREDENTIALS_JSON en variables de entorno")
     try:
         info = json.loads(raw)
-    except json.JSONDecodeError as ex:
+        if not isinstance(info, dict):
+            raise ValueError("Credenciales inválidas")
+    except Exception as ex:
         raise RuntimeError(f"FIREBASE_CREDENTIALS_JSON inválido: {ex}")
     if not firebase_admin._apps:
         if isinstance(info.get("private_key"), str):
@@ -188,14 +190,15 @@ def nueva_clave(db, dias, email="sin-email", origen="manual"):
 
 
 def _tg(metodo, payload):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         log.warning("TELEGRAM_BOT_TOKEN no configurado")
         return False
     try:
-        r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=payload, timeout=8)
+        with requests.Session() as s:
+            r = s.post(f"[https://api.telegram.org/bot](https://api.telegram.org/bot){token}/{metodo}", json=payload, timeout=8)
         if r.status_code != 200:
-            log.error("Telegram %s -> %s %s", metodo, r.status_code, r.text[:200])
+            log.error("Telegram %s -> %s %s", metodo, r.status_code, r.text[:200].replace(token, "***"))
             return False
         return True
     except Exception as e:
@@ -204,7 +207,7 @@ def _tg(metodo, payload):
 
 
 def notify_telegram(texto, botones=None):
-    chat = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "")
+    chat = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
     if not chat:
         log.warning("TELEGRAM_ADMIN_CHAT_ID no configurado")
         return False
@@ -232,23 +235,24 @@ def tg_send(chat_id, texto):
 
 
 def notify_whatsapp(numero, texto):
-    token = os.environ.get("WHATSAPP_TOKEN", "")
-    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+    token = os.environ.get("WHATSAPP_TOKEN", "").strip()
+    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     destino = "".join(c for c in str(numero or "") if c.isdigit())
     if not token or not phone_id or not destino:
         return False
     try:
-        r = requests.post(
-            f"https://graph.facebook.com/v20.0/{phone_id}/messages",
-            headers={"Authorization": f"Bearer {token}"},
-            json={
-                "messaging_product": "whatsapp",
-                "to": destino,
-                "type": "text",
-                "text": {"body": texto[:3500]},
-            },
-            timeout=8,
-        )
+        with requests.Session() as s:
+            r = s.post(
+                f"[https://graph.facebook.com/v20.0/](https://graph.facebook.com/v20.0/){phone_id}/messages",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "messaging_product": "whatsapp",
+                    "to": destino,
+                    "type": "text",
+                    "text": {"body": texto[:3500]},
+                },
+                timeout=8,
+            )
         if r.status_code != 200:
             log.error("WhatsApp -> %s %s", r.status_code, r.text[:200])
         return r.status_code == 200
@@ -259,15 +263,16 @@ def notify_whatsapp(numero, texto):
 
 def _rpc(metodo, params):
     ultimo = None
-    for url in BSC_RPCS:
-        try:
-            r = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}, timeout=8)
-            j = r.json()
-            if "result" in j:
-                return j["result"]
-            ultimo = j.get("error")
-        except Exception as e:
-            ultimo = type(e).__name__
+    with requests.Session() as s:
+        for url in BSC_RPCS:
+            try:
+                r = s.post(url, json={"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}, timeout=8)
+                j = r.json() if r.ok else {}
+                if "result" in j:
+                    return j["result"]
+                ultimo = j.get("error") or r.status_code
+            except Exception as e:
+                ultimo = type(e).__name__
     raise RuntimeError(f"RPC BSC no disponible: {ultimo}")
 
 
