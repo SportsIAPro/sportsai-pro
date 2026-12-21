@@ -4,15 +4,20 @@ on:
     # 3:00 AM Venezuela (07:00 UTC) - Cierre nocturno, archivado, poda y autoaprendizaje
     - cron: '0 7 * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 concurrency:
   group: kromo-main
   cancel-in-progress: false
-permissions:
-  contents: read
+
 jobs:
   cierre:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      TZ: America/Caracas
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
