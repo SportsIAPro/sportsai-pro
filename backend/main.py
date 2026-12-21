@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.7 (Sincronizado, sin UserWarning Firestore)
+KromoScore · backend/main.py · v7.8 (Sincronizado, sin UserWarning Firestore, escudos LVBP auto-reparables)
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
 - Todas las consultas Firestore usan FieldFilter (elimina UserWarning de argumentos posicionales).
-- Escudos LVBP sincronizados con fuentes._escudo_lvbp (MLB Stats API teamId + fallback TSDB).
+- Escudos LVBP sincronizados con fuentes._escudo_lvbp y auto-actualización en docs existentes de Firestore.
 - --modo vivo arranca sin exigir GEMINI_API_KEY (evita fallo en workflows sin IA)
 - Blindaje real en backend: pick/cuota/justificación VIP solo en matches_vip (salvo 2 top5 abiertos)
 - historial_vip normalizado con campos compatibles con frontend y auditoría
@@ -1276,6 +1276,10 @@ def procesar_y_guardar(partido, modo):
         "fecha": partido["fecha"],
         "hora": partido["hora"],
     }
+    if partido["home"].get("escudo"):
+        base["escudo_local"] = partido["home"]["escudo"]
+    if partido["away"].get("escudo"):
+        base["escudo_visitante"] = partido["away"]["escudo"]
 
     if partido.get("solo_marcador") or modo == "vivo":
         if existe:
@@ -1856,7 +1860,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not (os.environ.get("GROQ_API_KEY") or "").strip():
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v7.7 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.8 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.error("Sin eventos: abortando para NO publicar datos vacíos")
