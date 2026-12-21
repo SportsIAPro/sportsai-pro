@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /sitemap.xml (v2.4)
-- Páginas indexables (partidos con análisis de ayer/hoy/mañana).
+KromoScore · /sitemap.xml (v2.5)
+- Páginas indexables (home + partidos con análisis de ayer/hoy/mañana).
 - Soporta GET y HEAD con ETag ligero (304 Not Modified).
-- Deduplicación por URL, orden determinista, validación estricta de fecha en snapshots y fallback seguro.
+- Deduplicación por URL, orden determinista, escape XML estricto y caché para bots de Google.
 """
 import datetime as dt
 import hashlib
