@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial (v1.1)
+KromoScore · /api/vip_historial (v1.2)
 - GET ?dias=7 → últimos N días de picks VIP finalizados
+- Optimización: filtra en Firestore por `fecha >= desde` con límite y fallback seguro.
 - CORS con whitelist (ALLOWED_ORIGINS env var)
 """
 import os
@@ -28,6 +29,7 @@ except ImportError:
 
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+MAX_DOCS_SCAN = 500
 
 
 class handler(BaseHTTPRequestHandler):
@@ -81,7 +83,20 @@ class handler(BaseHTTPRequestHandler):
             aciertos = 0
             total = 0
             try:
-                docs = db.collection("historial_vip").stream()
+                if FieldFilter is not None:
+                    try:
+                        docs = (
+                            db.collection("historial_vip")
+                            .where(filter=FieldFilter("fecha", ">=", desde))
+                            .order_by("fecha", direction="DESCENDING")
+                            .limit(MAX_DOCS_SCAN)
+                            .stream()
+                        )
+                    except Exception:
+                        docs = db.collection("historial_vip").limit(MAX_DOCS_SCAN).stream()
+                else:
+                    docs = db.collection("historial_vip").limit(MAX_DOCS_SCAN).stream()
+
                 for d in docs:
                     data = d.to_dict() or {}
                     fecha = str(data.get("fecha", ""))
