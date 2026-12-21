@@ -1,21 +1,23 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.5)
-- GET ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
+KromoScore · /api/partidos (v2.6)
+- GET/HEAD ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
 - POST → reporte de pago legacy (con validación Content-Type y JSON dict)
 - Devuelve: partidos, combinada_dia (prob_promedio + prob_producto), tendencia_7d,
   calibracion (con ece), vip_recomendados
-- CORS con whitelist (ALLOWED_ORIGINS env var)
-- Tolera estados vacíos: nunca devuelve 500 por datos
+- CORS con whitelist (ALLOWED_ORIGINS env var), ETag ligero (304) y caché adaptativa.
+- Tolera estados vacíos: nunca devuelve 500 por datos.
 """
+import datetime as dt
+import hashlib
+import json
+import math
 import os
 import re
 import sys
-import json
 import traceback
-import datetime as dt
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
 API_DIR = os.path.dirname(os.path.realpath(__file__))
 if API_DIR not in sys.path:
@@ -23,10 +25,17 @@ if API_DIR not in sys.path:
 
 try:
     from google.cloud.firestore_v1.base_query import FieldFilter
-    from comun import get_db, limpiar, ahora, parsear_fecha, config, plan_por_id
+    from comun import (
+        ahora,
+        config,
+        get_db,
+        limpiar as _comun_limpiar,
+        parsear_fecha,
+        plan_por_id,
+    )
 except ImportError:
     get_db = None
-    limpiar = lambda x: x
+    _comun_limpiar = None
     ahora = lambda: dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
     parsear_fecha = lambda x: None
     config = lambda: {}
@@ -38,26 +47,81 @@ REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
 MAX_DOCS_FALLBACK = 500
 ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
+    if o.strip()
+]
 
 CAMPOS_VIP_PRIVADOS = (
-    "pick_recomendado", "tipo_mercado", "linea_mercado",
-    "edge_pct", "justificacion_vip", "seccion6_mercados",
-    "justificacion_abierta", "prob_pick", "cuota_mercado",
-    "analisis", "marcador_estimado", "ensemble_meta",
+    "pick_recomendado",
+    "tipo_mercado",
+    "linea_mercado",
+    "edge_pct",
+    "justificacion_vip",
+    "seccion6_mercados",
+    "justificacion_abierta",
+    "prob_pick",
+    "cuota_mercado",
+    "analisis",
+    "marcador_estimado",
+    "ensemble_meta",
     "cadena_razonamiento_quant",
 )
+
+
+def _limpiar_fallback(valor):
+    if valor is None or isinstance(valor, (bool, str, int)):
+        return valor
+    if isinstance(valor, float):
+        return None if (math.isnan(valor) or math.isinf(valor)) else valor
+    if isinstance(valor, (dt.datetime, dt.date)):
+        return valor.isoformat()
+    if isinstance(valor, bytes):
+        return valor.decode("utf-8", errors="ignore")
+    if isinstance(valor, dict):
+        return {str(k): _limpiar_fallback(v) for k, v in valor.items()}
+    if isinstance(valor, (list, tuple, set)):
+        return [_limpiar_fallback(v) for v in valor]
+    return str(valor)
+
+
+def limpiar(valor):
+    if callable(_comun_limpiar):
+        try:
+            return _limpiar_fallback(_comun_limpiar(valor))
+        except Exception:
+            pass
+    return _limpiar_fallback(valor)
+
+
+def _parsear_fecha_segura(fecha_str: str):
+    if not FECHA_RE.match(fecha_str or ""):
+        return None
+    try:
+        f = parsear_fecha(fecha_str)
+        if f is not None:
+            return f
+    except Exception:
+        pass
+    try:
+        return dt.datetime.strptime(fecha_str, "%Y-%m-%d").date()
+    except Exception:
+        return None
 
 
 def _leer_coleccion_fecha(db, coleccion, fecha):
     if db is None or FieldFilter is None:
         return []
-    docs = list(
-        db.collection(coleccion)
-        .where(filter=FieldFilter("fecha", "==", fecha))
-        .limit(MAX_DOCS_FALLBACK)
-        .stream()
-    )
+    try:
+        docs = list(
+            db.collection(coleccion)
+            .where(filter=FieldFilter("fecha", "==", fecha))
+            .limit(MAX_DOCS_FALLBACK)
+            .stream()
+        )
+    except Exception:
+        return []
     items = []
     for d in docs:
         x = d.to_dict() or {}
@@ -72,33 +136,36 @@ def _leer_coleccion_fecha(db, coleccion, fecha):
 def _leer_combinada_fallback(db, fecha):
     if db is None:
         return None
-    parlay_snap = db.collection("parlays_vip").document(fecha).get()
-    if not parlay_snap.exists:
+    try:
+        parlay_snap = db.collection("parlays_vip").document(fecha).get()
+        if not parlay_snap.exists:
+            return None
+        pdata = parlay_snap.to_dict() or {}
+        patas = pdata.get("patas") or []
+        if not patas:
+            return None
+        jugadas = []
+        for p in patas:
+            jugadas.append({
+                "game_id": p.get("game_id", ""),
+                "sport": p.get("sport", ""),
+                "league": p.get("league", ""),
+                "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
+                "tipo_mercado": p.get("tipo_mercado", "GANAR"),
+                "mercado": p.get("pick") or p.get("mercado", ""),
+                "linea_mercado": p.get("linea_mercado", ""),
+                "prob": p.get("prob", 0),
+                "edge_pct": p.get("edge_pct", 0),
+                "confianza_ensemble": p.get("confianza_ensemble", "media"),
+            })
+        return {
+            "fecha": fecha,
+            "prob_promedio": pdata.get("prob_combinada", 0),
+            "prob_producto": pdata.get("prob_producto", 0),
+            "jugadas": jugadas,
+        }
+    except Exception:
         return None
-    pdata = parlay_snap.to_dict() or {}
-    patas = pdata.get("patas") or []
-    if not patas:
-        return None
-    jugadas = []
-    for p in patas:
-        jugadas.append({
-            "game_id": p.get("game_id", ""),
-            "sport": p.get("sport", ""),
-            "league": p.get("league", ""),
-            "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
-            "tipo_mercado": p.get("tipo_mercado", "GANAR"),
-            "mercado": p.get("pick") or p.get("mercado", ""),
-            "linea_mercado": p.get("linea_mercado", ""),
-            "prob": p.get("prob", 0),
-            "edge_pct": p.get("edge_pct", 0),
-            "confianza_ensemble": p.get("confianza_ensemble", "media"),
-        })
-    return {
-        "fecha": fecha,
-        "prob_promedio": pdata.get("prob_combinada", 0),
-        "prob_producto": pdata.get("prob_producto", 0),
-        "jugadas": jugadas,
-    }
 
 
 def _sanear_partido(item):
@@ -106,16 +173,17 @@ def _sanear_partido(item):
         return None
     copia = dict(item)
     copia.pop("actualizado_en", None)
-    gid = copia.get("id") or copia.get("game_id") or ""
+    gid = str(copia.get("id") or copia.get("game_id") or "").strip()
     if gid:
         copia["id"] = gid
         copia["game_id"] = gid
 
-    estado = (copia.get("estado") or "").upper()
+    estado = str(copia.get("estado") or "").strip().upper()
     es_vip = bool(copia.get("es_vip"))
     es_pick_gratis = bool(copia.get("pick_gratis"))
 
     if estado == "FINALIZADO":
+        copia["estado"] = "FINALIZADO"
         copia["desbloqueado_post_final"] = True
         copia["verificacion_publica"] = True
         for campo in ("ensemble_meta", "cadena_razonamiento_quant", "seccion6_mercados"):
@@ -156,7 +224,12 @@ def _leer_calibracion(db):
     try:
         docs = list(db.collection("calibracion").limit(1000).stream())
         if not docs:
-            return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente (necesita 200 pronósticos)"}
+            return {
+                "mostrar": False,
+                "n_total": 0,
+                "ece": None,
+                "mensaje": "Calibración pendiente (necesita 200 pronósticos)",
+            }
         total = 0
         aciertos = 0
         bins = {}
@@ -168,8 +241,8 @@ def _leer_calibracion(db):
             try:
                 p = float(c.get("prob_predicha") or 0)
             except Exception:
-                p = 0
-            if 50 <= p <= 84:
+                p = 0.0
+            if not math.isnan(p) and not math.isinf(p) and 50 <= p <= 84:
                 idx = min(9, max(0, int((p - 50) / 3.5)))
                 b = bins.setdefault(idx, {"n": 0, "aciertos": 0, "prob_sum": 0.0})
                 b["n"] += 1
@@ -184,7 +257,7 @@ def _leer_calibracion(db):
                 "mensaje": f"Calibración pendiente (necesita 200 pronósticos, hay {total})",
             }
         ece_num = 0.0
-        for idx, b in bins.items():
+        for b in bins.values():
             if b["n"] <= 0:
                 continue
             prob_media = b["prob_sum"] / b["n"]
@@ -224,11 +297,21 @@ def _leer_vip_recomendados(db, fecha):
                 dep = "NHL"
             else:
                 dep = "OTRO"
-            pm = float(data.get("prob_max", 0) or 0)
-            if dep not in por_deporte or pm > float(por_deporte[dep].get("prob_max", 0) or 0):
+            try:
+                pm = float(data.get("prob_max", 0) or 0)
+            except Exception:
+                pm = 0.0
+            prev = por_deporte.get(dep)
+            prev_pm = 0.0
+            if prev is not None:
+                try:
+                    prev_pm = float(prev.get("prob_max", 0) or 0)
+                except Exception:
+                    prev_pm = 0.0
+            if dep not in por_deporte or pm > prev_pm:
                 por_deporte[dep] = data
         recomendados = []
-        for dep, d in por_deporte.items():
+        for d in por_deporte.values():
             pron = (d.get("analisis") or {}).get("seccion7_pronostico", {}) or {}
             recomendados.append({
                 "game_id": d.get("game_id") or d.get("id"),
@@ -244,7 +327,7 @@ def _leer_vip_recomendados(db, fecha):
                 "stake_unidades": d.get("stake_unidades", 1),
                 "score_confianza_datos": d.get("score_confianza_datos", 0),
             })
-        return recomendados
+        return limpiar(recomendados)
     except Exception:
         return []
 
@@ -256,23 +339,40 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _json(self, code, payload, cache="no-store"):
-        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    def _json(self, code, payload, cache="no-store", head_only=False):
+        body = json.dumps(payload, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
+        etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+
+        if not head_only and code == 200 and self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+            return
+
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self._cors_headers()
         self.end_headers()
-        self.wfile.write(body)
+        if not head_only:
+            self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self._cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.end_headers()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
 
     def do_POST(self):
         try:
@@ -294,8 +394,8 @@ class handler(BaseHTTPRequestHandler):
 
             if plan_id not in ("1d", "7d", "30d"):
                 return self._json(400, {"ok": False, "error": "plan_id inválido"})
-            plan = plan_por_id(plan_id) if plan_por_id else None
-            if plan_por_id and not plan:
+            plan = plan_por_id(plan_id) if callable(plan_por_id) else None
+            if callable(plan_por_id) and plan is None:
                 return self._json(400, {"ok": False, "error": "Plan no configurado"})
             if metodo not in ("pago_movil", "binance", "usdt_bep20"):
                 return self._json(400, {"ok": False, "error": "Método inválido"})
@@ -304,7 +404,7 @@ class handler(BaseHTTPRequestHandler):
             if not contacto:
                 return self._json(400, {"ok": False, "error": "Falta contacto (correo o WhatsApp)"})
 
-            db = get_db()
+            db = get_db() if callable(get_db) else None
             pago_id = None
             if db is not None:
                 try:
@@ -335,16 +435,22 @@ class handler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno"})
 
+    def do_HEAD(self):
+        self._handle_read(head_only=True)
+
     def do_GET(self):
+        self._handle_read(head_only=False)
+
+    def _handle_read(self, head_only: bool):
         try:
             qs = parse_qs(urlparse(self.path).query)
             fecha_raw = (qs.get("fecha") or [""])[0].strip()
             fecha = fecha_raw or ahora().date().isoformat()
-            f = parsear_fecha(fecha) if FECHA_RE.match(fecha) else None
+            f = _parsear_fecha_segura(fecha)
             if f is None:
-                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"})
+                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"}, head_only=head_only)
 
-            db = get_db()
+            db = get_db() if callable(get_db) else None
             if db is None:
                 return self._json(200, {
                     "ok": True,
@@ -356,7 +462,7 @@ class handler(BaseHTTPRequestHandler):
                     "tendencia_7d": [],
                     "calibracion": {"mostrar": False, "n_total": 0, "ece": None},
                     "vip_recomendados": [],
-                })
+                }, head_only=head_only)
 
             hoy_ve = ahora().date()
             dias = (f - hoy_ve).days
@@ -364,8 +470,12 @@ class handler(BaseHTTPRequestHandler):
             partidos = []
             combinada_dia = None
 
-            snap = db.collection("snapshots").document(fecha).get()
-            if snap.exists:
+            try:
+                snap = db.collection("snapshots").document(fecha).get()
+            except Exception:
+                snap = None
+
+            if snap is not None and snap.exists:
                 snap_data = snap.to_dict() or {}
                 partidos = snap_data.get("partidos") or []
                 combinada_dia = snap_data.get("combinada_dia")
@@ -411,7 +521,7 @@ class handler(BaseHTTPRequestHandler):
                 if combinada_limpia:
                     payload["combinada_dia"] = combinada_limpia
 
-            return self._json(200, payload, cache=cache)
+            return self._json(200, payload, cache=cache, head_only=head_only)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return self._json(500, {"ok": False, "error": "Error interno"})
+            return self._json(500, {"ok": False, "error": "Error interno"}, head_only=head_only)
