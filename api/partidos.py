@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.4)
+KromoScore · /api/partidos (v2.5)
 - GET ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
-- POST → reporte de pago legacy
+- POST → reporte de pago legacy (con validación Content-Type y JSON dict)
 - Devuelve: partidos, combinada_dia (prob_promedio + prob_producto), tendencia_7d,
   calibracion (con ece), vip_recomendados
 - CORS con whitelist (ALLOWED_ORIGINS env var)
@@ -276,10 +276,16 @@ class handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype and ctype != "application/json":
+                return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
             n = int(self.headers.get("Content-Length", 0) or 0)
             if n <= 0 or n > 4096:
                 return self._json(400, {"ok": False, "error": "Body inválido"})
             d = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(d, dict):
+                return self._json(400, {"ok": False, "error": "JSON inválido"})
+
             plan_id = str(d.get("plan_id") or d.get("plan") or "7d").strip().lower()
             monto = d.get("monto_usdt") or d.get("monto") or 0
             metodo = str(d.get("metodo") or "usdt_bep20").strip().lower()
@@ -323,6 +329,8 @@ class handler(BaseHTTPRequestHandler):
                 "mensaje": "Pago reportado. Un asesor te enviará tu clave VIP en breve.",
                 "plan_id": plan_id,
             })
+        except json.JSONDecodeError:
+            return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception:
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno"})
