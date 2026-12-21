@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/autoaprendizaje.py · v2.5
+KromoScore · backend/autoaprendizaje.py · v2.6
 - Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
 - Conserva FieldFilter, order_by+limit (con limit en fallback), fallback matches_vip/matches,
   freno 429 y failover Groq.
-- Agrega censura de secretos en logs, saneamiento de doc_id y cierre de sesión HTTP.
+- Agrega censura de secretos en logs, saneamiento de doc_id, cierre de sesión HTTP y resiliencia en lecciones_liga.
 """
 import os
 import re
@@ -101,7 +101,7 @@ def _extraer_lista_json(texto):
 
 def _obtener_analisis_y_marcador(d, gid):
     analisis = d.get("analisis")
-    marcador_est = d.get("marcador_estimado", "")
+    marcador_est = str(d.get("marcador_estimado") or "").strip()
     if not analisis and gid:
         for col in ("matches_vip", "matches"):
             try:
@@ -109,13 +109,13 @@ def _obtener_analisis_y_marcador(d, gid):
                 if v.exists:
                     vd = v.to_dict() or {}
                     analisis = vd.get("analisis")
-                    marcador_est = marcador_est or vd.get("marcador_estimado", "")
+                    marcador_est = marcador_est or str(vd.get("marcador_estimado") or "").strip()
                     if analisis:
                         break
             except Exception:
                 pass
     if not marcador_est and isinstance(analisis, dict):
-        marcador_est = (analisis.get("seccion7_pronostico") or {}).get("marcador_estimado", "")
+        marcador_est = str((analisis.get("seccion7_pronostico") or {}).get("marcador_estimado") or "").strip()
     return analisis or {}, marcador_est
 
 
@@ -257,7 +257,7 @@ def generar_lecciones_liga(liga, fallos):
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.5 · modelo={MODELO_IA}")
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.6 · modelo={MODELO_IA}")
     try:
         por_liga, sin_analisis = recolectar_fallos_por_liga()
     except Exception as ex:
@@ -280,9 +280,14 @@ def main():
             nuevas = generar_lecciones_liga(liga, fallos)
             doc_id = _doc_id_seguro(liga)
             ref = db.collection("lecciones_liga").document(doc_id)
-            snap = ref.get()
-            anteriores = (snap.to_dict() or {}).get("lecciones", []) if snap.exists else []
-            if not isinstance(anteriores, list):
+            anteriores = []
+            try:
+                snap = ref.get()
+                if snap.exists:
+                    raw_lec = (snap.to_dict() or {}).get("lecciones", [])
+                    if isinstance(raw_lec, list):
+                        anteriores = raw_lec
+            except Exception:
                 anteriores = []
 
             combinadas = [str(x).strip() for x in anteriores if str(x or "").strip()]
