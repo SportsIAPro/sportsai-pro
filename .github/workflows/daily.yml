@@ -3,18 +3,23 @@ on:
   schedule:
     # 11:00 AM Venezuela (15:00 UTC) - Fútbol europeo y juegos tempranos
     - cron: '0 15 * * *'
-    # 1:30 PM Venezuela (17:30 UTC) - MLB, NBA, NHL y LVBP con abridores/lesiones confirmados
+    # 1:30 PM Venezuela (17:30 UTC) - MLB, NBA, NHL, NFL y LVBP con abridores/lesiones confirmados
     - cron: '30 17 * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 concurrency:
   group: kromo-main
   cancel-in-progress: false
-permissions:
-  contents: read
+
 jobs:
   ejecutar:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      TZ: America/Caracas
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,6 +31,7 @@ jobs:
       - name: Análisis completo (IA)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
