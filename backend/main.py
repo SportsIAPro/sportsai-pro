@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.6 (Sincronizado)
+KromoScore · backend/main.py · v7.7 (Sincronizado, sin UserWarning Firestore)
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
+- Todas las consultas Firestore usan FieldFilter (elimina UserWarning de argumentos posicionales).
+- Escudos LVBP sincronizados con fuentes._escudo_lvbp (MLB Stats API teamId + fallback TSDB).
 - --modo vivo arranca sin exigir GEMINI_API_KEY (evita fallo en workflows sin IA)
 - Blindaje real en backend: pick/cuota/justificación VIP solo en matches_vip (salvo 2 top5 abiertos)
 - historial_vip normalizado con campos compatibles con frontend y auditoría
@@ -21,6 +23,7 @@ from pathlib import Path
 import requests
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 from google import genai
 from google.genai import types
 
@@ -559,6 +562,20 @@ def _norm_eq(nombre):
     return re.sub(r"[^a-z0-9]", "", (nombre or "").lower())
 
 
+def _escudo_lvbp_seguro(nombre, team_id=None, fallback_tsdb=""):
+    fn = getattr(fuentes, "_escudo_lvbp", None)
+    if callable(fn):
+        try:
+            return fn(nombre, team_id=team_id, fallback_tsdb=fallback_tsdb)
+        except Exception:
+            pass
+    if fallback_tsdb:
+        return str(fallback_tsdb).strip()
+    if team_id:
+        return f"https://www.mlbstatic.com/team-logos/team-cap-on-dark/{team_id}.svg"
+    return ""
+
+
 def obtener_lvbp_mlb(fecha):
     tsdb_lvbp = []
     try:
@@ -629,19 +646,24 @@ def obtener_lvbp_mlb(fecha):
                     if pitcher_a:
                         datos_v["titulares_probables"] = [f"Lanzador probable: {pitcher_a}"]
 
+                    escudo_h = _escudo_lvbp_seguro(
+                        nombre_h,
+                        team_id=team_h.get("id"),
+                        fallback_tsdb=((match_tsdb or {}).get("home") or {}).get("escudo", ""),
+                    )
+                    escudo_a = _escudo_lvbp_seguro(
+                        nombre_a,
+                        team_id=team_a.get("id"),
+                        fallback_tsdb=((match_tsdb or {}).get("away") or {}).get("escudo", ""),
+                    )
+
                     partidos.append({
                         "sport": "LVBP",
                         "league": "LVBP · Venezuela",
                         "game_id": game_id,
                         "solo_marcador": False,
-                        "home": {
-                            "nombre": nombre_h,
-                            "escudo": ((match_tsdb or {}).get("home") or {}).get("escudo", ""),
-                        },
-                        "away": {
-                            "nombre": nombre_a,
-                            "escudo": ((match_tsdb or {}).get("away") or {}).get("escudo", ""),
-                        },
+                        "home": {"nombre": nombre_h, "escudo": escudo_h},
+                        "away": {"nombre": nombre_a, "escudo": escudo_a},
                         "goles_local": goles_h,
                         "goles_visitante": goles_a,
                         "estado": estado,
@@ -873,9 +895,9 @@ def cargar_previos():
     hoy = datetime.now(VZLA)
     fechas = [(hoy + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
     try:
-        for d in db.collection("matches").where("fecha", "in", fechas).stream():
+        for d in db.collection("matches").where(filter=FieldFilter("fecha", "in", fechas)).stream():
             PREV[d.id] = d.to_dict() or {}
-        for d in db.collection("matches_vip").where("fecha", "in", fechas).stream():
+        for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "in", fechas)).stream():
             VIP_CACHE[d.id] = d.to_dict() or {}
         log.info(f"📥 Precargados {len(PREV)} partidos y {len(VIP_CACHE)} VIP de Firestore")
     except Exception as ex:
@@ -1465,7 +1487,10 @@ def _indice_certeza(d):
 
 
 def construir_top5_picks(fecha):
-    docs_vip = [d.to_dict() for d in db.collection("matches_vip").where("fecha", "==", fecha).stream()]
+    docs_vip = [
+        d.to_dict()
+        for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "==", fecha)).stream()
+    ]
     docs_vip = [d for d in docs_vip if d.get("analisis") and float(d.get("prob_max", 0) or 0) >= UMBRAL_VIP]
     ordenados = sorted(docs_vip, key=_indice_certeza, reverse=True)[:MAX_TOP5_PICKS]
 
@@ -1532,7 +1557,10 @@ def elegir_picks_gratis(fecha):
 
 
 def construir_parlay(fecha):
-    docs = [d.to_dict() for d in db.collection("matches_vip").where("fecha", "==", fecha).stream()]
+    docs = [
+        d.to_dict()
+        for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "==", fecha)).stream()
+    ]
     ordenados = sorted(
         [d for d in docs if float(d.get("prob_max", 0)) >= UMBRAL_PARLAY and d.get("analisis")],
         key=_indice_certeza,
@@ -1621,7 +1649,7 @@ def calcular_tendencia_7d():
 
         for col in ("historial", "matches"):
             try:
-                docs = db.collection(col).where("fecha", "in", fechas).stream()
+                docs = db.collection(col).where(filter=FieldFilter("fecha", "in", fechas)).stream()
                 vistos = set()
                 for d in docs:
                     m = d.to_dict() or {}
@@ -1751,7 +1779,7 @@ def archivar_finalizados():
 def podar_antiguos():
     limite = (datetime.now(VZLA) - timedelta(days=8)).strftime("%Y-%m-%d")
     for col in ("matches", "matches_vip", "parlays_vip"):
-        for d in db.collection(col).where("fecha", "<", limite).stream():
+        for d in db.collection(col).where(filter=FieldFilter("fecha", "<", limite)).stream():
             d.reference.delete()
     log.info(f"🧹 Poda anterior a {limite}. El historial se conserva.")
 
@@ -1773,7 +1801,7 @@ def escribir_snapshots(combinadas_por_fecha=None, top5_por_fecha=None):
             lista.append(x)
         if not lista:
             try:
-                for d in db.collection("matches").where("fecha", "==", f).stream():
+                for d in db.collection("matches").where(filter=FieldFilter("fecha", "==", f)).stream():
                     doc_dict = d.to_dict() or {}
                     doc_dict.pop("actualizado_en", None)
                     doc_dict["id"] = d.id
@@ -1828,7 +1856,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not (os.environ.get("GROQ_API_KEY") or "").strip():
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v7.6 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v7.7 · modo={args.modo}")
     partidos = obtener_partidos()
     if not partidos:
         log.error("Sin eventos: abortando para NO publicar datos vacíos")
