@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.6)
-- GET/HEAD ?fecha=YYYY-MM-DD → snapshot del día (blindado VIP + desbloqueo post-final)
-- POST → reporte de pago legacy (con validación Content-Type y JSON dict)
-- Devuelve: partidos, combinada_dia (prob_promedio + prob_producto), tendencia_7d,
-  calibracion (con ece), vip_recomendados
+KromoScore · /api/partidos (v2.8)
+- GET/HEAD ?fecha=YYYY-MM-DD[&nocache=1] → snapshot del día (blindado VIP + desbloqueo post-final)
+- POST → reporte de pago legacy (con validación Content-Type, JSON dict y límites)
+- Devuelve: partidos, top5_picks, combinada_dia (prob_promedio + prob_producto),
+  tendencia_7d, calibracion (con ece), vip_recomendados
 - CORS con whitelist (ALLOWED_ORIGINS env var), ETag ligero (304) y caché adaptativa.
-- Tolera estados vacíos: nunca devuelve 500 por datos.
+- Micro-caché TTL en memoria con bypass opcional y tolerancia total a estados vacíos.
 """
 import datetime as dt
 import hashlib
@@ -15,6 +15,7 @@ import math
 import os
 import re
 import sys
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
@@ -68,6 +69,33 @@ CAMPOS_VIP_PRIVADOS = (
     "ensemble_meta",
     "cadena_razonamiento_quant",
 )
+
+_MEM_CACHE = {}
+_MEM_TTL = 30.0
+
+
+def _cache_get(key, bypass=False):
+    if bypass:
+        return None
+    entry = _MEM_CACHE.get(key)
+    if entry and (time.monotonic() - entry["ts"]) < _MEM_TTL:
+        return entry["val"]
+    return None
+
+
+def _cache_set(key, val):
+    if len(_MEM_CACHE) > 64:
+        _MEM_CACHE.clear()
+    _MEM_CACHE[key] = {"ts": time.monotonic(), "val": val}
+    return val
+
+
+def _safe_float(val, default=0.0):
+    try:
+        f = float(val)
+        return default if (math.isnan(f) or math.isinf(f)) else f
+    except Exception:
+        return default
 
 
 def _limpiar_fallback(valor):
@@ -194,6 +222,39 @@ def _sanear_partido(item):
     return limpiar(copia)
 
 
+def _sanear_top5(top5_raw):
+    if not isinstance(top5_raw, list):
+        return []
+    salida = []
+    for idx, entry in enumerate(top5_raw[:5], start=1):
+        if not isinstance(entry, dict) or entry.get("analisis_error"):
+            continue
+        bloqueado = bool(entry.get("bloqueado", True))
+        item = {
+            "game_id": str(entry.get("game_id") or ""),
+            "orden": int(entry.get("orden") or idx),
+            "bloqueado": bloqueado,
+            "sport": str(entry.get("sport") or ""),
+            "league": str(entry.get("league") or ""),
+            "home": str(entry.get("home") or ""),
+            "away": str(entry.get("away") or ""),
+            "hora": str(entry.get("hora") or ""),
+            "prob_max": _safe_float(entry.get("prob_max"), 0.0),
+            "confianza": str(entry.get("confianza") or ""),
+        }
+        if not bloqueado:
+            item.update({
+                "pick_recomendado": str(entry.get("pick_recomendado") or ""),
+                "mercado": str(entry.get("mercado") or "Ganador"),
+                "linea_mercado": str(entry.get("linea_mercado") or ""),
+                "cuota_mercado": entry.get("cuota_mercado"),
+                "edge_pct": entry.get("edge_pct"),
+                "stake_unidades": int(entry.get("stake_unidades") or 1),
+            })
+        salida.append(item)
+    return limpiar(salida)
+
+
 def _ordenar_partidos(lista):
     return sorted(
         lista,
@@ -206,30 +267,38 @@ def _ordenar_partidos(lista):
     )
 
 
-def _leer_tendencia_7d(db):
+def _leer_tendencia_7d(db, bypass=False):
     if db is None:
         return []
+    cached = _cache_get("tendencia_7d", bypass=bypass)
+    if cached is not None:
+        return cached
     try:
         snap = db.collection("snapshots").document("tendencia_7d").get()
         if snap.exists:
-            return (snap.to_dict() or {}).get("historial", [])
+            val = limpiar((snap.to_dict() or {}).get("historial", [])) or []
+            return _cache_set("tendencia_7d", val)
     except Exception:
         pass
     return []
 
 
-def _leer_calibracion(db):
+def _leer_calibracion(db, bypass=False):
     if db is None:
         return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente"}
+    cached = _cache_get("calibracion", bypass=bypass)
+    if cached is not None:
+        return cached
     try:
         docs = list(db.collection("calibracion").limit(1000).stream())
         if not docs:
-            return {
+            res = {
                 "mostrar": False,
                 "n_total": 0,
                 "ece": None,
                 "mensaje": "Calibración pendiente (necesita 200 pronósticos)",
             }
+            return _cache_set("calibracion", res)
         total = 0
         aciertos = 0
         bins = {}
@@ -238,11 +307,8 @@ def _leer_calibracion(db):
             total += 1
             if c.get("acerto"):
                 aciertos += 1
-            try:
-                p = float(c.get("prob_predicha") or 0)
-            except Exception:
-                p = 0.0
-            if not math.isnan(p) and not math.isinf(p) and 50 <= p <= 84:
+            p = _safe_float(c.get("prob_predicha"), -1.0)
+            if 50 <= p <= 84:
                 idx = min(9, max(0, int((p - 50) / 3.5)))
                 b = bins.setdefault(idx, {"n": 0, "aciertos": 0, "prob_sum": 0.0})
                 b["n"] += 1
@@ -250,12 +316,13 @@ def _leer_calibracion(db):
                 if c.get("acerto"):
                     b["aciertos"] += 1
         if total < 200:
-            return {
+            res = {
                 "mostrar": False,
                 "n_total": total,
                 "ece": None,
                 "mensaje": f"Calibración pendiente (necesita 200 pronósticos, hay {total})",
             }
+            return _cache_set("calibracion", res)
         ece_num = 0.0
         for b in bins.values():
             if b["n"] <= 0:
@@ -265,13 +332,14 @@ def _leer_calibracion(db):
             ece_num += b["n"] * abs(tasa_real - prob_media)
         ece = round(ece_num / total, 2) if total else None
         pct = round(100.0 * aciertos / total, 1)
-        return {
+        res = {
             "mostrar": True,
             "n_total": total,
             "aciertos": aciertos,
             "pct_real": pct,
             "ece": ece,
         }
+        return _cache_set("calibracion", res)
     except Exception:
         return {"mostrar": False, "n_total": 0, "ece": None, "mensaje": "Calibración pendiente"}
 
@@ -284,6 +352,8 @@ def _leer_vip_recomendados(db, fecha):
         por_deporte = {}
         for d in docs:
             data = d.to_dict() or {}
+            if data.get("analisis_error"):
+                continue
             liga = (data.get("league") or "").upper()
             if any(k in liga for k in ("CHAMPIONS", "PREMIER", "LIGA")):
                 dep = "FUTBOL"
@@ -297,17 +367,9 @@ def _leer_vip_recomendados(db, fecha):
                 dep = "NHL"
             else:
                 dep = "OTRO"
-            try:
-                pm = float(data.get("prob_max", 0) or 0)
-            except Exception:
-                pm = 0.0
+            pm = _safe_float(data.get("prob_max"), 0.0)
             prev = por_deporte.get(dep)
-            prev_pm = 0.0
-            if prev is not None:
-                try:
-                    prev_pm = float(prev.get("prob_max", 0) or 0)
-                except Exception:
-                    prev_pm = 0.0
+            prev_pm = _safe_float(prev.get("prob_max"), 0.0) if prev is not None else 0.0
             if dep not in por_deporte or pm > prev_pm:
                 por_deporte[dep] = data
         recomendados = []
@@ -321,12 +383,13 @@ def _leer_vip_recomendados(db, fecha):
                 "away": d.get("away", ""),
                 "pick": pron.get("pick_recomendado", ""),
                 "mercado": pron.get("mercado", ""),
-                "prob": float(d.get("prob_max", 0) or 0),
+                "prob": _safe_float(d.get("prob_max"), 0.0),
                 "confianza_ensemble": d.get("confianza_ensemble", "media"),
                 "edge_pct": d.get("edge_pct"),
                 "stake_unidades": d.get("stake_unidades", 1),
                 "score_confianza_datos": d.get("score_confianza_datos", 0),
             })
+        recomendados.sort(key=lambda x: (-x["prob"], str(x.get("game_id") or "")))
         return limpiar(recomendados)
     except Exception:
         return []
@@ -339,7 +402,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _json(self, code, payload, cache="no-store", head_only=False):
+    def _json(self, code, payload, cache="no-store", head_only=False, origen_hdr="snapshot"):
         body = json.dumps(payload, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
 
@@ -347,7 +410,9 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
+            self.send_header("X-Kromo-Origin", origen_hdr)
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self._cors_headers()
             self.end_headers()
             return
@@ -357,7 +422,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("ETag", etag)
+        self.send_header("X-Kromo-Origin", origen_hdr)
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self._cors_headers()
         self.end_headers()
         if not head_only:
@@ -387,10 +454,10 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "JSON inválido"})
 
             plan_id = str(d.get("plan_id") or d.get("plan") or "7d").strip().lower()
-            monto = d.get("monto_usdt") or d.get("monto") or 0
+            monto = _safe_float(d.get("monto_usdt") or d.get("monto"), 0.0)
             metodo = str(d.get("metodo") or "usdt_bep20").strip().lower()
             referencia = re.sub(r"\s+", " ", str(d.get("referencia") or "").strip()).upper()
-            contacto = str(d.get("contacto") or "").strip()
+            contacto = str(d.get("contacto") or "").strip()[:120]
 
             if plan_id not in ("1d", "7d", "30d"):
                 return self._json(400, {"ok": False, "error": "plan_id inválido"})
@@ -401,8 +468,8 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "Método inválido"})
             if not REF_RE.match(referencia):
                 return self._json(400, {"ok": False, "error": "Referencia inválida (4-60 letras, números, - _ .)"})
-            if not contacto:
-                return self._json(400, {"ok": False, "error": "Falta contacto (correo o WhatsApp)"})
+            if len(contacto) < 3:
+                return self._json(400, {"ok": False, "error": "Falta contacto válido (correo o WhatsApp)"})
 
             db = get_db() if callable(get_db) else None
             pago_id = None
@@ -413,7 +480,7 @@ class handler(BaseHTTPRequestHandler):
                         "plan_id": plan_id,
                         "plan_nombre": (plan or {}).get("nombre", plan_id),
                         "dias": (plan or {}).get("dias", 7),
-                        "monto_usdt": float((plan or {}).get("monto_usdt", monto or 0) or 0),
+                        "monto_usdt": _safe_float((plan or {}).get("monto_usdt"), monto),
                         "metodo": metodo,
                         "referencia": referencia,
                         "contacto": contacto,
@@ -445,10 +512,11 @@ class handler(BaseHTTPRequestHandler):
         try:
             qs = parse_qs(urlparse(self.path).query)
             fecha_raw = (qs.get("fecha") or [""])[0].strip()
+            bypass_cache = (qs.get("nocache") or ["0"])[0].strip() in ("1", "true", "yes")
             fecha = fecha_raw or ahora().date().isoformat()
             f = _parsear_fecha_segura(fecha)
             if f is None:
-                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"}, head_only=head_only)
+                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"}, head_only=head_only, origen_hdr="error")
 
             db = get_db() if callable(get_db) else None
             if db is None:
@@ -458,17 +526,19 @@ class handler(BaseHTTPRequestHandler):
                     "origen": "sin_db",
                     "total": 0,
                     "partidos": [],
+                    "top5_picks": [],
                     "combinada_dia": None,
                     "tendencia_7d": [],
                     "calibracion": {"mostrar": False, "n_total": 0, "ece": None},
                     "vip_recomendados": [],
-                }, head_only=head_only)
+                }, head_only=head_only, origen_hdr="sin_db")
 
             hoy_ve = ahora().date()
             dias = (f - hoy_ve).days
             origen = "snapshot"
             partidos = []
             combinada_dia = None
+            top5_picks = []
 
             try:
                 snap = db.collection("snapshots").document(fecha).get()
@@ -479,6 +549,7 @@ class handler(BaseHTTPRequestHandler):
                 snap_data = snap.to_dict() or {}
                 partidos = snap_data.get("partidos") or []
                 combinada_dia = snap_data.get("combinada_dia")
+                top5_picks = _sanear_top5(snap_data.get("top5_picks"))
                 if not combinada_dia and dias >= 0:
                     combinada_dia = _leer_combinada_fallback(db, fecha)
             else:
@@ -512,8 +583,9 @@ class handler(BaseHTTPRequestHandler):
                 "origen": origen,
                 "total": len(limpios),
                 "partidos": limpios,
-                "tendencia_7d": _leer_tendencia_7d(db),
-                "calibracion": _leer_calibracion(db),
+                "top5_picks": top5_picks,
+                "tendencia_7d": _leer_tendencia_7d(db, bypass=bypass_cache),
+                "calibracion": _leer_calibracion(db, bypass=bypass_cache),
                 "vip_recomendados": _leer_vip_recomendados(db, fecha),
             }
             if combinada_dia:
@@ -521,7 +593,7 @@ class handler(BaseHTTPRequestHandler):
                 if combinada_limpia:
                     payload["combinada_dia"] = combinada_limpia
 
-            return self._json(200, payload, cache=cache, head_only=head_only)
+            return self._json(200, payload, cache=cache, head_only=head_only, origen_hdr=origen)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return self._json(500, {"ok": False, "error": "Error interno"}, head_only=head_only)
+            return self._json(500, {"ok": False, "error": "Error interno"}, head_only=head_only, origen_hdr="error")
