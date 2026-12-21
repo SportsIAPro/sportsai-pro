@@ -1,17 +1,39 @@
-"""KromoScore · /sitemap.xml — páginas indexables (partidos con análisis de ayer/hoy/mañana)."""
+# -*- coding: utf-8 -*-
+"""
+KromoScore · /sitemap.xml (v2.1)
+- Páginas indexables (partidos con análisis de ayer/hoy/mañana).
+- Soporta GET y HEAD con ETag ligero (304 Not Modified).
+- Fallback seguro si `comun` o `FieldFilter` no están disponibles.
+"""
+import hashlib
 import html
 import os
 import sys
 import traceback
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import quote
 
-from google.cloud.firestore_v1.base_query import FieldFilter
-from comun import get_db, config, ahora, limpiar
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
+
+try:
+    from google.cloud.firestore_v1.base_query import FieldFilter
+    from comun import ahora, config, get_db, limpiar
+except ImportError:
+    FieldFilter = None
+    get_db = None
+    config = lambda: {}
+    ahora = lambda: datetime.now(timezone(timedelta(hours=-4)))
+    limpiar = lambda x: x
 
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
-ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
+    if o.strip()
+]
 MAX_URLS = 1000
 
 
@@ -22,27 +44,56 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _xml(self, code, cuerpo, cache="no-store"):
+    def _xml(self, code, cuerpo, cache="no-store", head_only=False):
+        body = cuerpo.encode("utf-8")
+        etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+
+        if not head_only and code == 200 and self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self._cors_headers()
+            self.end_headers()
+            return
+
         self.send_response(code)
         self.send_header("Content-Type", "application/xml; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self._cors_headers()
         self.end_headers()
-        self.wfile.write(cuerpo.encode("utf-8"))
+        if not head_only:
+            self.wfile.write(body)
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self._cors_headers()
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.end_headers()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+
+    def do_POST(self):
+        self._xml(405, '<?xml version="1.0" encoding="UTF-8"?><error>method_not_allowed</error>')
+
+    def do_HEAD(self):
+        self._handle_read(head_only=True)
 
     def do_GET(self):
+        self._handle_read(head_only=False)
+
+    def _handle_read(self, head_only: bool):
         try:
-            web = (config().get("url_web") or "https://kromoscore.vercel.app").rstrip("/")
-            fechas = [(ahora() + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
+            cfg = config() if callable(config) else {}
+            web = (cfg.get("url_web") or "https://kromoscore.vercel.app").rstrip("/")
+            hoy_ve = ahora() if callable(ahora) else datetime.now(timezone(timedelta(hours=-4)))
+            fechas = [(hoy_ve + timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
             ahora_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             filas = [
                 f"<url><loc>{html.escape(web)}/</loc>"
@@ -50,36 +101,50 @@ class handler(BaseHTTPRequestHandler):
                 f"<changefreq>hourly</changefreq>"
                 f"<priority>1.0</priority></url>"
             ]
-            db = get_db()
-            if db is not None:
-                query = (
-                    db.collection("matches")
-                    .where(filter=FieldFilter("fecha", "in", fechas))
-                    .limit(MAX_URLS)
-                )
-                for d in query.stream():
-                    x = d.to_dict() or {}
-                    if x.get("analisis_error") or not float(x.get("prob_max", 0) or 0):
-                        continue
-                    fecha_raw = limpiar(x.get("fecha"))
-                    fecha_partido = str(fecha_raw) if fecha_raw else ahora_iso[:10]
-                    if len(fecha_partido) >= 10 and fecha_partido[4] == "-" and fecha_partido[7] == "-":
-                        lastmod = fecha_partido[:10] + "T00:00:00Z"
-                    else:
-                        lastmod = ahora_iso
-                    filas.append(
-                        f"<url><loc>{html.escape(web + '/partido/' + quote(d.id))}</loc>"
-                        f"<lastmod>{html.escape(lastmod)}</lastmod>"
-                        f"<changefreq>daily</changefreq>"
-                        f"<priority>0.8</priority></url>"
+            db = get_db() if callable(get_db) else None
+            if db is not None and FieldFilter is not None:
+                try:
+                    query = (
+                        db.collection("matches")
+                        .where(filter=FieldFilter("fecha", "in", fechas))
+                        .limit(MAX_URLS)
                     )
+                    for d in query.stream():
+                        x = d.to_dict() or {}
+                        try:
+                            prob_max = float(x.get("prob_max", 0) or 0)
+                        except Exception:
+                            prob_max = 0.0
+                        if x.get("analisis_error") or prob_max <= 0:
+                            continue
+                        fecha_raw = limpiar(x.get("fecha")) if callable(limpiar) else x.get("fecha")
+                        fecha_partido = str(fecha_raw or "").strip()
+                        if len(fecha_partido) >= 10 and fecha_partido[4] == "-" and fecha_partido[7] == "-":
+                            lastmod = fecha_partido[:10] + "T00:00:00Z"
+                        else:
+                            lastmod = ahora_iso
+                        loc_url = web + "/partido/" + quote(str(d.id), safe="-_")
+                        filas.append(
+                            f"<url><loc>{html.escape(loc_url)}</loc>"
+                            f"<lastmod>{html.escape(lastmod)}</lastmod>"
+                            f"<changefreq>daily</changefreq>"
+                            f"<priority>0.8</priority></url>"
+                        )
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)
+
             xml = (
                 '<?xml version="1.0" encoding="UTF-8"?>\n'
                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                 + "\n".join(filas)
                 + "\n</urlset>"
             )
-            self._xml(200, xml, cache="public, s-maxage=3600, stale-while-revalidate=7200")
+            self._xml(
+                200,
+                xml,
+                cache="public, s-maxage=3600, stale-while-revalidate=7200",
+                head_only=head_only,
+            )
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            self._xml(500, '<?xml version="1.0" encoding="UTF-8"?><error/>')
+            self._xml(500, '<?xml version="1.0" encoding="UTF-8"?><error/>', head_only=head_only)
