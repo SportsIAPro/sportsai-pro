@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.9)
+KromoScore · /api/partidos (v3.0)
 - GET/HEAD ?fecha=YYYY-MM-DD[&nocache=1] → snapshot del día (blindado VIP + desbloqueo post-final)
-- POST → reporte de pago legacy (con validación Content-Type, JSON dict y límites)
-- Devuelve: partidos, top5_picks, combinada_dia (prob_promedio + prob_producto),
-  tendencia_7d, calibracion (con ece), vip_recomendados
-- CORS con whitelist (ALLOWED_ORIGINS env var), ETag ligero (304), X-Robots-Tag y caché adaptativa.
+- POST → reporte de pago legacy (con validación estricta Content-Type, Content-Length y límites)
+- Mejoras v3.0: caché en memoria para snapshots del día, ValueError seguro en Content-Length,
+  sanitización completa y contrato JSON exacto para index.html.
 """
 import datetime as dt
 import hashlib
@@ -83,7 +82,7 @@ def _cache_get(key, bypass=False):
 
 
 def _cache_set(key, val):
-    if len(_MEM_CACHE) > 64:
+    if len(_MEM_CACHE) > 96:
         _MEM_CACHE.clear()
     _MEM_CACHE[key] = {"ts": time.monotonic(), "val": val}
     return val
@@ -447,7 +446,10 @@ class handler(BaseHTTPRequestHandler):
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             if ctype and ctype != "application/json":
                 return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
-            n = int(self.headers.get("Content-Length", 0) or 0)
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                return self._json(400, {"ok": False, "error": "Content-Length inválido"})
             if n <= 0 or n > 4096:
                 return self._json(400, {"ok": False, "error": "Body inválido"})
             d = json.loads(self.rfile.read(n) or b"{}")
@@ -534,8 +536,14 @@ class handler(BaseHTTPRequestHandler):
                     "vip_recomendados": [],
                 }, head_only=head_only, origen_hdr="sin_db")
 
+            cache_key = f"payload_{fecha}"
+            cached_payload = _cache_get(cache_key, bypass=bypass_cache)
             hoy_ve = ahora().date()
             dias = (f - hoy_ve).days
+            if cached_payload is not None:
+                cache_hdr = "public, s-maxage=60, stale-while-revalidate=120" if abs(dias) <= 1 else "public, s-maxage=300, stale-while-revalidate=60"
+                return self._json(200, cached_payload, cache=cache_hdr, head_only=head_only, origen_hdr="mem_cache")
+
             origen = "snapshot"
             partidos = []
             combinada_dia = None
@@ -593,6 +601,9 @@ class handler(BaseHTTPRequestHandler):
                 combinada_limpia = limpiar(combinada_dia)
                 if combinada_limpia:
                     payload["combinada_dia"] = combinada_limpia
+
+            if limpios:
+                _cache_set(cache_key, payload)
 
             return self._json(200, payload, cache=cache, head_only=head_only, origen_hdr=origen)
         except Exception:
