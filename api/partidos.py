@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v2.8)
+KromoScore · /api/partidos (v2.9)
 - GET/HEAD ?fecha=YYYY-MM-DD[&nocache=1] → snapshot del día (blindado VIP + desbloqueo post-final)
 - POST → reporte de pago legacy (con validación Content-Type, JSON dict y límites)
 - Devuelve: partidos, top5_picks, combinada_dia (prob_promedio + prob_producto),
   tendencia_7d, calibracion (con ece), vip_recomendados
-- CORS con whitelist (ALLOWED_ORIGINS env var), ETag ligero (304) y caché adaptativa.
-- Micro-caché TTL en memoria con bypass opcional y tolerancia total a estados vacíos.
+- CORS con whitelist (ALLOWED_ORIGINS env var), ETag ligero (304), X-Robots-Tag y caché adaptativa.
 """
 import datetime as dt
 import hashlib
@@ -411,6 +410,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
             self.send_header("X-Kromo-Origin", origen_hdr)
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self._cors_headers()
@@ -423,6 +423,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.send_header("ETag", etag)
         self.send_header("X-Kromo-Origin", origen_hdr)
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self._cors_headers()
