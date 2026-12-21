@@ -14,7 +14,7 @@ from comun import (
 CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{10}$")
 
-DEFAULT_ORIGINS = "[https://kromoscore.vercel.app](https://kromoscore.vercel.app)"
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
 
 
@@ -36,25 +36,18 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        try:
-            self.send_response(204)
-            self._cors_headers()
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key")
-            self.send_header("Access-Control-Max-Age", "86400")
-            self.end_headers()
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
+        self.send_response(204)
+        self._cors_headers()
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
 
     def do_GET(self):
         self._json(405, {"ok": False, "error": "Método no permitido"})
 
     def do_POST(self):
         try:
-            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if ctype and ctype != "application/json":
-                return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
-
             clave_env = os.environ.get("ADMIN_KEY", "")
             db = get_db()
             enviada = self.headers.get("X-Admin-Key", "")
@@ -62,6 +55,10 @@ class handler(BaseHTTPRequestHandler):
                 if exceso_limite(db, "admin_fail", ip_hash(self.headers), 10, 900):
                     return self._json(429, {"ok": False, "error": "Demasiados intentos"})
                 return self._json(401, {"ok": False, "error": "No autorizado"})
+
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype and ctype != "application/json":
+                return self._json(415, {"ok": False, "error": "Content-Type debe ser application/json"})
 
             n = int(self.headers.get("Content-Length", 0) or 0)
             if n < 0 or n > 4096:
