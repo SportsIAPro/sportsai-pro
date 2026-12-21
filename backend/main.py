@@ -76,12 +76,12 @@ MAX_ENRIQUECIMIENTO_TOP = max(0, int(os.environ.get("MAX_ENRIQUECIMIENTO_TOP", "
 
 REPARTO_FIJO = {
     "LVBP · Venezuela": 2,
-    "MLB": 5,
-    "Champions League": 4,
-    "Premier League": 4,
-    "La Liga": 4,
-    "NBA": 4,
-    "NHL": 3,
+    "MLB": 3,
+    "Champions League": 5,
+    "Premier League": 5,
+    "La Liga": 6,
+    "NBA": 3,
+    "NHL": 2,
 }
 
 PRIORIDAD_LIGAS = {
