@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/autoaprendizaje.py · v2.4
+KromoScore · backend/autoaprendizaje.py · v2.5
 - Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
-- Conserva FieldFilter, order_by+limit, fallback matches_vip/matches, freno 429 y failover Groq.
+- Conserva FieldFilter, order_by+limit (con limit en fallback), fallback matches_vip/matches,
+  freno 429 y failover Groq.
 - Agrega censura de secretos en logs, saneamiento de doc_id y cierre de sesión HTTP.
 """
 import os
@@ -132,9 +133,14 @@ def recolectar_fallos_por_liga():
                 .order_by("fecha", direction=firestore.Query.DESCENDING)
                 .limit(MAX_DOCS_SCAN)
             )
-            docs = query.stream()
+            docs = list(query.stream())
         except Exception:
-            docs = db.collection(col).where(filter=FieldFilter("resultado_ia", "==", "FALLO")).stream()
+            docs = list(
+                db.collection(col)
+                .where(filter=FieldFilter("resultado_ia", "==", "FALLO"))
+                .limit(MAX_DOCS_SCAN)
+                .stream()
+            )
         for snap in docs:
             d = snap.to_dict() or {}
             gid = d.get("game_id") or snap.id
@@ -251,7 +257,7 @@ def generar_lecciones_liga(liga, fallos):
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.4 · modelo={MODELO_IA}")
+    log.info(f"🧠 KromoScore Autoaprendizaje v2.5 · modelo={MODELO_IA}")
     try:
         por_liga, sin_analisis = recolectar_fallos_por_liga()
     except Exception as ex:
@@ -261,8 +267,8 @@ def main():
     for gid in sin_analisis:
         try:
             db.collection("matches").document(gid).set({"leccion_hecha": True}, merge=True)
-        except Exception:
-            pass
+        except Exception as ex:
+            log.warning(f"⚠️ No se pudo marcar leccion_hecha en {gid}: {_censurar(ex)}")
 
     if not por_liga:
         log.info("✅ No hay fallos con análisis pendientes por auditar.")
@@ -279,7 +285,7 @@ def main():
             if not isinstance(anteriores, list):
                 anteriores = []
 
-            combinadas = list(anteriores)
+            combinadas = [str(x).strip() for x in anteriores if str(x or "").strip()]
             for lec in nuevas:
                 if lec not in combinadas:
                     combinadas.append(lec)
