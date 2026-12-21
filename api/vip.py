@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""KromoScore · /api/vip (v2.5) — puerta VIP server-side (valida clave, entrega picks ordenados y combinada)."""
+"""KromoScore · /api/vip (v2.6) — puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
+- Mantiene al 100% toda la lógica v2.5 (X-Vip-Key, Bearer, ultimo_acceso, historico_fallback).
+- Añade default=str en _json para evitar TypeError de serialización.
+- Permite enviar la clave por header (X-Vip-Key / Authorization) incluso con body vacío.
+"""
 import json
 import os
 import re
@@ -149,7 +153,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
 
     def _json(self, code, payload, head_only=False):
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -190,14 +194,17 @@ class handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json(400, {"ok": False, "error": "Content-Length inválido"})
 
-            if length <= 0 or length > MAX_BODY:
+            if length < 0 or length > MAX_BODY:
                 return self._json(413, {"ok": False, "error": "Solicitud inválida o demasiado grande"})
 
-            data = json.loads(self.rfile.read(length) or b"{}")
-            if not isinstance(data, dict):
-                return self._json(400, {"ok": False, "error": "JSON inválido"})
+            clave_hdr = _extraer_clave_headers(self.headers)
+            data = {}
+            if length > 0:
+                data = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(data, dict):
+                    return self._json(400, {"ok": False, "error": "JSON inválido"})
 
-            clave = str(data.get("clave", "")).strip().upper() or _extraer_clave_headers(self.headers)
+            clave = str(data.get("clave", "")).strip().upper() or clave_hdr
             if not CLAVE_RE.match(clave):
                 return self._json(400, {"ok": False, "error": "Formato de clave inválido (KROMO-XXXXXXXXXX)"})
 
@@ -255,4 +262,3 @@ class handler(BaseHTTPRequestHandler):
         except Exception:
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno. Intenta de nuevo."})
-```[cite: 19]
