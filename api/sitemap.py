@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /sitemap.xml (v2.3)
+KromoScore · /sitemap.xml (v2.4)
 - Páginas indexables (partidos con análisis de ayer/hoy/mañana).
 - Soporta GET y HEAD con ETag ligero (304 Not Modified).
-- Deduplicación por URL, orden determinista, respaldo a snapshots, límite estricto y fallback seguro.
+- Deduplicación por URL, orden determinista, validación estricta de fecha en snapshots y fallback seguro.
 """
 import datetime as dt
 import hashlib
@@ -110,6 +110,7 @@ class handler(BaseHTTPRequestHandler):
             web = (cfg.get("url_web") or "https://kromoscore.vercel.app").rstrip("/")
             hoy_ve = ahora() if callable(ahora) else dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
             fechas = [(hoy_ve + dt.timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
+            fechas_set = set(fechas)
             ahora_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
             home_loc = f"{web}/"
@@ -137,7 +138,8 @@ class handler(BaseHTTPRequestHandler):
                             prob_max = float(x.get("prob_max", 0) or 0)
                         except Exception:
                             prob_max = 0.0
-                        if x.get("analisis_error") or prob_max <= 0:
+                        estado = str(x.get("estado") or "").strip().upper()
+                        if x.get("analisis_error") or prob_max <= 0 or not estado:
                             continue
                         gid = str(x.get("game_id") or d.id or "").strip()
                         if not gid:
@@ -146,7 +148,7 @@ class handler(BaseHTTPRequestHandler):
                         lastmod = _normalizar_lastmod(x_limpio, ahora_iso)
                         loc_url = web + "/partido/" + quote(gid, safe="-_")
                         if loc_url not in entradas:
-                            freq = "hourly" if str(x.get("estado") or "").upper() == "EN VIVO" else "daily"
+                            freq = "hourly" if estado == "EN VIVO" else "daily"
                             entradas[loc_url] = (
                                 f"<url><loc>{html.escape(loc_url)}</loc>"
                                 f"<lastmod>{html.escape(lastmod)}</lastmod>"
@@ -170,16 +172,25 @@ class handler(BaseHTTPRequestHandler):
                                     prob_max = float(x.get("prob_max", 0) or 0)
                                 except Exception:
                                     prob_max = 0.0
+                                fecha_item = str(x.get("fecha") or f)[:10]
+                                estado = str(x.get("estado") or "").strip().upper()
                                 gid = str(x.get("game_id") or x.get("id") or "").strip()
-                                if not gid or x.get("analisis_error") or prob_max <= 0:
+                                if (
+                                    not gid
+                                    or x.get("analisis_error")
+                                    or prob_max <= 0
+                                    or not estado
+                                    or fecha_item not in fechas_set
+                                ):
                                     continue
                                 loc_url = web + "/partido/" + quote(gid, safe="-_")
                                 if loc_url not in entradas:
                                     lastmod = _normalizar_lastmod(x, ahora_iso)
+                                    freq = "hourly" if estado == "EN VIVO" else "daily"
                                     entradas[loc_url] = (
                                         f"<url><loc>{html.escape(loc_url)}</loc>"
                                         f"<lastmod>{html.escape(lastmod)}</lastmod>"
-                                        f"<changefreq>daily</changefreq>"
+                                        f"<changefreq>{freq}</changefreq>"
                                         f"<priority>0.8</priority></url>"
                                     )
                         except Exception:
