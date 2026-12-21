@@ -129,6 +129,7 @@ class handler(BaseHTTPRequestHandler):
                     ref_lock.delete()
                 except Exception:
                     pass
+                lock_creado = False
                 notify_telegram(
                     f"⚠️ <b>TXID DUPLICADO</b> reportado de nuevo\nTXID: <code>{h(txid)}</code>\nRef: {h(referencia)}"
                 )
