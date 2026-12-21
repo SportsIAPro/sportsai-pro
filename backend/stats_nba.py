@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Stats avanzadas NBA desde stats.nba.com · v2.1
+KromoScore - Stats avanzadas NBA desde stats.nba.com · v2.2
 - Conserva ORtg, DRtg, NetRtg, Pace, eFG%, TS%, PIE, AST_Ratio, REB_Pct,
   temporada dinámica, _team_id() con desempate y caché LRU.
-- Agrega cierre limpio de sesión, validación de temporada y guardia contra NaN/inf.
+- Agrega cierre limpio de sesión, validación de temporada, guardia contra NaN/inf
+  y circuit breaker para evitar timeouts repetidos en runners (ej. GitHub Actions).
 """
 import os
 import re
@@ -36,6 +37,10 @@ _CACHE: Dict[str, Any] = {}
 _CACHE_TTL = 3600
 _CACHE_MAX = 200
 _SEASON_RE = re.compile(r"^\d{4}-\d{2}$")
+
+_FAILS_CONSECUTIVOS = 0
+_MAX_FAILS_CIRCUITO = 2
+_CIRCUITO_ABIERTO = False
 
 NBA_TEAM_IDS = {
     "atlanta hawks": 1610612737, "boston celtics": 1610612738, "brooklyn nets": 1610612751,
@@ -97,7 +102,8 @@ def _num_finito(val: Any) -> Optional[float]:
 
 
 def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
-    if requests is None:
+    global _FAILS_CONSECUTIVOS, _CIRCUITO_ABIERTO
+    if requests is None or _CIRCUITO_ABIERTO:
         return {}
     tid = _team_id(equipo)
     if not tid:
@@ -165,10 +171,15 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
             "REB_Pct": d.get("REB_PCT"),
         }
         result = {k: v for k, v in result.items() if v is not None}
+        _FAILS_CONSECUTIVOS = 0
         _set_cached(cache_key, result)
         return result
     except Exception as ex:
+        _FAILS_CONSECUTIVOS += 1
         log.warning(f"⚠️ NBA Stats {equipo} falló: {ex}")
+        if _FAILS_CONSECUTIVOS >= _MAX_FAILS_CIRCUITO:
+            _CIRCUITO_ABIERTO = True
+            log.warning("⏸️ stats.nba.com bloqueado/lento en este runner; se omite el resto de equipos NBA.")
         _set_cached(cache_key, {})
         return {}
 
