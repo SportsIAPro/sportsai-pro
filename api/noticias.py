@@ -87,6 +87,8 @@ def obtener_todas_las_noticias():
 
     noticias = []
     vistos = set()
+    if not FUENTES:
+        return []
     with ThreadPoolExecutor(max_workers=len(FUENTES)) as executor:
         lotes = list(executor.map(consultar_fuente, FUENTES))
     max_len = max((len(l) for l in lotes), default=0)
