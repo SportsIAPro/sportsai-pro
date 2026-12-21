@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/fuentes.py · v2.5
+KromoScore · backend/fuentes.py · v2.7
 - Fuente principal LVBP: MLB Stats API (statsapi.mlb.com, sportId=17, leagueId=135)
-  con calendario, marcadores en vivo, lanzadores probables y standings.
-- Respaldo automático: TheSportsDB con validación estricta de JSON (evita errores de parseo).
-- Mantiene _es_lvbp_texto(), parse_fecha_tsdb(), cascada de temporadas, cálculo
-  cronológico estricto sin fuga de datos futuros, variables explícitas
-  (pond_favor, pond_contra, prom_loc_favor, prom_loc_contra, prom_vis_favor, prom_vis_contra)
-  y conversión UTC -> VZLA (-4).
+  con calendario, marcadores en vivo, lanzadores probables, standings y escudos.
+- Enriquecimiento cruzado: combina MLB Stats API con el historial cronológico de
+  TheSportsDB (h2h_reciente, ultimos_5_juegos, promedio_ponderado_reciente, splits)
+  sin fuga de datos futuros y sin romper si TSDB falla.
+- Caché en memoria con TTL de 30 min para evitar datos obsoletos.
+- Validación estricta de JSON (_json_seguro) y conversión UTC -> VZLA (-4).
 """
 import logging
 import re
+import time
+import unicodedata
 from datetime import datetime, timezone, timedelta
 import requests
 
@@ -21,8 +23,34 @@ VZLA = timezone(timedelta(hours=-4))
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"})
 
+_CACHE_TTL = 1800
 _CACHE_TEMPORADAS = {}
 _CACHE_MLB_STANDINGS = {}
+
+ESCUDOS_LVBP_MLB_IDS = {
+    "cardenales de lara": 695,
+    "leones del caracas": 697,
+    "navegantes del magallanes": 698,
+    "tigres de aragua": 699,
+    "tiburones de la guaira": 696,
+    "aguilas del zulia": 694,
+    "caribes de anzoategui": 700,
+    "bravos de margarita": 5583,
+}
+
+
+def _norm_equipo(nombre: str) -> str:
+    txt = unicodedata.normalize("NFKD", str(nombre or "").strip().lower())
+    return "".join(c for c in txt if not unicodedata.combining(c))
+
+
+def _escudo_lvbp(nombre: str, team_id=None, fallback_tsdb: str = "") -> str:
+    if fallback_tsdb:
+        return str(fallback_tsdb).strip()
+    tid = team_id or ESCUDOS_LVBP_MLB_IDS.get(_norm_equipo(nombre))
+    if tid:
+        return f"https://www.mlbstatic.com/team-logos/team-cap-on-dark/{tid}.svg"
+    return ""
 
 
 def parse_fecha_tsdb(fecha_str):
@@ -43,11 +71,11 @@ def parse_fecha_tsdb(fecha_str):
 
 def _es_lvbp_texto(txt):
     """Detecta si un texto corresponde a LVBP o a equipos/regiones de Venezuela."""
-    t = (txt or "").lower()
+    t = _norm_equipo(txt)
     return any(k in t for k in (
         "lvbp", "venezuel", "caracas", "magallanes", "cardenales",
-        "tiburones", "caribes", "aguilas", "águilas", "tigres",
-        "bravos", "lara", "zulia", "aragua", "margarita", "anzoategui", "anzoátegui"
+        "tiburones", "caribes", "aguilas", "tigres",
+        "bravos", "lara", "zulia", "aragua", "margarita", "anzoategui"
     ))
 
 
@@ -153,8 +181,9 @@ def _consultar_tsdb_temporada(temp):
 
 def _cargar_lvbp(fecha_ref=None):
     temp = _temporada_lvbp(fecha_ref)
-    if temp in _CACHE_TEMPORADAS:
-        return _CACHE_TEMPORADAS[temp]
+    cached = _CACHE_TEMPORADAS.get(temp)
+    if cached and (time.time() - cached["ts"]) < _CACHE_TTL:
+        return cached["data"]
 
     eventos, tabla = _consultar_tsdb_temporada(temp)
     if not eventos:
@@ -185,16 +214,16 @@ def _cargar_lvbp(fecha_ref=None):
 
     resultado = (eventos, tabla, finalizados)
     if eventos:
-        _CACHE_TEMPORADAS[temp] = resultado
+        _CACHE_TEMPORADAS[temp] = {"ts": time.time(), "data": resultado}
     return resultado
 
 
 def _resumen_historico_hasta(finalizados, fecha_limite):
     stats = {}
 
-    def _init(eq):
-        if eq not in stats:
-            stats[eq] = {
+    def _init(eq_key):
+        if eq_key not in stats:
+            stats[eq_key] = {
                 "ultimos_5": [],
                 "loc_g": 0, "loc_p": 0,
                 "vis_g": 0, "vis_p": 0,
@@ -209,52 +238,54 @@ def _resumen_historico_hasta(finalizados, fecha_limite):
         h, a, hs, aws, f = j["home"], j["away"], j["gl"], j["gv"], j["fecha"]
         if not h or not a:
             continue
-        _init(h)
-        _init(a)
-        stats[h]["jj"] += 1
-        stats[h]["cf"] += hs
-        stats[h]["cc"] += aws
-        stats[a]["jj"] += 1
-        stats[a]["cf"] += aws
-        stats[a]["cc"] += hs
-        if f > stats[h]["ultima_fecha"]:
-            stats[h]["ultima_fecha"] = f
-        if f > stats[a]["ultima_fecha"]:
-            stats[a]["ultima_fecha"] = f
+        hk, ak = _norm_equipo(h), _norm_equipo(a)
+        _init(hk)
+        _init(ak)
+        stats[hk]["jj"] += 1
+        stats[hk]["cf"] += hs
+        stats[hk]["cc"] += aws
+        stats[ak]["jj"] += 1
+        stats[ak]["cf"] += aws
+        stats[ak]["cc"] += hs
+        if f > stats[hk]["ultima_fecha"]:
+            stats[hk]["ultima_fecha"] = f
+        if f > stats[ak]["ultima_fecha"]:
+            stats[ak]["ultima_fecha"] = f
 
         if hs > aws:
-            stats[h]["loc_g"] += 1
-            stats[a]["vis_p"] += 1
-            stats[h]["loc_cf"] += hs
-            stats[h]["loc_cc"] += aws
-            stats[a]["vis_cf"] += aws
-            stats[a]["vis_cc"] += hs
-            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "W", "a_favor": hs, "en_contra": aws})
-            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "L", "a_favor": aws, "en_contra": hs})
+            stats[hk]["loc_g"] += 1
+            stats[ak]["vis_p"] += 1
+            stats[hk]["loc_cf"] += hs
+            stats[hk]["loc_cc"] += aws
+            stats[ak]["vis_cf"] += aws
+            stats[ak]["vis_cc"] += hs
+            stats[hk]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "W", "a_favor": hs, "en_contra": aws})
+            stats[ak]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "L", "a_favor": aws, "en_contra": hs})
         elif aws > hs:
-            stats[a]["vis_g"] += 1
-            stats[h]["loc_p"] += 1
-            stats[h]["loc_cf"] += hs
-            stats[h]["loc_cc"] += aws
-            stats[a]["vis_cf"] += aws
-            stats[a]["vis_cc"] += hs
-            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "L", "a_favor": hs, "en_contra": aws})
-            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "W", "a_favor": aws, "en_contra": hs})
+            stats[ak]["vis_g"] += 1
+            stats[hk]["loc_p"] += 1
+            stats[hk]["loc_cf"] += hs
+            stats[hk]["loc_cc"] += aws
+            stats[ak]["vis_cf"] += aws
+            stats[ak]["vis_cc"] += hs
+            stats[hk]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "L", "a_favor": hs, "en_contra": aws})
+            stats[ak]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "W", "a_favor": aws, "en_contra": hs})
         else:
-            stats[h]["loc_cf"] += hs
-            stats[h]["loc_cc"] += aws
-            stats[a]["vis_cf"] += aws
-            stats[a]["vis_cc"] += hs
-            stats[h]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "D", "a_favor": hs, "en_contra": aws})
-            stats[a]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "D", "a_favor": aws, "en_contra": hs})
+            stats[hk]["loc_cf"] += hs
+            stats[hk]["loc_cc"] += aws
+            stats[ak]["vis_cf"] += aws
+            stats[ak]["vis_cc"] += hs
+            stats[hk]["ultimos_5"].append({"fecha": f, "rival": a, "localia": "LOCAL", "res": "D", "a_favor": hs, "en_contra": aws})
+            stats[ak]["ultimos_5"].append({"fecha": f, "rival": h, "localia": "VISITA", "res": "D", "a_favor": aws, "en_contra": hs})
 
     return stats, previos
 
 
 def _h2h_reciente(previos, home, away):
+    hk, ak = _norm_equipo(home), _norm_equipo(away)
     duelos = []
     for j in previos:
-        if {j["home"], j["away"]} == {home, away}:
+        if {_norm_equipo(j["home"]), _norm_equipo(j["away"])} == {hk, ak}:
             duelos.append({
                 "fecha": j["fecha"],
                 "local": j["home"],
@@ -302,8 +333,9 @@ def _promedio_ponderado(u5, cf, cc, jj):
 
 
 def _cargar_standings_mlb_lvbp(season):
-    if season in _CACHE_MLB_STANDINGS:
-        return _CACHE_MLB_STANDINGS[season]
+    cached = _CACHE_MLB_STANDINGS.get(season)
+    if cached and (time.time() - cached["ts"]) < _CACHE_TTL:
+        return cached["data"]
     standings = {}
     try:
         r = SESSION.get(
@@ -320,7 +352,7 @@ def _cargar_standings_mlb_lvbp(season):
                     if not nombre:
                         continue
                     streak = (tr.get("streak") or {}).get("streakCode") or ""
-                    standings[nombre.lower()] = {
+                    standings[_norm_equipo(nombre)] = {
                         "posicion": tr.get("divisionRank") or tr.get("leagueRank") or "",
                         "wins": tr.get("wins", 0),
                         "losses": tr.get("losses", 0),
@@ -331,13 +363,107 @@ def _cargar_standings_mlb_lvbp(season):
                     }
     except Exception as ex:
         log.warning(f"⚠️ MLB Stats API standings LVBP ({season}) no disponible: {ex}")
-    _CACHE_MLB_STANDINGS[season] = standings
+    _CACHE_MLB_STANDINGS[season] = {"ts": time.time(), "data": standings}
     return standings
 
 
-def _lvbp_mlb_api(fecha):
+def _construir_lado_lvbp(nombre, fecha, tabla_norm, hist_stats, st_mlb=None, rec_mlb="", pitcher=""):
+    eq_key = _norm_equipo(nombre)
+    t = tabla_norm.get(eq_key, {})
+    st = hist_stats.get(eq_key, {})
+    st_mlb = st_mlb or {}
+    u5 = st.get("ultimos_5", [])[-5:]
+    jj = st.get("jj", 0)
+    prom_favor = round(st["cf"] / jj, 2) if jj else None
+    prom_contra = round(st["cc"] / jj, 2) if jj else None
+    dif_prom = round((st["cf"] - st["cc"]) / jj, 2) if jj else None
+    forma = "".join(x["res"] for x in u5) or st_mlb.get("racha", "") or t.get("strForm", "")
+    racha = st_mlb.get("racha", "") or _calcular_racha(u5)
+    g = t.get("intWin", "")
+    p = t.get("intLoss", "")
+    rec = rec_mlb or (
+        f"{g}-{p}"
+        if (g != "" or p != "")
+        else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
+    )
+    pct_vic = st_mlb.get("pct") or (round(100.0 * (st.get("loc_g", 0) + st.get("vis_g", 0)) / jj, 1) if jj else None)
+    total_carreras = round((st["cf"] + st["cc"]) / jj, 2) if jj else None
+    descanso = _dias_descanso(st.get("ultima_fecha", ""), fecha) if st.get("ultima_fecha") else None
+    pond = _promedio_ponderado(u5, st["cf"], st["cc"], jj)
+    pond_favor = pond[0] if pond else None
+    pond_contra = pond[1] if pond else None
+    loc_jj = st.get("loc_g", 0) + st.get("loc_p", 0)
+    vis_jj = st.get("vis_g", 0) + st.get("vis_p", 0)
+    prom_loc_favor = round(st.get("loc_cf", 0) / loc_jj, 2) if loc_jj else None
+    prom_loc_contra = round(st.get("loc_cc", 0) / loc_jj, 2) if loc_jj else None
+    prom_vis_favor = round(st.get("vis_cf", 0) / vis_jj, 2) if vis_jj else None
+    prom_vis_contra = round(st.get("vis_cc", 0) / vis_jj, 2) if vis_jj else None
+
+    posicion = st_mlb.get("posicion") or t.get("intRank", "")
+    cf_temp = st_mlb.get("runs_scored") if st_mlb.get("runs_scored") is not None else t.get("intGoalsFor", "")
+    cc_temp = st_mlb.get("runs_allowed") if st_mlb.get("runs_allowed") is not None else t.get("intGoalsAgainst", "")
+
+    stats_dest = {}
+    if t or jj or st_mlb:
+        stats_dest = {
+            k: v for k, v in {
+                "posicion": posicion,
+                "juegos_jugados": t.get("intPlayed", jj),
+                "racha_actual": racha,
+                "diferencial_carreras_prom": dif_prom,
+                "carreras_favor_temp": cf_temp,
+                "carreras_contra_temp": cc_temp,
+                "pct_victorias": pct_vic,
+                "total_carreras_juego_prom": total_carreras,
+            }.items() if v not in ("", None)
+        }
+
+    bloque = {
+        "nombre": nombre,
+        "record_total": rec,
+        "record_local": f"{st.get('loc_g', 0)}-{st.get('loc_p', 0)}" if jj else "",
+        "record_visitante": f"{st.get('vis_g', 0)}-{st.get('vis_p', 0)}" if jj else "",
+        "forma_reciente": forma,
+        "lanzador_probable": pitcher,
+        "ultimos_5_juegos": u5,
+        "dias_descanso": descanso,
+        "n_muestra": jj,
+        "promedio_ponderado_reciente": {
+            k: v for k, v in {
+                "a_favor_pond": pond_favor,
+                "en_contra_pond": pond_contra,
+            }.items() if v is not None
+        },
+        "promedios_reales": {
+            k: v for k, v in {
+                "a_favor_prom": prom_favor,
+                "en_contra_prom": prom_contra,
+                "carreras_favor_temp": cf_temp,
+                "carreras_contra_temp": cc_temp,
+                "pct_victorias": pct_vic,
+                "stats_destacadas": stats_dest,
+            }.items() if v not in ("", {}, None)
+        },
+        "splits": {
+            k: v for k, v in {
+                "prom_local_favor": prom_loc_favor,
+                "prom_local_contra": prom_loc_contra,
+                "prom_visita_favor": prom_vis_favor,
+                "prom_visita_contra": prom_vis_contra,
+            }.items() if v is not None
+        },
+    }
+    if posicion:
+        bloque["estadisticas_equipo"] = {"posicion": posicion}
+    return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
+
+
+def _lvbp_mlb_api(fecha, tabla_norm=None, hist_stats=None, previos=None):
     season = _anio_temporada_mlb(fecha)
     standings = _cargar_standings_mlb_lvbp(season)
+    tabla_norm = tabla_norm or {}
+    hist_stats = hist_stats or {}
+    previos = previos or []
     try:
         r = SESSION.get(
             f"{MLB_STATS_API}/schedule",
@@ -363,10 +489,15 @@ def _lvbp_mlb_api(fecha):
             teams = g.get("teams") or {}
             home_obj = teams.get("home") or {}
             away_obj = teams.get("away") or {}
-            h = ((home_obj.get("team") or {}).get("name") or "").strip()
-            a = ((away_obj.get("team") or {}).get("name") or "").strip()
+            home_team_obj = home_obj.get("team") or {}
+            away_team_obj = away_obj.get("team") or {}
+            h = (home_team_obj.get("name") or "").strip()
+            a = (away_team_obj.get("name") or "").strip()
             if not h or not a:
                 continue
+
+            home_team_id = home_team_obj.get("id")
+            away_team_id = away_team_obj.get("id")
 
             status_obj = g.get("status") or {}
             abstract_state = (status_obj.get("abstractGameState") or "").upper()
@@ -393,29 +524,21 @@ def _lvbp_mlb_api(fecha):
                 fecha,
             )
 
-            def _lado_mlb(nombre, obj):
-                st = standings.get(nombre.lower()) or {}
+            def _rec_y_pitcher(obj, st_mlb):
                 rec_obj = obj.get("leagueRecord") or {}
-                wins = rec_obj.get("wins", st.get("wins", ""))
-                losses = rec_obj.get("losses", st.get("losses", ""))
+                wins = rec_obj.get("wins", st_mlb.get("wins", ""))
+                losses = rec_obj.get("losses", st_mlb.get("losses", ""))
                 rec = f"{wins}-{losses}" if (wins != "" and losses != "") else ""
                 pitcher = ((obj.get("probablePitcher") or {}).get("fullName") or "").strip()
-                bloque = {
-                    "nombre": nombre,
-                    "record_total": rec,
-                    "forma_reciente": st.get("racha", ""),
-                    "lanzador_probable": pitcher,
-                    "promedios_reales": {
-                        k: v for k, v in {
-                            "carreras_favor_temp": st.get("runs_scored"),
-                            "carreras_contra_temp": st.get("runs_allowed"),
-                            "pct_victorias": st.get("pct"),
-                        }.items() if v not in ("", None)
-                    },
-                }
-                if st.get("posicion"):
-                    bloque["estadisticas_equipo"] = {"posicion": st["posicion"]}
-                return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
+                return rec, pitcher
+
+            st_h = standings.get(_norm_equipo(h)) or {}
+            st_a = standings.get(_norm_equipo(a)) or {}
+            rec_h, pit_h = _rec_y_pitcher(home_obj, st_h)
+            rec_a, pit_a = _rec_y_pitcher(away_obj, st_a)
+
+            escudo_h = _escudo_lvbp(h, home_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(h), {}).get("strTeamBadge", ""))
+            escudo_a = _escudo_lvbp(a, away_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(a), {}).get("strTeamBadge", ""))
 
             game_pk = g.get("gamePk") or f"{h}_{a}"
             venue = ((g.get("venue") or {}).get("name")) or "Estadio LVBP"
@@ -424,8 +547,8 @@ def _lvbp_mlb_api(fecha):
                 "league": "LVBP · Venezuela",
                 "game_id": f"LVBP_MLB_{game_pk}",
                 "solo_marcador": False,
-                "home": {"nombre": h, "escudo": ""},
-                "away": {"nombre": a, "escudo": ""},
+                "home": {"nombre": h, "escudo": escudo_h},
+                "away": {"nombre": a, "escudo": escudo_a},
                 "goles_local": gl,
                 "goles_visitante": gv,
                 "estado": est,
@@ -433,23 +556,24 @@ def _lvbp_mlb_api(fecha):
                 "hora": hora_vzla,
                 "fecha": fecha_vzla or fecha,
                 "venue": venue,
-                "datos_local": _lado_mlb(h, home_obj),
-                "datos_visitante": _lado_mlb(a, away_obj),
-                "h2h_reciente": [],
+                "datos_local": _construir_lado_lvbp(h, fecha, tabla_norm, hist_stats, st_h, rec_h, pit_h),
+                "datos_visitante": _construir_lado_lvbp(a, fecha, tabla_norm, hist_stats, st_a, rec_a, pit_a),
+                "h2h_reciente": _h2h_reciente(previos, h, a),
             })
     return out
 
 
 def lvbp(fecha):
-    juegos_mlb = _lvbp_mlb_api(fecha)
+    eventos, tabla, finalizados = _cargar_lvbp(fecha)
+    tabla_norm = {_norm_equipo(k): v for k, v in (tabla or {}).items()}
+    hist_stats, previos = _resumen_historico_hasta(finalizados, fecha) if finalizados else ({}, [])
+
+    juegos_mlb = _lvbp_mlb_api(fecha, tabla_norm=tabla_norm, hist_stats=hist_stats, previos=previos)
     if juegos_mlb:
         return juegos_mlb
 
-    eventos, tabla, finalizados = _cargar_lvbp(fecha)
     if not eventos:
         return []
-
-    hist_stats, previos = _resumen_historico_hasta(finalizados, fecha)
 
     out = []
     for e in eventos:
@@ -465,88 +589,14 @@ def lvbp(fecha):
         gl = "-" if est == "PROGRAMADO" else int(e.get("intHomeScore") or 0)
         gv = "-" if est == "PROGRAMADO" else int(e.get("intAwayScore") or 0)
 
-        escudo_h = tabla.get(h, {}).get("strTeamBadge", "") or e.get("strHomeTeamBadge", "")
-        escudo_a = tabla.get(a, {}).get("strTeamBadge", "") or e.get("strAwayTeamBadge", "")
-
-        def lado(nombre):
-            t = tabla.get(nombre, {})
-            st = hist_stats.get(nombre, {})
-            u5 = st.get("ultimos_5", [])[-5:]
-            jj = st.get("jj", 0)
-            prom_favor = round(st["cf"] / jj, 2) if jj else None
-            prom_contra = round(st["cc"] / jj, 2) if jj else None
-            dif_prom = round((st["cf"] - st["cc"]) / jj, 2) if jj else None
-            forma = "".join(x["res"] for x in u5) or t.get("strForm", "")
-            racha = _calcular_racha(u5)
-            g = t.get("intWin", "")
-            p = t.get("intLoss", "")
-            rec = (
-                f"{g}-{p}"
-                if (g != "" or p != "")
-                else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
-            )
-            pct_vic = round(100.0 * (st.get("loc_g", 0) + st.get("vis_g", 0)) / jj, 1) if jj else None
-            total_carreras = round((st["cf"] + st["cc"]) / jj, 2) if jj else None
-            descanso = _dias_descanso(st.get("ultima_fecha", ""), fecha) if st.get("ultima_fecha") else None
-            pond = _promedio_ponderado(u5, st["cf"], st["cc"], jj)
-            pond_favor = pond[0] if pond else None
-            pond_contra = pond[1] if pond else None
-            loc_jj = st.get("loc_g", 0) + st.get("loc_p", 0)
-            vis_jj = st.get("vis_g", 0) + st.get("vis_p", 0)
-            prom_loc_favor = round(st.get("loc_cf", 0) / loc_jj, 2) if loc_jj else None
-            prom_loc_contra = round(st.get("loc_cc", 0) / loc_jj, 2) if loc_jj else None
-            prom_vis_favor = round(st.get("vis_cf", 0) / vis_jj, 2) if vis_jj else None
-            prom_vis_contra = round(st.get("vis_cc", 0) / vis_jj, 2) if vis_jj else None
-
-            stats_dest = {}
-            if t or jj:
-                stats_dest = {
-                    k: v for k, v in {
-                        "posicion": t.get("intRank", ""),
-                        "juegos_jugados": t.get("intPlayed", jj),
-                        "racha_actual": racha,
-                        "diferencial_carreras_prom": dif_prom,
-                        "carreras_favor_temp": t.get("intGoalsFor", ""),
-                        "carreras_contra_temp": t.get("intGoalsAgainst", ""),
-                        "pct_victorias": pct_vic,
-                        "total_carreras_juego_prom": total_carreras,
-                    }.items() if v not in ("", None)
-                }
-
-            bloque = {
-                "nombre": nombre,
-                "record_total": rec,
-                "record_local": f"{st.get('loc_g', 0)}-{st.get('loc_p', 0)}" if jj else "",
-                "record_visitante": f"{st.get('vis_g', 0)}-{st.get('vis_p', 0)}" if jj else "",
-                "forma_reciente": forma,
-                "ultimos_5_juegos": u5,
-                "dias_descanso": descanso,
-                "n_muestra": jj,
-                "promedio_ponderado_reciente": {
-                    k: v for k, v in {
-                        "a_favor_pond": pond_favor,
-                        "en_contra_pond": pond_contra,
-                    }.items() if v is not None
-                },
-                "promedios_reales": {
-                    k: v for k, v in {
-                        "a_favor_prom": prom_favor,
-                        "en_contra_prom": prom_contra,
-                        "stats_destacadas": stats_dest,
-                    }.items() if v not in ("", {}, None)
-                },
-                "splits": {
-                    k: v for k, v in {
-                        "prom_local_favor": prom_loc_favor,
-                        "prom_local_contra": prom_loc_contra,
-                        "prom_visita_favor": prom_vis_favor,
-                        "prom_visita_contra": prom_vis_contra,
-                    }.items() if v is not None
-                },
-            }
-            if t.get("intRank"):
-                bloque["estadisticas_equipo"] = {"posicion": t["intRank"]}
-            return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
+        escudo_h = _escudo_lvbp(
+            h,
+            fallback_tsdb=tabla_norm.get(_norm_equipo(h), {}).get("strTeamBadge", "") or e.get("strHomeTeamBadge", ""),
+        )
+        escudo_a = _escudo_lvbp(
+            a,
+            fallback_tsdb=tabla_norm.get(_norm_equipo(a), {}).get("strTeamBadge", "") or e.get("strAwayTeamBadge", ""),
+        )
 
         out.append({
             "sport": "LVBP",
@@ -562,8 +612,8 @@ def lvbp(fecha):
             "hora": hora_vzla,
             "fecha": fecha_vzla,
             "venue": e.get("strVenue") or "Estadio LVBP",
-            "datos_local": lado(h),
-            "datos_visitante": lado(a),
+            "datos_local": _construir_lado_lvbp(h, fecha, tabla_norm, hist_stats),
+            "datos_visitante": _construir_lado_lvbp(a, fecha, tabla_norm, hist_stats),
             "h2h_reciente": _h2h_reciente(previos, h, a),
         })
     return out
