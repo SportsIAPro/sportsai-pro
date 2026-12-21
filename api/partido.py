@@ -5,7 +5,7 @@ KromoScore · /api/partido?id=GAME_ID — ficha individual de un partido (SEO + 
 - Blindaje VIP: si es_vip (o origen historial_vip con campos VIP) y no pick_gratis y no está
   FINALIZADO, elimina campos privados.
 - Desbloqueo post-finalización: si estado == FINALIZADO, expone verificacion_publica.
-- CORS whitelist (ALLOWED_ORIGINS env var), ETag ligero y caché adaptativa por estado.
+- CORS whitelist (ALLOWED_ORIGINS env var), ETag ligero, X-Robots-Tag y caché adaptativa por estado.
 - Tolera estados vacíos: nunca devuelve 500 por datos.
 """
 import datetime as dt
@@ -37,6 +37,7 @@ ALLOWED_ORIGINS = [
 ]
 
 ID_RE = re.compile(r"^[A-Za-z0-9_\-]{3,120}$")
+COLECCIONES_VALIDAS = ("matches", "historial", "historial_vip")
 
 CAMPOS_VIP_PRIVADOS = (
     "pick_recomendado",
@@ -93,6 +94,7 @@ def _cache_por_estado(estado: str) -> str:
 def _sanear_partido(item, origen: str = "matches"):
     if not isinstance(item, dict):
         return None, False
+    origen_seguro = origen if origen in COLECCIONES_VALIDAS else "matches"
     copia = dict(item)
     copia.pop("actualizado_en", None)
 
@@ -102,10 +104,10 @@ def _sanear_partido(item, origen: str = "matches"):
         copia["game_id"] = gid
 
     estado = str(copia.get("estado") or "").strip().upper()
-    if not estado and origen == "historial_vip" and copia.get("resultado_ia") in ("ACIERTO", "FALLO", "PUSH", "NULO"):
+    if not estado and origen_seguro == "historial_vip" and copia.get("resultado_ia") in ("ACIERTO", "FALLO", "PUSH", "NULO"):
         estado = "FINALIZADO"
 
-    es_vip = bool(copia.get("es_vip")) or (origen == "historial_vip")
+    es_vip = bool(copia.get("es_vip")) or (origen_seguro == "historial_vip")
     es_pick_gratis = bool(copia.get("pick_gratis"))
     tiene_campos_vip = any(campo in copia for campo in CAMPOS_VIP_PRIVADOS)
     vip_bloqueado = False
@@ -116,7 +118,7 @@ def _sanear_partido(item, origen: str = "matches"):
         copia["verificacion_publica"] = True
         for campo in ("ensemble_meta", "cadena_razonamiento_quant", "seccion6_mercados"):
             copia.pop(campo, None)
-    elif (es_vip and not es_pick_gratis) or (origen == "historial_vip" and tiene_campos_vip):
+    elif (es_vip and not es_pick_gratis) or (origen_seguro == "historial_vip" and tiene_campos_vip):
         vip_bloqueado = True
         for campo in CAMPOS_VIP_PRIVADOS:
             copia.pop(campo, None)
@@ -145,7 +147,9 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache)
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self._cors_headers()
             self.end_headers()
             return
@@ -155,7 +159,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("ETag", etag)
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self._cors_headers()
         self.end_headers()
         if not head_only:
@@ -197,7 +203,7 @@ class handler(BaseHTTPRequestHandler):
 
             origen = None
             data = None
-            for col in ("matches", "historial", "historial_vip"):
+            for col in COLECCIONES_VALIDAS:
                 try:
                     snap = db.collection(col).document(gid).get()
                     if snap.exists:
