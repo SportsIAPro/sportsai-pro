@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/fuentes.py · v2.7
+KromoScore · backend/fuentes.py · v2.8
 - Fuente principal LVBP: MLB Stats API (statsapi.mlb.com, sportId=17, leagueId=135)
   con calendario, marcadores en vivo, lanzadores probables, standings y escudos.
 - Enriquecimiento cruzado: combina MLB Stats API con el historial cronológico de
@@ -172,7 +172,8 @@ def _consultar_tsdb_temporada(temp):
                 if eq:
                     tabla[eq] = row
         else:
-            log.info(f"ℹ️ LVBP tabla TSDB no disponible ({temp}, status={rt.status_code})")
+            status = getattr(rt, "status_code", "N/A")
+            log.info(f"ℹ️ LVBP tabla TSDB no disponible ({temp}, status={status})")
     except Exception as ex:
         log.warning(f"⚠️ LVBP tabla no disponible ({temp}): {ex}")
 
@@ -386,7 +387,7 @@ def _construir_lado_lvbp(nombre, fecha, tabla_norm, hist_stats, st_mlb=None, rec
         if (g != "" or p != "")
         else (f"{st.get('loc_g', 0) + st.get('vis_g', 0)}-{st.get('loc_p', 0) + st.get('vis_p', 0)}" if jj else "")
     )
-    pct_vic = st_mlb.get("pct") or (round(100.0 * (st.get("loc_g", 0) + st.get("vis_g", 0)) / jj, 1) if jj else None)
+    pct_vic = st_mlb.get("pct") or (round(100.0 * (st.get("loc_g", 0) + st.get('vis_g', 0)) / jj, 1) if jj else None)
     total_carreras = round((st["cf"] + st["cc"]) / jj, 2) if jj else None
     descanso = _dias_descanso(st.get("ultima_fecha", ""), fecha) if st.get("ultima_fecha") else None
     pond = _promedio_ponderado(u5, st["cf"], st["cc"], jj)
@@ -621,6 +622,6 @@ def lvbp(fecha):
 
 def obtener(liga, fecha):
     try:
-        return lvbp(fecha) if (liga or "").upper() == "LVBP" else []
+        return lvbp(fecha) if (liga or "").strip().upper() == "LVBP" else []
     except Exception:
         return []
