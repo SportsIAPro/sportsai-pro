@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v3.0)
+KromoScore · /api/partidos (v3.1)
 - GET/HEAD ?fecha=YYYY-MM-DD[&nocache=1] → snapshot del día (blindado VIP + desbloqueo post-final)
 - POST → reporte de pago legacy (con validación estricta Content-Type, Content-Length y límites)
-- Mejoras v3.0: caché en memoria para snapshots del día, ValueError seguro en Content-Length,
-  sanitización completa y contrato JSON exacto para index.html.
+- Mejoras v3.1: agrega `es_vip_bloqueado` en `_sanear_partido` para que el frontend
+  muestre el badge "🔒 VIP" en tarjetas y modales. Mantiene 100% la lógica anterior.
 """
 import datetime as dt
 import hashlib
@@ -207,16 +207,26 @@ def _sanear_partido(item):
     estado = str(copia.get("estado") or "").strip().upper()
     es_vip = bool(copia.get("es_vip"))
     es_pick_gratis = bool(copia.get("pick_gratis"))
+    vip_bloqueado = False
 
     if estado == "FINALIZADO":
         copia["estado"] = "FINALIZADO"
         copia["desbloqueado_post_final"] = True
         copia["verificacion_publica"] = True
+        copia["es_vip_bloqueado"] = False
         for campo in ("ensemble_meta", "cadena_razonamiento_quant", "seccion6_mercados"):
             copia.pop(campo, None)
     elif es_vip and not es_pick_gratis:
+        vip_bloqueado = True
         for campo in CAMPOS_VIP_PRIVADOS:
             copia.pop(campo, None)
+        copia["es_vip_bloqueado"] = True
+    else:
+        copia["es_vip_bloqueado"] = False
+
+    if estado == "FINALIZADO":
+        copia["es_vip_bloqueado"] = False
+
     return limpiar(copia)
 
 
