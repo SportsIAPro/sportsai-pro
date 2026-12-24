@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v7.9 (Completo, blindado, sin UserWarning Firestore, escudos LVBP auto-reparables)
+KromoScore · backend/main.py · v8.0 (Completo, blindado, sin UserWarning Firestore, escudos LVBP auto-reparables)
 - Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
 - Todas las consultas Firestore usan FieldFilter (elimina UserWarning de argumentos posicionales).
 - Escudos LVBP sincronizados con fuentes._escudo_lvbp y auto-actualización en docs existentes de Firestore.
@@ -9,6 +9,9 @@ KromoScore · backend/main.py · v7.9 (Completo, blindado, sin UserWarning Fires
 - historial_vip normalizado con campos compatibles con frontend y auditoría
 - Tendencia 7d por `fecha` (YYYY-MM-DD) · Cap 84% · Calibración ECE · EV% y Kelly 0.25x
 - Cierre limpio de SESSION HTTP en finally y censura de secretos en todos los logs.
+- v8.0: agrega `es_vip_bloqueado`, `desbloqueado_post_final`, `verificacion_publica` en
+  `guardar_minimo`, `procesar_y_guardar`, `aplicar_cambios`, `archivar_finalizados`
+  para que el frontend muestre badges de "🔒 VIP" y "✅ Verificado".
 """
 import os
 import re
@@ -79,9 +82,9 @@ REPARTO_FIJO = {
     "MLB": 3,
     "Champions League": 5,
     "Premier League": 5,
-    "La Liga": 6,
+    "La Liga": 5,
     "NBA": 3,
-    "NHL": 2,
+    "NHL": 3,
 }
 
 PRIORIDAD_LIGAS = {
@@ -862,7 +865,6 @@ def obtener_partidos():
                             fecha_evento = dt_utc.astimezone(VZLA).strftime("%Y-%m-%d")
                         except Exception:
                             hora_vzla, fecha_evento = "TBD", fecha_consulta
-
                         analizar_evento = analizar and (not SOLO_HOY_IA or fecha_evento == hoy_str)
                         incluir_hist = analizar_evento and estado != "FINALIZADO" and offset >= 0
                         if analizar_evento:
@@ -1203,6 +1205,9 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
         "schema_version": schema,
         "analisis_error": bool(con_error),
         "intentos_ia": int(intentos_ia or 0),
+        "es_vip_bloqueado": False,
+        "desbloqueado_post_final": False,
+        "verificacion_publica": False,
     }
     ref.set(dict(doc, actualizado_en=firestore.SERVER_TIMESTAMP))
     PREV[partido["game_id"]] = doc
@@ -1258,6 +1263,13 @@ def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, g
     if veredicto and prev.get("resultado_ia") != veredicto:
         cambios["resultado_ia"] = veredicto
         cambios["acierto_tipo"] = acierto_tipo
+    estado_actual = partido.get("estado", "")
+    if estado_actual == "FINALIZADO":
+        cambios["desbloqueado_post_final"] = True
+        cambios["verificacion_publica"] = True
+        cambios["es_vip_bloqueado"] = False
+    elif es_vip_prev:
+        cambios["es_vip_bloqueado"] = bool(not partido.get("pick_gratis") and estado_actual != "FINALIZADO")
     if cambios:
         prev.update(cambios)
         cambios_fs = dict(cambios, actualizado_en=firestore.SERVER_TIMESTAMP)
@@ -1272,6 +1284,9 @@ def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, g
                 "goles_visitante": partido["goles_visitante"],
                 "resultado_ia": prev.get("resultado_ia", veredicto),
                 "acierto_tipo": prev.get("acierto_tipo", acierto_tipo),
+                "desbloqueado_post_final": True,
+                "verificacion_publica": True,
+                "es_vip_bloqueado": False,
             }, merge=True)
         log.info(f"🔄 {game_id} | {partido['estado']} ({partido['goles_local']}-{partido['goles_visitante']}) {veredicto}")
 
@@ -1468,6 +1483,9 @@ def procesar_y_guardar(partido, modo):
         "schema_version": SCHEMA_VERSION,
         "analisis_error": False,
         "intentos_ia": nuevo_intento,
+        "es_vip_bloqueado": bool(es_vip and not gratis_prev and partido["estado"] != "FINALIZADO"),
+        "desbloqueado_post_final": partido["estado"] == "FINALIZADO",
+        "verificacion_publica": partido["estado"] == "FINALIZADO",
         "actualizado_en": firestore.SERVER_TIMESTAMP,
     }
     datos_completos = dict(
@@ -1784,6 +1802,9 @@ def archivar_finalizados():
             "pick": pick,
             "resultado_ia": m.get("resultado_ia", ""),
             "acierto_tipo": m.get("acierto_tipo", "GANADOR"),
+            "desbloqueado_post_final": True,
+            "verificacion_publica": True,
+            "es_vip_bloqueado": False,
         }, merge=True)
 
         if m.get("es_vip") and not m.get("pick_gratis") and m.get("resultado_ia") in ("ACIERTO", "FALLO"):
@@ -1883,7 +1904,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not GROQ_API_KEY:
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v7.9 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v8.0 · modo={args.modo}")
     try:
         partidos = obtener_partidos()
         if not partidos:
