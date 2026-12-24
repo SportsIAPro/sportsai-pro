@@ -7,6 +7,8 @@ KromoScore · /api/partido?id=GAME_ID — ficha individual de un partido (SEO + 
 - Desbloqueo post-finalización: si estado == FINALIZADO, expone verificacion_publica.
 - CORS whitelist (ALLOWED_ORIGINS env var), ETag ligero, X-Robots-Tag y caché adaptativa por estado.
 - Tolera estados vacíos: nunca devuelve 500 por datos.
+- v3.1: agrega `es_vip_bloqueado` en `_sanear_partido` (ya lo tenía en el return final;
+  ahora también se expone explícitamente en el dict `limpio` para que el frontend lo consuma).
 """
 import datetime as dt
 import hashlib
@@ -129,6 +131,9 @@ def _sanear_partido(item, origen: str = "matches"):
     limpio["estado_normalizado"] = estado or "PROGRAMADO"
     limpio["es_finalizado"] = estado == "FINALIZADO"
     limpio["es_vip_bloqueado"] = vip_bloqueado
+    if estado == "FINALIZADO":
+        limpio["desbloqueado_post_final"] = True
+        limpio["verificacion_publica"] = True
     return limpio, vip_bloqueado
 
 
