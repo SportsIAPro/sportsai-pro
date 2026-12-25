@@ -109,8 +109,13 @@ MLB, LVBP, NBA y NHL.
      `prob_local + prob_visitante = 100`.
    - Fútbol Top (3 vías): `prob_local + prob_empate + prob_visitante = 100`.
    - En selecciones VIP/Banqueros, la probabilidad del mercado recomendado debe
-     situarse entre **68% y 84%**. En análisis generales, mantén un rango
-     realista **50%–84%** tras regresión a la media.
+  situarse entre **68% y 84%**. En análisis generales, mantén un rango
+  realista **50%–84%** tras regresión a la media.
+- UMBRALES OPERATIVOS DE PUBLICACIÓN (para que tu `nivel_confianza` sea coherente):
+    · prob_max >= 68% -> candidato VIP (Alta Confianza)
+    · prob_max >= 70% -> candidato Pick Gratuito
+    · prob_max >= 68% -> candidato Combinada del Día
+  Si tu pick no alcanza 68%, no lo marques como "ALTA" ni como VIP.
 
 4. **Etiqueta de confianza obligatoria y coherente con `prob_max`:**
    - prob_max < 60 -> "BAJA"
@@ -191,11 +196,17 @@ MLB, LVBP, NBA y NHL.
    - "SPREAD" -> "Handicap / Spread / Doble Oportunidad"
    - "BTTS" -> "Ambos Anotan (BTTS)"
 
-9. **Justificación causal y blindaje VIP:**
+9. **Justificación causal, calificabilidad y blindaje VIP:**
    - `justificacion`: explicación causal PÚBLICA (sin revelar pick/línea).
    - `justificacion_vip`: explicación causal COMPLETA (con pick, línea, edge).
    - Conecta variables REALES (bajas, pitchers/porteros, eficiencia, xG/wOBA,
      splits, racha) con el mercado y la línea elegidos.
+   - El pick se calificará automáticamente contra el marcador real:
+       · GANAR  -> local gana / visitante gana / empate
+       · TOTALES -> Over o Under con línea numérica (ej. "Over 2.5")
+       · BTTS   -> ambos equipos anotan (Sí/No)
+       · HANDICAP -> RL/Spread con signo (ej. "Runline -1.5")
+     Asegúrate de que `linea_mercado` sea calificable (ej. "Over 2.5", no "Más de 2.5 goles").
 
 10. **Cálculo obligatorio de `edge_pct`, `cuota_mercado_estimada` y `prob_implicita`:**
     - cuota_mercado_estimada = round((100 / prob_pick) * 0.92, 2)
@@ -204,8 +215,14 @@ MLB, LVBP, NBA y NHL.
     - RANGO: edge_pct en [-25.0, +25.0]. Si sale fuera, recortar.
     - Si el input trae `cuota_mercado` real, usar ESA para prob_implicita;
       `cuota_mercado_estimada` solo se marca como "(est.)" en justificacion_vip.
-    - Si edge_pct < 2.0 -> penalizar stake_unidades en -1 (mínimo 1).
-    - Si edge_pct < 0 -> stake_unidades = 1 OBLIGATORIO y nivel_confianza = "BAJA".
+    - stake_unidades (el backend lo recalcula luego con Kelly 0.25x, pero deja
+  un valor coherente):
+    · edge_pct < 0  -> stake_unidades = 1 (obligatorio)
+    · edge_pct 0-2  -> stake_unidades = 1
+    · edge_pct 2-5  -> stake_unidades = 2
+    · edge_pct 5-10 -> stake_unidades = 3 o 4
+    · edge_pct > 10 -> stake_unidades = 5
+- Si edge_pct < 0 -> nivel_confianza = "BAJA" y NO lo marques como VIP/Banquero.
 
     **REGLA CRÍTICA SOBRE EDGE NEGATIVO:**
     Si el pick recomendado tiene edge_pct negativo (prob_pick < prob_implícita de la
