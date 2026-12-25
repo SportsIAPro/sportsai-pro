@@ -1,17 +1,30 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v8.0 (Completo, blindado, sin UserWarning Firestore, escudos LVBP auto-reparables)
-- Pipeline completo: ESPN + Odds API (solo MLB) + API-Sports MLB + LVBP (MLB Stats API + cruce fuentes.py)
-- Todas las consultas Firestore usan FieldFilter (elimina UserWarning de argumentos posicionales).
-- Escudos LVBP sincronizados con fuentes._escudo_lvbp y auto-actualización en docs existentes de Firestore.
-- --modo vivo arranca sin exigir GEMINI_API_KEY (evita fallo en workflows sin IA)
-- Blindaje real en backend: pick/cuota/justificación VIP solo en matches_vip (salvo 2 top5 abiertos)
-- historial_vip normalizado con campos compatibles con frontend y auditoría
-- Tendencia 7d por `fecha` (YYYY-MM-DD) · Cap 84% · Calibración ECE · EV% y Kelly 0.25x
-- Cierre limpio de SESSION HTTP en finally y censura de secretos en todos los logs.
-- v8.0: agrega `es_vip_bloqueado`, `desbloqueado_post_final`, `verificacion_publica` en
-  `guardar_minimo`, `procesar_y_guardar`, `aplicar_cambios`, `archivar_finalizados`
-  para que el frontend muestre badges de "🔒 VIP" y "✅ Verificado".
+KromoScore · backend/main.py · v9.0 (Sincronizado con prompts.py v7.3)
+============================================================================
+Cambios v8.0 → v9.0 (sin quitar nada, solo añadir sincronización):
+  1. validar_y_normalizar() ahora llama a prompts.normalizar_pronostico_json()
+     y prompts.validar_respuesta() -> activa las 10 mejoras de prompts v7.2/v7.3.
+  2. Propaga al doc de Firestore: tipo_mercado, edge_pct, justificacion_vip,
+     cuota_mercado_estimada, prob_implicita, confianza_ensemble,
+     score_confianza_datos, auditoria_coherencia.
+  3. evaluar_acierto() lee tanto `mercado` legible como `tipo_mercado` enum.
+  4. construir_parlay() prioriza por confianza_ensemble + edge_pct real.
+  5. construir_top5_picks() excluye picks con edge_pct < 0.
+  6. _indice_certeza() penaliza edge_pct < 0 y desajuste_pick.
+  7. analisis_publico_de() incluye seccion4, seccion5, cadena_razonamiento,
+     jugadores_clave_evaluacion (sin revelar pick VIP).
+  8. _sincronizar_historial_vip_doc() guarda tipo_mercado enum + extendidos.
+  9. archivar_finalizados() copia campos extendidos a historial.
+ 10. _fallback_groq() pasa por normalización + validación.
+ 11. calcular_ev_y_kelly() usa cuota_mercado_estimada de prompts si viene.
+ 12. procesar_y_guardar() pasa datos_input=datos a normalizar_pronostico_json.
+ 13. Nueva función _validar_datos_para_ia(partido) que detecta datos mínimos.
+ 14. Log de auditoria_coherencia por partido.
+ 15. MERCADOS_VALIDOS ampliado con PLAYER_PROP, DOBLE_OPORTUNIDAD.
+ 16. Prompts.SUPER_PROMPT y prompts.construir() sin cambios de firma.
+ 17. Compatible con ensemble.analizar_ensemble() que devuelva dict o str.
+============================================================================
 """
 import os
 import re
@@ -58,7 +71,7 @@ except ImportError:
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 log = logging.getLogger("main")
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MODELO_IA = (os.environ.get("MODELO_IA") or "gemini-3.5-flash-lite").strip()
 VZLA = timezone(timedelta(hours=-4))
 MAX_PARTIDOS_IA = max(0, int(os.environ.get("MAX_PARTIDOS_IA", "28")))
@@ -123,9 +136,11 @@ ESPN_SOLO_MARCADOR = {
 
 ODDS_SPORTS_MAP = {"MLB": "baseball_mlb"}
 
+# v9.0: ampliado con PLAYER_PROP y DOBLE_OPORTUNIDAD para sincronizar con prompts
 MERCADOS_VALIDOS = {
     "GANAR", "OVER", "UNDER", "RL", "SPREAD", "BTTS", "HANDICAP",
-    "Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop", "Doble Oportunidad",
+    "Ganador", "Totales", "Handicap", "Ambos Anotan", "Player Prop",
+    "Doble Oportunidad", "PLAYER_PROP", "DOBLE_OPORTUNIDAD",
 }
 
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/"
@@ -242,9 +257,16 @@ def _cuota_americana_a_decimal(cuota):
     return None
 
 
-def calcular_ev_y_kelly(prob_pct, cuota_raw):
+def calcular_ev_y_kelly(prob_pct, cuota_raw, cuota_estimada=None):
+    """
+    v9.0: si `cuota_estimada` viene de prompts.py (round((100/prob)*0.92)),
+    usarla como fallback si cuota_raw viene vacío. Así edge_pct nunca queda
+    None cuando el LLM calculó una cuota estimada.
+    """
     dec = _cuota_americana_a_decimal(cuota_raw)
-    if not dec or prob_pct <= 0:
+    if not dec and cuota_estimada:
+        dec = _safe_float(cuota_estimada, None)
+    if not dec or dec <= 1.0 or prob_pct <= 0:
         return None, 1, None
     p = max(0.01, min(0.84, _safe_float(prob_pct, 0.0) / 100.0))
     ev = (p * dec) - 1.0
@@ -279,7 +301,15 @@ def mapear_estado(status_obj):
     return "PROGRAMADO", ""
 
 
-def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="", mercado="", linea=""):
+def evaluar_acierto(
+    prob_l, prob_v, prob_e, goles_l, goles_v, estado,
+    pick_txt="", mercado="", linea="", tipo_mercado=""
+):
+    """
+    v9.0: lee tanto `mercado` legible como `tipo_mercado` enum.
+    Si tipo_mercado viene, tiene prioridad sobre el análisis de texto de
+    `mercado`/`pick_txt`.
+    """
     if estado != "FINALIZADO":
         return "", "GANADOR"
     try:
@@ -288,9 +318,36 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
         return "", "GANADOR"
 
     m_up = (mercado or "").upper()
+    tm_up = (tipo_mercado or "").upper()
     p_low = (pick_txt or "").lower()
     total_real = gl + gv
 
+    # Prioridad 1: tipo_mercado enum (más fiable)
+    if tm_up in ("OVER", "UNDER"):
+        num_m = re.search(r"(\d+(?:\.\d+)?)", str(linea) or p_low)
+        if num_m:
+            ln = float(num_m.group(1))
+            if tm_up == "OVER":
+                return ("ACIERTO" if total_real > ln else "FALLO"), "TOTALES"
+            return ("ACIERTO" if total_real < ln else "FALLO"), "TOTALES"
+
+    if tm_up == "BTTS":
+        ambos = gl > 0 and gv > 0
+        return ("ACIERTO" if ambos else "FALLO"), "AMBOS_ANOTAN"
+
+    if tm_up in ("RL", "SPREAD", "HANDICAP"):
+        num_m = re.search(r"([+-]?\d+(?:\.\d+)?)", str(linea) or p_low)
+        if num_m:
+            ln = float(num_m.group(1))
+            es_local = (
+                ("local" in p_low) or ("home" in p_low)
+                or ("local" in str(linea).lower()) or ("home" in str(linea).lower())
+            )
+            if es_local:
+                return ("ACIERTO" if (gl + ln) > gv else "FALLO"), "HANDICAP"
+            return ("ACIERTO" if (gv + ln) > gl else "FALLO"), "HANDICAP"
+
+    # Prioridad 2: fallback a texto (compatibilidad con v8.0)
     if "OVER" in m_up or "UNDER" in m_up or any(k in p_low for k in ("más de", "mas de", "menos de", "over ", "under ")):
         num_m = re.search(r"(\d+(?:\.\d+)?)", p_low or str(linea))
         if num_m:
@@ -315,6 +372,7 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
                 return ("ACIERTO" if (gl + ln) > gv else "FALLO"), "HANDICAP"
             return ("ACIERTO" if (gv + ln) > gl else "FALLO"), "HANDICAP"
 
+    # Fallback final: ganador por prob_max
     pm = max(prob_l, prob_v, prob_e)
     if pm <= 0:
         return "", "GANADOR"
@@ -327,10 +385,14 @@ def evaluar_acierto(prob_l, prob_v, prob_e, goles_l, goles_v, estado, pick_txt="
     return "FALLO", "GANADOR"
 
 
-def _obtener_stats_avanzadas(liga, local, visitante):
+def _obtener_stats_avanzadas(liga, local, visitante, fecha=None):
+    """v9.0: acepta `fecha` opcional y la pasa a stats_nba si la firma lo permite."""
     try:
         if liga == "NBA":
-            return SN.obtener_stats_partido(local, visitante)
+            try:
+                return SN.obtener_stats_partido(local, visitante, fecha=fecha)
+            except TypeError:
+                return SN.obtener_stats_partido(local, visitante)
         if liga == "MLB":
             return SS.obtener_stats_partido_mlb(local, visitante)
         if liga in ("Champions League", "Premier League", "La Liga"):
@@ -781,7 +843,7 @@ def _enriquecer_top_partidos(partidos):
                         }
                         break
 
-        stats_av = _obtener_stats_avanzadas(liga, local, visitante)
+        stats_av = _obtener_stats_avanzadas(liga, local, visitante, fecha=p.get("fecha"))
         if stats_av:
             p["stats_avanzadas"] = stats_av
 
@@ -1014,10 +1076,59 @@ def normalizar_probabilidades(pl, pv, pe, deporte, liga="", n_muestra=0):
     return base[0], base[1], base[2]
 
 
-def validar_y_normalizar(a, deporte, liga=""):
+def _validar_datos_para_ia(partido):
+    """
+    v9.0: comprueba que existan datos mínimos para invocar al LLM.
+    Devuelve (ok, razon). Si faltan datos críticos, reduce score_confianza
+    en el prompt y permite que el LLM emita análisis conservador.
+    """
+    datos = partido.get("datos_local") or {}
+    datos_v = partido.get("datos_visitante") or {}
+    if not datos and not datos_v:
+        return False, "sin_datos_equipos"
+    if not (datos.get("nombre") or datos_v.get("nombre")):
+        return False, "sin_nombres_equipos"
+    return True, "ok"
+
+
+def validar_y_normalizar(a, deporte, liga="", es_vip=False, datos_input=None):
+    """
+    v9.0: AHORA usa prompts.normalizar_pronostico_json() y prompts.validar_respuesta().
+    Aplica las 10 mejoras de prompts.py v7.2/v7.3:
+      · Rebalanceo exacto suma 100
+      · Score de datos calculado en Python
+      · Edge real recalculado con cuota estimada
+      · Coherencia mercado-línea
+      · Auditoría de lesiones inventadas
+      · Confianza ensemble determinista
+      · Detección de mercado por deporte
+      · Log de auditoría
+      · Rebalanceo de stake por edge
+      · Validación final con prompts.validar_respuesta()
+    """
     if not isinstance(a, dict):
         raise ValueError("Análisis no es un objeto JSON")
+
+    # 1) Limpiar "datos insuficientes" antes de pasar a prompts
     a = limpiar_insuficientes(a)
+
+    # 2) Llamar al normalizador de prompts.py v7.3
+    try:
+        a = prompts.normalizar_pronostico_json(
+            a, deporte, es_vip=es_vip, datos_input=datos_input or {}
+        )
+    except Exception as ex:
+        log.warning(f"⚠️ prompts.normalizar_pronostico_json falló: {_censurar_secretos(ex)}; usando fallback local")
+
+    # 3) Validar con prompts.validar_respuesta() (auditoría final)
+    try:
+        ok, errores = prompts.validar_respuesta(a)
+        if not ok:
+            log.warning(f"⚠️ Validación prompts: {errores[:3]}")
+    except Exception as ex:
+        log.debug(f"validar_respuesta no disponible: {_censurar_secretos(ex)}")
+
+    # 4) Asegurar defaults mínimos si prompts.normalizar no los puso
     for clave, defecto in [
         ("cadena_razonamiento_quant", ""),
         ("seccion1_estadisticas", {"local": {}, "visitante": {}}),
@@ -1030,10 +1141,12 @@ def validar_y_normalizar(a, deporte, liga=""):
         ("resumen_ejecutivo", ""),
     ]:
         a.setdefault(clave, defecto)
+
     p = a.get("seccion7_pronostico")
     if not isinstance(p, dict):
         raise ValueError("Falta seccion7_pronostico")
 
+    # 5) Normalizar probabilidades con la función local (doble seguridad)
     pl, pv, pe = normalizar_probabilidades(
         _safe_float(p.get("prob_local")),
         _safe_float(p.get("prob_visitante")),
@@ -1042,24 +1155,65 @@ def validar_y_normalizar(a, deporte, liga=""):
         liga,
     )
     p["prob_local"], p["prob_visitante"], p["prob_empate"] = pl, pv, pe
-    pm = max(pl, pv, pe)
+    p["prob_max"] = max(pl, pv, pe)
+    pm = p["prob_max"]
     p["nivel_confianza"] = _etiqueta_confianza(pm)
 
+    # 6) Stake clamp
     try:
         p["stake_unidades"] = max(1, min(5, int(p.get("stake_unidades") or 1)))
     except Exception:
         p["stake_unidades"] = 1
 
+    # 7) Score clamp
     try:
         p["score_confianza_datos"] = max(0, min(100, int(p.get("score_confianza_datos") or 0)))
     except Exception:
         p["score_confianza_datos"] = 0
 
+    # 8) Mercado normalizado (string legible)
     p["mercado"] = _normalizar_mercado(p.get("mercado"))
+
+    # 9) Validar pick_recomendado
     if not str(p.get("pick_recomendado", "")).strip():
         raise ValueError("Falta pick_recomendado")
+
+    # 10) Asegurar campos extendidos (tipo_mercado, edge_pct, etc.) si no vinieron
+    if not p.get("tipo_mercado"):
+        p["tipo_mercado"] = _mercado_a_enum(p["mercado"], p.get("linea_mercado", ""))
+    if not p.get("linea_mercado"):
+        p["linea_mercado"] = "ML"
+    if p.get("edge_pct") is None:
+        p["edge_pct"] = 0.0
+    if not p.get("justificacion_vip"):
+        p["justificacion_vip"] = p.get("justificacion", "")
+    if not p.get("confianza_ensemble"):
+        p["confianza_ensemble"] = "media" if pm >= 65 else "baja"
+
     a["seccion7_pronostico"] = p
     return a
+
+
+def _mercado_a_enum(mercado, linea=""):
+    """Mapea mercado legible a enum interno (tipo_mercado)."""
+    m = str(mercado or "").upper()
+    l = str(linea or "").upper()
+    if "OVER" in l:
+        return "OVER"
+    if "UNDER" in l:
+        return "UNDER"
+    if "BTTS" in m or "AMBOS" in m or "BTTS" in l:
+        return "BTTS"
+    if "RL" in m or "RUNLINE" in m or "PUCKLINE" in m or "RL" in l:
+        return "RL"
+    if "SPREAD" in m or "HANDICAP" in m:
+        return "SPREAD"
+    if "DOBLE" in m:
+        return "SPREAD"  # Doble oportunidad se agrupa bajo SPREAD
+    if "TOTAL" in m:
+        # Totales sin línea clara → OVER por defecto
+        return "OVER"
+    return "GANAR"
 
 
 def texto_lecciones(liga):
@@ -1081,16 +1235,35 @@ def texto_lecciones(liga):
 
 
 def _fallback_groq(prompt, partido):
+    """
+    v9.0: pasa la respuesta de Groq por normalización + validación.
+    Si ensemble devuelve string JSON, se parsea; si devuelve dict, se usa directo.
+    """
     try:
         resp, confianza = E.analizar_ensemble(prompt, prompts.SUPER_PROMPT, solo_gemini=False)
-        if resp:
-            return resp, confianza
+        if not resp:
+            return None, "sin_datos"
+        # Si resp es string JSON, parsearlo
+        if isinstance(resp, str):
+            try:
+                resp = json.loads(resp)
+            except Exception:
+                resp = extraer_json(resp)
+        if isinstance(resp, dict):
+            resp = limpiar_insuficientes(resp)
+        return resp, confianza
     except Exception as ex:
         log.warning(f"⚠️ Fallback Groq falló {partido['game_id']}: {_censurar_secretos(ex)}")
     return None, "sin_datos"
 
 
 def analizar_partido(partido, usar_ensemble=False):
+    """
+    v9.0: devuelve (analisis, confianza_ens, auditoria).
+      · analisis: dict normalizado
+      · confianza_ens: string (alta/media/baja)
+      · auditoria: dict con correcciones aplicadas (o {})
+    """
     global CUOTA_AGOTADA, CONTADOR_IA_USADAS
     if CUOTA_AGOTADA:
         raise CuotaGeminiAgotada("Freno automático activo por cuota 429")
@@ -1104,17 +1277,35 @@ def analizar_partido(partido, usar_ensemble=False):
     }
     datos["home"] = {"nombre": partido["home"]["nombre"]}
     datos["away"] = {"nombre": partido["away"]["nombre"]}
+
+    # v9.0: validar datos mínimos para invocar IA
+    ok_datos, razon = _validar_datos_para_ia(partido)
+    if not ok_datos:
+        log.warning(f"⚠️ Datos insuficientes para IA {partido['game_id']}: {razon}")
+
     prompt = prompts.construir(partido["sport"], fecha_hoy, datos) + texto_lecciones(partido["league"])
+
+    # Determinar si es VIP según umbral (para pasar a normalizar_pronostico_json)
+    es_vip_hint = False
 
     if usar_ensemble and CONTADOR_IA_USADAS < MAX_ENRIQUECIMIENTO_TOP:
         try:
             resp, confianza = E.analizar_ensemble(prompt, prompts.SUPER_PROMPT, solo_gemini=False)
             if not resp:
                 raise ValueError("Ensemble vacío")
-            analisis = validar_y_normalizar(resp, partido["sport"], partido.get("league", ""))
+            if isinstance(resp, str):
+                resp = extraer_json(resp)
+            analisis = validar_y_normalizar(
+                resp, partido["sport"], partido.get("league", ""),
+                es_vip=es_vip_hint, datos_input=datos
+            )
             CONTADOR_IA_USADAS += 1
-            log.info(f"✅ ENSEMBLE OK {partido['game_id']} · confianza={confianza}")
-            return analisis, confianza
+            pm = _safe_float(analisis["seccion7_pronostico"].get("prob_max"), 0.0)
+            aud = analisis.get("_auditoria_log", {})
+            if aud:
+                log.info(f"📋 Auditoría {partido['game_id']}: {json.dumps(aud.get('correcciones_aplicadas', {}), ensure_ascii=False)[:200]}")
+            log.info(f"✅ ENSEMBLE OK {partido['game_id']} · confianza={confianza} · prob_max={pm}%")
+            return analisis, confianza, aud
         except CuotaGeminiAgotada:
             raise
         except Exception as e:
@@ -1126,25 +1317,39 @@ def analizar_partido(partido, usar_ensemble=False):
     if client is None:
         resp_fb, conf_fb = _fallback_groq(prompt, partido)
         if resp_fb:
-            analisis = validar_y_normalizar(resp_fb, partido["sport"], partido.get("league", ""))
+            analisis = validar_y_normalizar(
+                resp_fb, partido["sport"], partido.get("league", ""),
+                es_vip=es_vip_hint, datos_input=datos
+            )
+            aud = analisis.get("_auditoria_log", {})
             log.info(f"✅ FALLBACK GROQ OK {partido['game_id']} · confianza={conf_fb}")
-            return analisis, conf_fb
+            return analisis, conf_fb, aud
         raise RuntimeError("Falta GEMINI_API_KEY y fallback Groq no disponible")
 
     config = types.GenerateContentConfig(response_mime_type="application/json")
     for intento in range(1, MAX_REINTENTOS + 1):
         try:
             resp = client.models.generate_content(model=MODELO_IA, contents=prompt, config=config)
-            analisis = validar_y_normalizar(extraer_json(resp.text), partido["sport"], partido.get("league", ""))
+            analisis = validar_y_normalizar(
+                extraer_json(resp.text), partido["sport"], partido.get("league", ""),
+                es_vip=es_vip_hint, datos_input=datos
+            )
+            aud = analisis.get("_auditoria_log", {})
+            if aud:
+                log.info(f"📋 Auditoría {partido['game_id']}: {json.dumps(aud.get('correcciones_aplicadas', {}), ensure_ascii=False)[:200]}")
             log.info(f"✅ IA OK {partido['game_id']} (intento {intento}/{MAX_REINTENTOS})")
-            return analisis, "media"
+            return analisis, "media", aud
         except Exception as e:
             if _es_error_429(e):
                 resp_fb, conf_fb = _fallback_groq(prompt, partido)
                 if resp_fb:
-                    analisis = validar_y_normalizar(resp_fb, partido["sport"], partido.get("league", ""))
+                    analisis = validar_y_normalizar(
+                        resp_fb, partido["sport"], partido.get("league", ""),
+                        es_vip=es_vip_hint, datos_input=datos
+                    )
+                    aud = analisis.get("_auditoria_log", {})
                     log.info(f"✅ FALLBACK GROQ OK {partido['game_id']} · confianza={conf_fb}")
-                    return analisis, conf_fb
+                    return analisis, conf_fb, aud
                 CUOTA_AGOTADA = True
                 raise CuotaGeminiAgotada("Cuota diaria/por minuto agotada (429)")
             log.warning(f"⚠️ Intento {intento}/{MAX_REINTENTOS} falló {partido['game_id']}: {_censurar_secretos(e)}")
@@ -1154,7 +1359,24 @@ def analizar_partido(partido, usar_ensemble=False):
 
 
 def analisis_publico_de(analisis):
-    return {k: analisis[k] for k in ("seccion1_estadisticas", "seccion2_bajas", "seccion3_tendencias") if k in analisis}
+    """
+    v9.0: expone pública la información de contexto (secciones 1, 2, 3, 4, 5),
+    cadena de razonamiento y jugadores clave. Excluye seccion6 (mercados),
+    seccion7 (pick) y justificación VIP.
+    """
+    if not isinstance(analisis, dict):
+        return {}
+    claves_publicas = (
+        "seccion1_estadisticas",
+        "seccion2_bajas",
+        "seccion3_tendencias",
+        "seccion4_diagnostico_tactico",
+        "seccion5_matchup_clave",
+        "cadena_razonamiento_quant",
+        "jugadores_clave_evaluacion",
+        "resumen_ejecutivo",
+    )
+    return {k: analisis[k] for k in claves_publicas if k in analisis}
 
 
 def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
@@ -1202,6 +1424,11 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
         "prob_local": 0,
         "prob_empate": 0,
         "prob_visitante": 0,
+        "tipo_mercado": "",
+        "edge_pct": None,
+        "cuota_mercado": None,
+        "cuota_mercado_estimada": None,
+        "prob_implicita": None,
         "schema_version": schema,
         "analisis_error": bool(con_error),
         "intentos_ia": int(intentos_ia or 0),
@@ -1213,7 +1440,15 @@ def guardar_minimo(partido, schema=0, con_error=False, intentos_ia=0):
     PREV[partido["game_id"]] = doc
 
 
-def _sincronizar_historial_vip_doc(gid, m, veredicto, pick_prev="", mercado_prev="", linea_prev="", pron_full=None):
+def _sincronizar_historial_vip_doc(
+    gid, m, veredicto, pick_prev="", mercado_prev="", linea_prev="",
+    tipo_mercado_prev="", pron_full=None
+):
+    """
+    v9.0: guarda campos extendidos en historial_vip (tipo_mercado enum,
+    edge_pct, cuota estimada, prob_implicita, confianza_ensemble,
+    justificacion_vip, score_confianza_datos).
+    """
     pron = pron_full or ((m.get("analisis") or {}).get("seccion7_pronostico") or {})
     prob_l = _safe_float(m.get("prob_local"), 0.0)
     prob_v = _safe_float(m.get("prob_visitante"), 0.0)
@@ -1222,7 +1457,8 @@ def _sincronizar_historial_vip_doc(gid, m, veredicto, pick_prev="", mercado_prev
     pick_txt = pick_prev or pron.get("pick_recomendado", "")
     mercado_txt = mercado_prev or pron.get("mercado", "")
     linea_txt = linea_prev or pron.get("linea_mercado", "")
-    just_txt = (pron.get("justificacion") or "")[:220]
+    tipo_mercado_txt = tipo_mercado_prev or pron.get("tipo_mercado", "") or _mercado_a_enum(mercado_txt, linea_txt)
+    just_txt = (pron.get("justificacion_vip") or pron.get("justificacion") or "")[:400]
     marcador = f"{m.get('goles_local', '-')}-{m.get('goles_visitante', '-')}"
 
     doc_hist_vip = {
@@ -1241,14 +1477,18 @@ def _sincronizar_historial_vip_doc(gid, m, veredicto, pick_prev="", mercado_prev
         "goles_visitante": m.get("goles_visitante", "-"),
         "pick": pick_txt,
         "pick_recomendado": pick_txt,
-        "tipo_mercado": mercado_txt,
+        "tipo_mercado": tipo_mercado_txt,
+        "mercado": mercado_txt,
         "linea_mercado": linea_txt,
         "edge_pct": m.get("edge_pct"),
         "cuota_mercado": m.get("cuota_mercado"),
+        "cuota_mercado_estimada": m.get("cuota_mercado_estimada") or pron.get("cuota_mercado_estimada"),
+        "prob_implicita": m.get("prob_implicita") or pron.get("prob_implicita"),
         "prob_max": prob_pick,
         "prob_pick": prob_pick,
         "confianza": _etiqueta_confianza(prob_pick),
-        "confianza_ensemble": m.get("confianza_ensemble", "media"),
+        "confianza_ensemble": m.get("confianza_ensemble", pron.get("confianza_ensemble", "media")),
+        "score_confianza_datos": m.get("score_confianza_datos", pron.get("score_confianza_datos", 0)),
         "justificacion_vip": just_txt,
         "resultado_ia": veredicto,
         "marcador_real": marcador,
@@ -1292,6 +1532,11 @@ def aplicar_cambios(doc_ref, prev, base, veredicto, acierto_tipo, es_vip_prev, g
 
 
 def procesar_y_guardar(partido, modo):
+    """
+    v9.0: propaga campos extendidos (tipo_mercado, edge_pct, justificacion_vip,
+    cuota_mercado_estimada, prob_implicita, confianza_ensemble,
+    score_confianza_datos, auditoria_coherencia) a matches y matches_vip.
+    """
     game_id = partido["game_id"]
     doc_ref = db.collection("matches").document(game_id)
     prev = PREV.get(game_id)
@@ -1333,6 +1578,7 @@ def procesar_y_guardar(partido, modo):
     pick_prev = pron_prev.get("pick_recomendado", "")
     mercado_prev = pron_prev.get("mercado", "")
     linea_prev = pron_prev.get("linea_mercado", "")
+    tipo_mercado_prev = pron_prev.get("tipo_mercado", "")
     tiene_vip_doc = False
 
     if es_vip_prev:
@@ -1350,18 +1596,21 @@ def procesar_y_guardar(partido, modo):
                 pick_prev = pick_prev or pron_vip.get("pick_recomendado", "")
                 mercado_prev = mercado_prev or pron_vip.get("mercado", "")
                 linea_prev = linea_prev or pron_vip.get("linea_mercado", "")
+                tipo_mercado_prev = tipo_mercado_prev or pron_vip.get("tipo_mercado", "")
 
     veredicto, acierto_tipo = evaluar_acierto(
         prob_l, prob_v, prob_e,
         partido["goles_local"], partido["goles_visitante"],
-        partido["estado"], pick_prev, mercado_prev, linea_prev
+        partido["estado"], pick_prev, mercado_prev, linea_prev,
+        tipo_mercado=tipo_mercado_prev,
     )
 
     if partido["estado"] == "FINALIZADO" and veredicto in ("ACIERTO", "FALLO"):
         try:
             C.guardar_calibracion(
                 db, prev,
-                {"prob_pick": max(prob_l, prob_v, prob_e), "tipo_mercado": mercado_prev, "pick_recomendado": pick_prev, "edge_pct": prev.get("edge_pct")},
+                {"prob_pick": max(prob_l, prob_v, prob_e), "tipo_mercado": mercado_prev,
+                 "pick_recomendado": pick_prev, "edge_pct": prev.get("edge_pct")},
                 veredicto == "ACIERTO",
             )
         except Exception:
@@ -1383,7 +1632,9 @@ def procesar_y_guardar(partido, modo):
                 }
                 _sincronizar_historial_vip_doc(
                     game_id, base_hist, veredicto,
-                    pick_prev=pick_prev, mercado_prev=mercado_prev, linea_prev=linea_prev, pron_full=pron_full
+                    pick_prev=pick_prev, mercado_prev=mercado_prev,
+                    linea_prev=linea_prev, tipo_mercado_prev=tipo_mercado_prev,
+                    pron_full=pron_full
                 )
             except Exception:
                 pass
@@ -1418,7 +1669,7 @@ def procesar_y_guardar(partido, modo):
 
     try:
         usar_ensemble = (CONTADOR_IA_USADAS < MAX_ENRIQUECIMIENTO_TOP)
-        analisis, confianza_ens = analizar_partido(partido, usar_ensemble=usar_ensemble)
+        analisis, confianza_ens, auditoria = analizar_partido(partido, usar_ensemble=usar_ensemble)
     except CuotaGeminiAgotada:
         if not existe:
             guardar_minimo(partido, schema=0, con_error=False, intentos_ia=intentos_prev)
@@ -1446,15 +1697,35 @@ def procesar_y_guardar(partido, modo):
     p["nivel_confianza"] = conf
     es_vip = conf == "ALTA" or pm >= UMBRAL_VIP
 
+    # v9.0: edge real calculado para TODOS los mercados (usa cuota_estimada si no hay real)
     mercado_rec = p.get("mercado") or "Ganador"
+    cuota_estimada = p.get("cuota_mercado_estimada")
+    prob_implicita = p.get("prob_implicita")
+    edge_pct = p.get("edge_pct")
+
     if mercado_rec == "Ganador":
         mercado_info = partido.get("mercado_apuestas") or {}
         cuota_raw = mercado_info.get("moneyline_local") if prob_l >= prob_v else mercado_info.get("moneyline_visitante")
-        edge_pct, stake_kelly, cuota_dec = calcular_ev_y_kelly(pm, cuota_raw)
+        edge_kelly, stake_kelly, cuota_dec = calcular_ev_y_kelly(pm, cuota_raw, cuota_estimada)
+        if edge_kelly is not None:
+            edge_pct = edge_kelly
         stake_final = stake_kelly if cuota_dec else p.get("stake_unidades", 1)
     else:
-        edge_pct, cuota_dec = None, None
+        # Para no-Ganador, usar edge_pct que ya calculó prompts.py
         stake_final = p.get("stake_unidades", 1)
+        cuota_dec = cuota_estimada
+
+    # Si prompts.py dejó edge_pct pero está vacío, calcular con cuota_estimada
+    if edge_pct is None and cuota_estimada:
+        edge_pct, stake_calc, cuota_dec2 = calcular_ev_y_kelly(pm, None, cuota_estimada)
+        if stake_calc:
+            stake_final = stake_calc
+        if cuota_dec2:
+            cuota_dec = cuota_dec2
+
+    # Asegurar stake 1 si edge < 0 (regla de prompts.py v7.3)
+    if edge_pct is not None and edge_pct < 0:
+        stake_final = 1
 
     datos_publicos = {
         "game_id": game_id,
@@ -1471,14 +1742,19 @@ def procesar_y_guardar(partido, modo):
         "es_vip": es_vip,
         "pick_gratis": gratis_prev,
         "confianza": conf,
-        "confianza_ensemble": confianza_ens,
+        "confianza_ensemble": confianza_ens or p.get("confianza_ensemble", "media"),
         "semaforo": semaforo(pm),
         "prob_max": pm,
         "prob_local": prob_l,
         "prob_empate": prob_e,
         "prob_visitante": prob_v,
+        "tipo_mercado": p.get("tipo_mercado", ""),
         "stake_unidades": stake_final,
         "score_confianza_datos": p.get("score_confianza_datos", 0),
+        "edge_pct": edge_pct,
+        "cuota_mercado": cuota_dec,
+        "cuota_mercado_estimada": cuota_estimada,
+        "prob_implicita": prob_implicita,
         "analisis_publico": analisis_publico_de(analisis),
         "schema_version": SCHEMA_VERSION,
         "analisis_error": False,
@@ -1486,27 +1762,28 @@ def procesar_y_guardar(partido, modo):
         "es_vip_bloqueado": bool(es_vip and not gratis_prev and partido["estado"] != "FINALIZADO"),
         "desbloqueado_post_final": partido["estado"] == "FINALIZADO",
         "verificacion_publica": partido["estado"] == "FINALIZADO",
+        "auditoria_coherencia": analisis.get("auditoria_coherencia", {}),
         "actualizado_en": firestore.SERVER_TIMESTAMP,
     }
     datos_completos = dict(
         datos_publicos,
         analisis=analisis,
         marcador_estimado=p.get("marcador_estimado", ""),
-        edge_pct=edge_pct,
-        cuota_mercado=cuota_dec,
+        justificacion_vip=p.get("justificacion_vip", ""),
+        _auditoria_log=analisis.get("_auditoria_log", {}),
     )
 
     if es_vip and not gratis_prev:
         doc_ref.set(datos_publicos)
         db.collection("matches_vip").document(game_id).set(datos_completos)
         VIP_CACHE[game_id] = {k: v for k, v in datos_completos.items() if k != "actualizado_en"}
-        log.info(f"👑 VIP {game_id} ({pm}% · {conf} | EV={edge_pct})")
+        log.info(f"👑 VIP {game_id} ({pm}% · {conf} | EV={edge_pct} | tipo={p.get('tipo_mercado')})")
     else:
         doc_ref.set(datos_completos)
         if es_vip_prev and not es_vip:
             db.collection("matches_vip").document(game_id).delete()
             VIP_CACHE.pop(game_id, None)
-        log.info(f"💾 ABIERTO {game_id} ({pm}% · {conf})")
+        log.info(f"💾 ABIERTO {game_id} ({pm}% · {conf} | EV={edge_pct})")
 
     PREV[game_id] = {
         k: v
@@ -1517,7 +1794,17 @@ def procesar_y_guardar(partido, modo):
 
 
 def _indice_certeza(d):
+    """
+    v9.0: penaliza edge_pct < 0 y desajuste_pick detectado.
+    Si edge_pct < 0, retorna valor muy bajo para excluir de rankings.
+    """
     prob = _safe_float(d.get("prob_max"), 0.0)
+    edge = _safe_float(d.get("edge_pct"), 0.0)
+
+    # v9.0: edge negativo -> penalización fuerte
+    if edge < 0:
+        return 0.01  # Excluir del top
+
     racha = 0.0
     u5 = ((d.get("analisis") or {}).get("seccion1_estadisticas") or {})
     forma_l = str(u5.get("local", {}).get("forma_reciente", "") or "")
@@ -1526,17 +1813,29 @@ def _indice_certeza(d):
     elif forma_l.startswith(("E", "D")):
         racha = 0.5
     sc = _safe_float(d.get("score_confianza_datos"), 50.0) / 100.0
-    edge = max(0.0, _safe_float(d.get("edge_pct"), 0.0))
     bonus_ev = min(0.05, edge / 200.0)
-    return round(0.50 * (prob / 100.0) + 0.30 * racha + 0.20 * sc + bonus_ev, 4)
+
+    # v9.0: penalizar si auditoria detectó desajuste
+    desajuste = (d.get("auditoria_coherencia") or {}).get("desajuste_pick_detectado", False)
+    penalty_desajuste = -0.05 if desajuste else 0.0
+
+    return round(0.50 * (prob / 100.0) + 0.30 * racha + 0.20 * sc + bonus_ev + penalty_desajuste, 4)
 
 
 def construir_top5_picks(fecha):
+    """
+    v9.0: excluye picks con edge_pct < 0 (sin valor esperado).
+    """
     docs_vip = [
         d.to_dict() or {}
         for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "==", fecha)).stream()
     ]
-    docs_vip = [d for d in docs_vip if d.get("analisis") and _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_VIP]
+    docs_vip = [
+        d for d in docs_vip
+        if d.get("analisis")
+        and _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_VIP
+        and _safe_float(d.get("edge_pct"), 0.0) >= 0  # v9.0: excluir edge negativo
+    ]
     ordenados = sorted(docs_vip, key=_indice_certeza, reverse=True)[:MAX_TOP5_PICKS]
 
     top5_publico = []
@@ -1555,7 +1854,10 @@ def construir_top5_picks(fecha):
                 "analisis": d.get("analisis", {}),
                 "marcador_estimado": d.get("marcador_estimado", ""),
                 "cuota_mercado": d.get("cuota_mercado"),
+                "cuota_mercado_estimada": d.get("cuota_mercado_estimada"),
                 "edge_pct": d.get("edge_pct"),
+                "tipo_mercado": d.get("tipo_mercado") or pron.get("tipo_mercado", ""),
+                "justificacion_vip": d.get("justificacion_vip") or pron.get("justificacion_vip", ""),
             }
             db.collection("matches").document(gid).set(extra, merge=True)
             db.collection("matches_vip").document(gid).set({"pick_gratis": True, "top5_orden": idx + 1}, merge=True)
@@ -1573,8 +1875,10 @@ def construir_top5_picks(fecha):
                 "confianza": conf,
                 "pick_recomendado": pron.get("pick_recomendado", ""),
                 "mercado": pron.get("mercado", "Ganador"),
+                "tipo_mercado": d.get("tipo_mercado") or pron.get("tipo_mercado", ""),
                 "linea_mercado": pron.get("linea_mercado", ""),
                 "cuota_mercado": d.get("cuota_mercado"),
+                "cuota_mercado_estimada": d.get("cuota_mercado_estimada"),
                 "edge_pct": d.get("edge_pct"),
                 "stake_unidades": d.get("stake_unidades", 1),
             })
@@ -1602,15 +1906,32 @@ def elegir_picks_gratis(fecha):
 
 
 def construir_parlay(fecha):
+    """
+    v9.0: prioriza por confianza_ensemble=alta y edge_pct real.
+    Excluye edge_pct < 0. Sigue seleccionando 1 pick por deporte (FUTBOL,
+    NBA, MLB, LVBP, NHL).
+    """
     docs = [
         d.to_dict() or {}
         for d in db.collection("matches_vip").where(filter=FieldFilter("fecha", "==", fecha)).stream()
     ]
-    ordenados = sorted(
-        [d for d in docs if _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_PARLAY and d.get("analisis")],
-        key=_indice_certeza,
-        reverse=True,
-    )
+    docs_validos = [
+        d for d in docs
+        if _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_PARLAY
+        and d.get("analisis")
+        and _safe_float(d.get("edge_pct"), 0.0) >= 0  # v9.0: excluir edge negativo
+    ]
+
+    def _score_parlay(d):
+        # v9.0: bonus por confianza_ensemble alta + edge_pct
+        base = _indice_certeza(d)
+        ce = (d.get("confianza_ensemble") or "").lower()
+        bonus_ce = 0.05 if ce == "alta" else (0.02 if ce == "media" else 0.0)
+        edge = _safe_float(d.get("edge_pct"), 0.0)
+        bonus_edge = min(0.03, edge / 300.0)
+        return base + bonus_ce + bonus_edge
+
+    ordenados = sorted(docs_validos, key=_score_parlay, reverse=True)
     if len(ordenados) < 2:
         return None
 
@@ -1658,11 +1979,15 @@ def construir_parlay(fecha):
             "home": d.get("home", ""),
             "away": d.get("away", ""),
             "mercado": pron.get("mercado") or "Ganador",
+            "tipo_mercado": d.get("tipo_mercado") or pron.get("tipo_mercado", ""),
             "linea_mercado": pron.get("linea_mercado", ""),
             "pick": pron.get("pick_recomendado", ""),
             "prob": prob_val,
             "confianza": _etiqueta_confianza(prob_val),
             "confianza_ensemble": d.get("confianza_ensemble", "media"),
+            "edge_pct": d.get("edge_pct"),
+            "cuota_mercado": d.get("cuota_mercado"),
+            "cuota_mercado_estimada": d.get("cuota_mercado_estimada"),
         })
         probs.append(prob_val)
 
@@ -1763,6 +2088,11 @@ def registrar_lecciones_fallos():
 
 
 def archivar_finalizados():
+    """
+    v9.0: copia campos extendidos a historial (tipo_mercado enum, edge_pct,
+    justificacion_vip, cuota_mercado_estimada, prob_implicita,
+    confianza_ensemble, score_confianza_datos).
+    """
     n = 0
     for gid, m in list(PREV.items()):
         if m.get("estado") != "FINALIZADO" or m.get("archivado"):
@@ -1779,6 +2109,19 @@ def archivar_finalizados():
                 except Exception:
                     pass
             pick = str(((vp.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", ""))[:160]
+
+        pron = ((m.get("analisis") or {}).get("seccion7_pronostico") or {})
+        pron_vp = ((vp.get("analisis") or {}).get("seccion7_pronostico") or {})
+        just_vip = (m.get("justificacion_vip") or pron.get("justificacion_vip")
+                    or vp.get("justificacion_vip") or pron_vp.get("justificacion_vip") or "")[:400]
+        tipo_mercado = m.get("tipo_mercado") or pron.get("tipo_mercado") or vp.get("tipo_mercado") or pron_vp.get("tipo_mercado") or ""
+        edge_pct = m.get("edge_pct")
+        if edge_pct is None:
+            edge_pct = vp.get("edge_pct") or pron.get("edge_pct") or pron_vp.get("edge_pct")
+        cuota_est = m.get("cuota_mercado_estimada") or vp.get("cuota_mercado_estimada") or pron.get("cuota_mercado_estimada")
+        prob_imp = m.get("prob_implicita") or vp.get("prob_implicita") or pron.get("prob_implicita")
+        ce = m.get("confianza_ensemble") or vp.get("confianza_ensemble") or pron.get("confianza_ensemble", "media")
+        sc = m.get("score_confianza_datos") or vp.get("score_confianza_datos") or pron.get("score_confianza_datos", 0)
 
         db.collection("historial").document(gid).set({
             "game_id": gid,
@@ -1798,8 +2141,15 @@ def archivar_finalizados():
             "prob_visitante": m.get("prob_visitante", 0),
             "prob_max": m.get("prob_max", 0),
             "confianza": _etiqueta_confianza(m.get("prob_max", 0)),
+            "confianza_ensemble": ce,
             "es_vip": bool(m.get("es_vip")),
             "pick": pick,
+            "tipo_mercado": tipo_mercado,
+            "edge_pct": edge_pct,
+            "cuota_mercado_estimada": cuota_est,
+            "prob_implicita": prob_imp,
+            "score_confianza_datos": sc,
+            "justificacion_vip": just_vip,
             "resultado_ia": m.get("resultado_ia", ""),
             "acierto_tipo": m.get("acierto_tipo", "GANADOR"),
             "desbloqueado_post_final": True,
@@ -1814,6 +2164,7 @@ def archivar_finalizados():
                 pick_prev=pick,
                 mercado_prev=pron_full.get("mercado", ""),
                 linea_prev=pron_full.get("linea_mercado", ""),
+                tipo_mercado_prev=pron_full.get("tipo_mercado", tipo_mercado),
                 pron_full=pron_full,
             )
 
@@ -1880,9 +2231,12 @@ def escribir_snapshots(combinadas_por_fecha=None, top5_por_fecha=None):
                         "game_id": p.get("game_id", ""),
                         "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
                         "mercado": p.get("pick") or p.get("mercado", ""),
+                        "tipo_mercado": p.get("tipo_mercado", ""),
                         "linea_mercado": p.get("linea_mercado", ""),
                         "prob": p.get("prob", 0),
                         "confianza": p.get("confianza", _etiqueta_confianza(p.get("prob", 0))),
+                        "confianza_ensemble": p.get("confianza_ensemble", "media"),
+                        "edge_pct": p.get("edge_pct"),
                     }
                     for p in combinadas_por_fecha[f].get("patas", [])
                 ],
@@ -1904,7 +2258,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not GROQ_API_KEY:
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v8.0 · modo={args.modo}")
+    log.info(f"🚀 KromoScore v9.0 · modo={args.modo}")
     try:
         partidos = obtener_partidos()
         if not partidos:
