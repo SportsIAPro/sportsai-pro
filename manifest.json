@@ -1,22 +1,31 @@
 {
   "id": "/",
-  "name": "KromoScore · Pronósticos Deportivos Verificados",
+  "name": "KromoScore · Análisis Estadístico Deportivo",
   "short_name": "KromoScore",
-  "description": "Estadísticas reales, acierto verificado, picks de alta confianza y combinada diaria para tus parleys de fútbol, NBA, MLB, NHL y LVBP.",
+  "description": "Estadísticas reales, precisión verificada, selecciones de alta confianza y combinada diaria para fútbol, NBA, MLB, NHL y LVBP. Plataforma de análisis estadístico, no casa de apuestas. +18.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": ["standalone", "minimal-ui", "window-controls-overlay", "browser"],
   "orientation": "any",
   "background_color": "#05070A",
   "theme_color": "#05070A",
   "lang": "es",
   "dir": "ltr",
-  "categories": ["sports", "news", "utilities"],
+  "categories": ["sports", "news", "utilities", "productivity"],
   "launch_handler": {
     "client_mode": "navigate-existing"
   },
   "handle_links": "preferred",
+  "prefer_related_applications": false,
+  "related_applications": [],
+  "protocol_handlers": [],
+  "file_handlers": [],
+  "share_target": {},
+  "scope_extensions": [],
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
   "icons": [
     {
       "src": "/img/icon-192.png",
@@ -43,14 +52,14 @@
       "sizes": "1280x720",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "KromoScore en escritorio"
+      "label": "KromoScore en escritorio: cartelera, combinada y análisis estadístico"
     },
     {
       "src": "/img/screenshot-mobile.png",
       "sizes": "720x1280",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "KromoScore en móvil"
+      "label": "KromoScore en móvil: cartelera y simulador de combinada"
     }
   ],
   "shortcuts": [
@@ -72,6 +81,45 @@
       "short_name": "VIP",
       "description": "Acceder a la Zona VIP",
       "url": "/#vip",
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Noticias",
+      "short_name": "Noticias",
+      "description": "Últimas noticias deportivas y lesiones",
+      "url": "/#noticias",
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Historial 7D",
+      "short_name": "Historial",
+      "description": "Rendimiento verificado de los últimos 7 días",
+      "url": "/#historial",
+      "icons": [
+        {
+          "src": "/img/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Favoritos",
+      "short_name": "Favoritos",
+      "description": "Partidos seguidos con alertas en vivo",
+      "url": "/#favoritos",
       "icons": [
         {
           "src": "/img/icon-192.png",
