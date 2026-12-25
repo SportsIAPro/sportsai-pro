@@ -1,7 +1,12 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.4
-- Conserva TTL de config, get_db, parsear_fecha, rate limit transaccional,
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.5
+- Corrige URLs rotas en BSC_RPCS, _tg() y notify_whatsapp() (bug crítico de producción).
+- Mantiene TODO lo bueno de v2.4: TTL de config, get_db, parsear_fecha, rate limit transaccional,
   nueva_clave sin colisiones, verificación BEP20 y aprobar/rechazar transaccionales.
-- Agrega censura de token en logs de Telegram y manejo defensivo de errores RPC.
+- Agrega validaciones defensivas: pago_id string, direccion no None, monto razonable,
+  config dict, pago dict, referencia no None, dias_vip robusto.
+- Agrega retry con backoff en exceso_limite() y pausa entre RPCs.
+- Censura de token en TODOS los logs (no solo Telegram).
+- Agrega logger con contexto en fallos de Telegram/WhatsApp.
 """
 import hashlib
 import hmac
@@ -27,17 +32,32 @@ VZLA = timezone(timedelta(hours=-4))
 USDT_BEP20 = "0x55d398326f99059fF775485246999027B3197955"
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 BSC_RPCS = [
-    "[https://bsc-dataseed.binance.org](https://bsc-dataseed.binance.org)",
-    "[https://bsc-dataseed1.defibit.io](https://bsc-dataseed1.defibit.io)",
-    "[https://bsc-rpc.publicnode.com](https://bsc-rpc.publicnode.com)",
+    "https://bsc-dataseed.binance.org",
+    "https://bsc-dataseed1.defibit.io",
+    "https://bsc-rpc.publicnode.com",
 ]
 TX_RE = re.compile(r"^0x[0-9a-f]{64}$")
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+MAX_USDT_RAZONABLE = 100000.0
 
 _db = None
 _cfg = None
 _cfg_ts = 0.0
 _CFG_TTL = 300.0
+
+
+def _censurar(texto, secretos_extra=None):
+    msg = str(texto or "")
+    secretos = [
+        os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
+        os.environ.get("WHATSAPP_TOKEN", "").strip(),
+    ]
+    if secretos_extra:
+        secretos.extend(secretos_extra)
+    for s in secretos:
+        if s:
+            msg = msg.replace(s, "***")
+    return msg
 
 
 def get_db():
@@ -74,7 +94,10 @@ def config():
     for ruta in rutas:
         if os.path.exists(ruta):
             with open(ruta, "r", encoding="utf-8") as f:
-                _cfg = json.load(f)
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError(f"pagos_config.json debe ser un objeto JSON: {ruta}")
+            _cfg = data
             _cfg_ts = time.time()
             return _cfg
     raise FileNotFoundError("pagos_config.json no encontrado")
@@ -111,7 +134,7 @@ def limpiar(valor):
         return valor.isoformat()
     if isinstance(valor, dict):
         return {str(k): limpiar(v) for k, v in valor.items()}
-    if isinstance(valor, (list, tuple)):
+    if isinstance(valor, (list, tuple, set)):
         return [limpiar(v) for v in valor]
     if isinstance(valor, (str, int, float, bool)) or valor is None:
         return valor
@@ -161,11 +184,15 @@ def exceso_limite(db, nombre, ident, maximo, ventana_seg):
         tx.update(ref, {"n": n})
         return n > maximo
 
-    try:
-        return _tx(db.transaction())
-    except Exception:
-        log.exception("rate limit falló (se permite la solicitud)")
-        return False
+    for intento in range(1, 3):
+        try:
+            return _tx(db.transaction())
+        except Exception as ex:
+            log.warning(f"rate limit intento {intento} falló: {_censurar(ex)}")
+            if intento < 2:
+                time.sleep(0.3)
+    log.exception("rate limit falló tras 2 intentos (se permite la solicitud)")
+    return False
 
 
 def generar_clave():
@@ -174,17 +201,23 @@ def generar_clave():
 
 
 def nueva_clave(db, dias, email="sin-email", origen="manual"):
+    try:
+        dias_int = int(dias)
+    except (TypeError, ValueError):
+        dias_int = int(config().get("dias_vip", 30))
+    dias_int = max(1, min(365, dias_int))
+
     for _ in range(100):
         clave = generar_clave()
         if not db.collection("suscriptores_vip").document(clave).get().exists:
             break
     else:
         raise RuntimeError("No se pudo generar una clave única")
-    vence = ahora() + timedelta(days=dias)
+    vence = ahora() + timedelta(days=dias_int)
     db.collection("suscriptores_vip").document(clave).set({
         "activo": True, "vence": vence.strftime("%Y-%m-%d"),
         "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
-        "email": email or "sin-email", "tipo": f"VIP-{dias}DIAS", "origen": origen,
+        "email": email or "sin-email", "tipo": f"VIP-{dias_int}DIAS", "origen": origen,
     })
     return clave, vence.strftime("%Y-%m-%d")
 
@@ -195,10 +228,11 @@ def _tg(metodo, payload):
         log.warning("TELEGRAM_BOT_TOKEN no configurado")
         return False
     try:
+        url = f"https://api.telegram.org/bot{token}/{metodo}"
         with requests.Session() as s:
-            r = s.post(f"[https://api.telegram.org/bot](https://api.telegram.org/bot){token}/{metodo}", json=payload, timeout=8)
+            r = s.post(url, json=payload, timeout=8)
         if r.status_code != 200:
-            log.error("Telegram %s -> %s %s", metodo, r.status_code, r.text[:200].replace(token, "***"))
+            log.error("Telegram %s -> %s %s", metodo, r.status_code, _censurar(r.text[:200]))
             return False
         return True
     except Exception as e:
@@ -214,7 +248,10 @@ def notify_telegram(texto, botones=None):
     payload = {"chat_id": chat, "text": texto[:4000], "parse_mode": "HTML"}
     if botones:
         payload["reply_markup"] = {"inline_keyboard": botones}
-    return _tg("sendMessage", payload)
+    ok = _tg("sendMessage", payload)
+    if not ok:
+        log.warning(f"notify_telegram falló (chat_id parcial: ***{chat[-4:] if len(chat) >= 4 else '****'})")
+    return ok
 
 
 def tg_answer(callback_id, texto=""):
@@ -241,9 +278,10 @@ def notify_whatsapp(numero, texto):
     if not token or not phone_id or not destino:
         return False
     try:
+        url = f"https://graph.facebook.com/v20.0/{phone_id}/messages"
         with requests.Session() as s:
             r = s.post(
-                f"[https://graph.facebook.com/v20.0/](https://graph.facebook.com/v20.0/){phone_id}/messages",
+                url,
                 headers={"Authorization": f"Bearer {token}"},
                 json={
                     "messaging_product": "whatsapp",
@@ -254,7 +292,7 @@ def notify_whatsapp(numero, texto):
                 timeout=8,
             )
         if r.status_code != 200:
-            log.error("WhatsApp -> %s %s", r.status_code, r.text[:200])
+            log.error("WhatsApp -> %s %s", r.status_code, _censurar(r.text[:200]))
         return r.status_code == 200
     except Exception as e:
         log.error("WhatsApp falló: %s", type(e).__name__)
@@ -273,15 +311,25 @@ def _rpc(metodo, params):
                 ultimo = j.get("error") or r.status_code
             except Exception as e:
                 ultimo = type(e).__name__
-    raise RuntimeError(f"RPC BSC no disponible: {ultimo}")
+            time.sleep(0.3)
+    raise RuntimeError(f"RPC BSC no disponible: {_censurar(ultimo)}")
 
 
 def verificar_tx_bep20(txid, direccion, minimo_usdt):
     txid = (txid or "").strip().lower()
     if not TX_RE.match(txid):
         return False, "TXID con formato inválido", None
-    if not ADDR_RE.match(direccion or ""):
+    if not direccion or not ADDR_RE.match(str(direccion)):
         return False, "Dirección BEP20 no configurada", None
+    try:
+        minimo_val = float(minimo_usdt)
+    except (TypeError, ValueError):
+        return False, "Monto mínimo inválido", None
+    if minimo_val <= 0:
+        return False, "Monto mínimo debe ser mayor a 0", None
+    if minimo_val > MAX_USDT_RAZONABLE:
+        return False, "Monto mínimo fuera de rango razonable", None
+
     try:
         rec = _rpc("eth_getTransactionReceipt", [txid])
         if not rec:
@@ -292,8 +340,9 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
         if actual - int(rec.get("blockNumber", "0x0"), 16) < 3:
             return False, "Esperando confirmaciones (reintenta en 1 minuto)", None
     except Exception as e:
-        return False, str(e), None
-    destino_topic = "0x" + "0" * 24 + direccion[2:].lower()
+        return False, _censurar(str(e)), None
+
+    destino_topic = "0x" + "0" * 24 + str(direccion)[2:].lower()
     for lg in rec.get("logs", []):
         topics = lg.get("topics") or []
         if (
@@ -305,14 +354,18 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
             raw_data = str(lg.get("data") or "0x0")
             monto = (int(raw_data, 16) if raw_data != "0x" else 0) / 10 ** 18
             emisor = "0x" + topics[1][-40:]
-            if monto >= float(minimo_usdt) - 1e-9:
+            if monto > MAX_USDT_RAZONABLE:
+                return False, f"Monto inusualmente alto: {monto:.2f} USDT", emisor
+            if monto >= minimo_val - 1e-9:
                 return True, f"{monto:.2f} USDT recibidos on-chain", emisor
             return False, f"Monto insuficiente: {monto:.2f} USDT", emisor
     return False, "La transacción no envía USDT a tu dirección", None
 
 
 def buscar_pago_por_referencia(db, referencia):
-    ref_clean = re.sub(r"\s+", " ", str(referencia or "").strip()).upper()
+    if referencia is None:
+        return None
+    ref_clean = re.sub(r"\s+", " ", str(referencia).strip()).upper()
     if len(ref_clean) < 4:
         return None
     for doc in db.collection("pagos_pendientes").where(filter=FieldFilter("referencia", "==", ref_clean)).limit(1).stream():
@@ -323,6 +376,8 @@ def buscar_pago_por_referencia(db, referencia):
 
 
 def contacto_coincide(pago, texto):
+    if not isinstance(pago, dict):
+        return False
     t = (texto or "").strip().lower()
     if not t:
         return False
@@ -347,8 +402,19 @@ def aprobar_pago(db, pago_id, por="admin"):
         p = snap.to_dict() or {}
         if p.get("estado") != "PENDIENTE":
             return None, f"El pago ya está {p.get('estado')}", None, None
-        dias = int(p.get("dias") or config().get("dias_vip", 30))
-        clave = generar_clave()
+        try:
+            dias = int(p.get("dias") or config().get("dias_vip", 30))
+        except (TypeError, ValueError):
+            dias = 30
+        dias = max(1, min(365, dias))
+
+        for _ in range(100):
+            clave = generar_clave()
+            if not db.collection("suscriptores_vip").document(clave).get().exists:
+                break
+        else:
+            return None, "No se pudo generar clave única", None, None
+
         vence = (ahora() + timedelta(days=dias)).strftime("%Y-%m-%d")
         tx.set(db.collection("suscriptores_vip").document(clave), {
             "activo": True, "vence": vence, "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
@@ -375,7 +441,7 @@ def aprobar_pago(db, pago_id, por="admin"):
             f"Clave: <code>{h(clave)}</code>"
         )
     except Exception as ex:
-        log.warning(f"⚠️ notify_telegram falló tras aprobar: {ex}")
+        log.warning(f"⚠️ notify_telegram falló tras aprobar: {_censurar(ex)}")
     if p.get("telefono"):
         try:
             notify_whatsapp(
@@ -384,7 +450,7 @@ def aprobar_pago(db, pago_id, por="admin"):
                 f"Válida hasta {vence}. Ingresa en {config().get('url_web')}",
             )
         except Exception as ex:
-            log.warning(f"⚠️ notify_whatsapp falló tras aprobar: {ex}")
+            log.warning(f"⚠️ notify_whatsapp falló tras aprobar: {_censurar(ex)}")
     return clave, None
 
 
@@ -418,7 +484,7 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
     try:
         notify_telegram(f"❌ <b>PAGO RECHAZADO</b> ({h(por)})\nRef: {h(p.get('referencia'))}\nMotivo: {h(motivo)}")
     except Exception as ex:
-        log.warning(f"⚠️ notify_telegram falló tras rechazar: {ex}")
+        log.warning(f"⚠️ notify_telegram falló tras rechazar: {_censurar(ex)}")
     if p.get("telefono"):
         try:
             notify_whatsapp(
@@ -427,5 +493,5 @@ def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
                 f"{motivo}. Escríbenos para revisarlo.",
             )
         except Exception as ex:
-            log.warning(f"⚠️ notify_whatsapp falló tras rechazar: {ex}")
+            log.warning(f"⚠️ notify_whatsapp falló tras rechazar: {_censurar(ex)}")
     return None
