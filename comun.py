@@ -106,10 +106,13 @@ def config():
 def config_publica():
     c = config()
     claves = (
-        "moneda", "monto_usdt", "dias_vip", "planes",
+        "moneda", "moneda_label", "monto_usdt", "dias_vip", "planes",
         "binance_id", "binance_email", "bep20_address", "bep20_red",
-        "pago_movil_banco", "pago_movil_cedula", "pago_movil_telefono",
+        "pago_movil_banco", "pago_movil_cedula", "pago_movil_cedula_raw",
+        "pago_movil_telefono", "pago_movil_telefono_raw",
         "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web",
+        "disclaimer_pago", "tiempo_verificacion", "soporte_horario",
+        "minimo_usdt_bep20",
     )
     return {k: c.get(k, "") for k in claves}
 
