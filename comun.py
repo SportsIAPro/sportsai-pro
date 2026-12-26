@@ -85,8 +85,19 @@ def config():
     global _cfg, _cfg_ts
     if _cfg is not None and (time.time() - _cfg_ts) < _CFG_TTL:
         return _cfg
+    env_cfg = os.environ.get("PAGOS_CONFIG_JSON", "").strip()
+    if env_cfg:
+        try:
+            data = json.loads(env_cfg)
+            if isinstance(data, dict):
+                _cfg = data
+                _cfg_ts = time.time()
+                return _cfg
+        except Exception:
+            pass
     base = os.path.dirname(os.path.realpath(__file__))
     rutas = (
+        os.path.join(base, "_config", "pagos_config.json"),
         os.path.join(base, "pagos_config.json"),
         os.path.join(base, "..", "pagos_config.json"),
         os.path.join(os.getcwd(), "pagos_config.json"),
