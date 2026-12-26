@@ -1,7 +1,26 @@
 # KromoScore - Root dependencies (Vercel Serverless Functions)
+# ============================================================================
 # Las funciones de api/ solo usan firebase-admin y requests.
 # pandas, beautifulsoup4, lxml, google-genai, protobuf NO se usan en api/.
 # Están en backend/requirements.txt para GitHub Actions.
+# ============================================================================
+# IMPORTANTE:
+#   - firebase-admin ya incluye google-cloud-firestore, protobuf, grpcio,
+#     google-auth y typing-extensions como dependencias transitivas.
+#     No las pinees aquí o puedes romper la cadena de dependencias.
+#   - Si necesitas google-cloud-firestore explícito, decláralo en
+#     backend/requirements.txt (no aquí).
+#   - Vercel serverless usa Python 3.12 por defecto. Si Vercel cambia el
+#     default, añade en vercel.json:
+#       "functions": { "api/*.py": { "runtime": "python3.12" } }
+#   - Python 3.10+ es compatible (firebase-admin 6.5+ requiere 3.7+).
+# ============================================================================
+# Seguridad:
+#   - requests>=2.32.0 corrige CVE-2024-35195 y CVE-2024-47081.
+#   - urllib3>=2.0.0 es compatible con requests 2.32+.
+#   - certifi>=2024.0.0 asegura CA bundle actualizado para HTTPS.
+# ============================================================================
 firebase-admin>=6.5.0,<7.0.0
 requests>=2.32.0,<3.0.0
-google-cloud-firestore>=2.0.0,<3.0.0
+urllib3>=2.0.0,<3.0.0
+certifi>=2024.0.0,<2027.0.0
