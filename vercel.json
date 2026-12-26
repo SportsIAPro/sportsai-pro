@@ -1,9 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": ".",
+  "trailingSlash": false,
   "functions": {
     "api/*.py": {
-      "includeFiles": "{pagos_config.json,comun.py,api/pagos_config.json,api/comun.py}"
+      "runtime": "python3.12",
+      "maxDuration": 30,
+      "includeFiles": "{api/_config/pagos_config.json,api/comun.py}"
     }
   },
   "headers": [
@@ -20,7 +23,7 @@
         { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
     },
@@ -45,6 +48,26 @@
       ]
     },
     {
+      "source": "/api/admin.py",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/pagos_config.json",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/api/_config/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
       "source": "/img/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, s-maxage=3600, stale-while-revalidate=86400" }
@@ -64,6 +87,23 @@
     { "source": "/api/partido", "destination": "/api/partido.py" },
     { "source": "/api/vip_historial", "destination": "/api/vip_historial.py" },
     { "source": "/api/noticias", "destination": "/api/noticias.py" },
+
+    { "source": "/pagos_config.json", "destination": "/api/_block.py" },
+    { "source": "/api/_config/(.*)", "destination": "/api/_block.py" },
+    { "source": "/api/pagos_config.json", "destination": "/api/_block.py" },
+    { "source": "/api/_config/pagos_config.json", "destination": "/api/_block.py" },
+
+    { "source": "/api/sitemap.py", "destination": "/api/sitemap.py" },
+    { "source": "/api/partidos.py", "destination": "/api/partidos.py" },
+    { "source": "/api/vip.py", "destination": "/api/vip.py" },
+    { "source": "/api/pago.py", "destination": "/api/pago.py" },
+    { "source": "/api/admin.py", "destination": "/api/admin.py" },
+    { "source": "/api/telegram.py", "destination": "/api/telegram.py" },
+    { "source": "/api/whatsapp.py", "destination": "/api/whatsapp.py" },
+    { "source": "/api/vip_historial.py", "destination": "/api/vip_historial.py" },
+    { "source": "/api/noticias.py", "destination": "/api/noticias.py" },
+    { "source": "/api/partido.py", "destination": "/api/partido.py" },
+    { "source": "/favicon.ico", "destination": "/img/icon-512.png" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
