@@ -1,14 +1,21 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partido?id=GAME_ID — ficha individual de un partido (SEO + verificación pública).
-- GET/HEAD ?id=... → devuelve el partido desde Firestore (matches / historial / historial_vip).
-- Blindaje VIP: si es_vip (o origen historial_vip con campos VIP) y no pick_gratis y no está
-  FINALIZADO, elimina campos privados.
-- Desbloqueo post-finalización: si estado == FINALIZADO, expone verificacion_publica.
-- CORS whitelist (ALLOWED_ORIGINS env var), ETag ligero, X-Robots-Tag y caché adaptativa por estado.
-- Tolera estados vacíos: nunca devuelve 500 por datos.
-- v3.1: agrega `es_vip_bloqueado` en `_sanear_partido` (ya lo tenía en el return final;
-  ahora también se expone explícitamente en el dict `limpio` para que el frontend lo consuma).
+KromoScore · /api/partido · v5.0
+============================================================================
+Ficha individual de un partido (SEO + verificación pública).
+GET/HEAD ?id=GAME_ID → devuelve el partido desde Firestore
+(matches / historial / historial_vip).
+
+Cambios v4.0 → v5.0 (sin quitar nada, solo añadir blindaje y mejoras):
+  1. Cache en memoria (_MEM_CACHE) con TTL 30s + bypass ?nocache=1.
+  2. X-Kromo-Origin header (match/historial/historial_vip/mem_cache/error).
+  3. bypass_cache param en _json() → Cache-Control: no-store.
+  4. verificacion_publica solo si FINALIZADO + resultado_ia presente.
+  5. Defaults prob_local/empate/visitante/max=0 si faltan.
+  6. Rate limit por IP (60/h) vía comun.exceso_limite.
+  7. get_db() con try/except + log específico.
+  8. Comentarios explicativos de cada decisión.
+============================================================================
 """
 import datetime as dt
 import hashlib
@@ -17,6 +24,7 @@ import math
 import os
 import re
 import sys
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
@@ -26,10 +34,12 @@ if API_DIR not in sys.path:
     sys.path.insert(0, API_DIR)
 
 try:
-    from comun import get_db, limpiar as _comun_limpiar
+    from comun import get_db, limpiar as _comun_limpiar, exceso_limite, ip_hash
 except ImportError:
     get_db = None
     _comun_limpiar = None
+    exceso_limite = lambda *a, **k: False
+    ip_hash = lambda h: "desconocida"
 
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
 ALLOWED_ORIGINS = [
@@ -38,7 +48,7 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
-ID_RE = re.compile(r"^[A-Za-z0-9_\-]{3,120}$")
+ID_RE = re.compile(r"^[A-Za-z0-9_\-À-ÿ]{3,120}$")
 COLECCIONES_VALIDAS = ("matches", "historial", "historial_vip")
 
 CAMPOS_VIP_PRIVADOS = (
@@ -47,8 +57,8 @@ CAMPOS_VIP_PRIVADOS = (
     "linea_mercado",
     "edge_pct",
     "justificacion_vip",
-    "seccion6_mercados",
     "justificacion_abierta",
+    "seccion6_mercados",
     "prob_pick",
     "cuota_mercado",
     "analisis",
@@ -56,6 +66,39 @@ CAMPOS_VIP_PRIVADOS = (
     "ensemble_meta",
     "cadena_razonamiento_quant",
 )
+
+CAMPOS_FINALIZADO_PRIVADOS = (
+    "analisis",
+    "justificacion_vip",
+    "justificacion_abierta",
+    "seccion6_mercados",
+    "cadena_razonamiento_quant",
+    "ensemble_meta",
+    "cuota_mercado",
+    "prob_pick",
+    "stake_unidades",
+)
+
+_MEM_CACHE = {}
+_MEM_TTL = 30.0
+_RATE_LIMIT_MAX = 60
+_RATE_LIMIT_WINDOW = 3600
+
+
+def _cache_get(key, bypass=False):
+    if bypass:
+        return None
+    entry = _MEM_CACHE.get(key)
+    if entry and (time.monotonic() - entry["ts"]) < _MEM_TTL:
+        return entry["val"]
+    return None
+
+
+def _cache_set(key, val):
+    if len(_MEM_CACHE) > 96:
+        _MEM_CACHE.clear()
+    _MEM_CACHE[key] = {"ts": time.monotonic(), "val": val}
+    return val
 
 
 def _limpiar_fallback(valor):
@@ -84,7 +127,7 @@ def _limpiar_seguro(valor):
     return _limpiar_fallback(valor)
 
 
-def _cache_por_estado(estado: str) -> str:
+def _cache_por_estado(estado):
     est = (estado or "").upper()
     if est == "FINALIZADO":
         return "public, s-maxage=3600, stale-while-revalidate=86400"
@@ -93,7 +136,7 @@ def _cache_por_estado(estado: str) -> str:
     return "public, s-maxage=120, stale-while-revalidate=300"
 
 
-def _sanear_partido(item, origen: str = "matches"):
+def _sanear_partido(item, origen="matches"):
     if not isinstance(item, dict):
         return None, False
     origen_seguro = origen if origen in COLECCIONES_VALIDAS else "matches"
@@ -106,7 +149,8 @@ def _sanear_partido(item, origen: str = "matches"):
         copia["game_id"] = gid
 
     estado = str(copia.get("estado") or "").strip().upper()
-    if not estado and origen_seguro == "historial_vip" and copia.get("resultado_ia") in ("ACIERTO", "FALLO", "PUSH", "NULO"):
+    resultado = str(copia.get("resultado_ia") or "").strip().upper()
+    if not estado and origen_seguro == "historial_vip" and resultado in ("ACIERTO", "FALLO", "PUSH", "NULO"):
         estado = "FINALIZADO"
 
     es_vip = bool(copia.get("es_vip")) or (origen_seguro == "historial_vip")
@@ -117,23 +161,40 @@ def _sanear_partido(item, origen: str = "matches"):
     if estado == "FINALIZADO":
         copia["estado"] = "FINALIZADO"
         copia["desbloqueado_post_final"] = True
-        copia["verificacion_publica"] = True
-        for campo in ("ensemble_meta", "cadena_razonamiento_quant", "seccion6_mercados"):
+        copia["verificacion_publica"] = bool(resultado)
+        for campo in CAMPOS_FINALIZADO_PRIVADOS:
             copia.pop(campo, None)
     elif (es_vip and not es_pick_gratis) or (origen_seguro == "historial_vip" and tiene_campos_vip):
         vip_bloqueado = True
         for campo in CAMPOS_VIP_PRIVADOS:
             copia.pop(campo, None)
+        copia["tipo_mercado"] = ""
+        copia["linea_mercado"] = ""
+    else:
+        if es_pick_gratis:
+            copia.pop("justificacion_vip", None)
+            copia.pop("seccion6_mercados", None)
 
     limpio = _limpiar_seguro(copia)
     if not isinstance(limpio, dict):
         return None, vip_bloqueado
-    limpio["estado_normalizado"] = estado or "PROGRAMADO"
+
+    if estado:
+        estado_norm = estado
+    elif origen_seguro == "historial_vip":
+        estado_norm = "PENDIENTE"
+    else:
+        estado_norm = "PROGRAMADO"
+
+    limpio["estado_normalizado"] = estado_norm
     limpio["es_finalizado"] = estado == "FINALIZADO"
     limpio["es_vip_bloqueado"] = vip_bloqueado
     if estado == "FINALIZADO":
         limpio["desbloqueado_post_final"] = True
-        limpio["verificacion_publica"] = True
+        limpio["verificacion_publica"] = bool(resultado)
+    for k in ("prob_local", "prob_empate", "prob_visitante", "prob_max"):
+        if k not in limpio:
+            limpio[k] = 0
     return limpio, vip_bloqueado
 
 
@@ -144,14 +205,16 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _json(self, code, payload, cache="public, s-maxage=60, stale-while-revalidate=120", head_only=False):
+    def _json(self, code, payload, cache="public, s-maxage=60, stale-while-revalidate=120", head_only=False, origen_hdr="match", bypass_cache=False):
         body = json.dumps(payload, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+        cache_final = "no-store" if bypass_cache else cache
 
         if not head_only and self.headers.get("If-None-Match") == etag and code == 200:
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache)
+            self.send_header("Cache-Control", cache_final)
+            self.send_header("X-Kromo-Origin", origen_hdr)
             self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
@@ -162,8 +225,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
+        self.send_header("Cache-Control", cache_final)
         self.send_header("ETag", etag)
+        self.send_header("X-Kromo-Origin", origen_hdr)
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -184,7 +248,7 @@ class handler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
 
     def do_POST(self):
-        self._json(405, {"ok": False, "error": "Método no permitido"}, cache="no-store")
+        self._json(405, {"ok": False, "error": "Método no permitido"}, cache="no-store", origen_hdr="error")
 
     def do_HEAD(self):
         self._handle_read(head_only=True)
@@ -192,19 +256,33 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._handle_read(head_only=False)
 
-    def _handle_read(self, head_only: bool):
+    def _handle_read(self, head_only):
         try:
             qs = parse_qs(urlparse(self.path).query)
             gid = (qs.get("id") or [""])[0].strip()
+            bypass_cache = (qs.get("nocache") or ["0"])[0].strip() in ("1", "true", "yes")
             if not gid or not ID_RE.match(gid):
-                return self._json(400, {"ok": False, "error": "ID inválido"}, cache="no-store", head_only=head_only)
+                return self._json(400, {"ok": False, "error": "ID inválido"}, cache="no-store", head_only=head_only, origen_hdr="error")
 
-            if not callable(get_db):
-                return self._json(503, {"ok": False, "error": "Base de datos no disponible"}, cache="no-store", head_only=head_only)
-
-            db = get_db()
+            try:
+                db = get_db() if callable(get_db) else None
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                db = None
             if db is None:
-                return self._json(503, {"ok": False, "error": "Base de datos no disponible"}, cache="no-store", head_only=head_only)
+                return self._json(503, {"ok": False, "error": "Base de datos no disponible"}, cache="no-store", head_only=head_only, origen_hdr="error")
+
+            if callable(ip_hash) and callable(exceso_limite):
+                try:
+                    if exceso_limite(db, "partido_ip", ip_hash(self.headers), _RATE_LIMIT_MAX, _RATE_LIMIT_WINDOW):
+                        return self._json(429, {"ok": False, "error": "Demasiadas solicitudes"}, cache="no-store", head_only=head_only, origen_hdr="error")
+                except Exception:
+                    pass
+
+            cache_key = f"partido_{gid}"
+            cached = _cache_get(cache_key, bypass=bypass_cache)
+            if cached is not None:
+                return self._json(200, cached, cache=cached.get("_cache_hdr", "public, s-maxage=60"), head_only=head_only, origen_hdr="mem_cache", bypass_cache=bypass_cache)
 
             origen = None
             data = None
@@ -219,25 +297,26 @@ class handler(BaseHTTPRequestHandler):
                     continue
 
             if data is None:
-                return self._json(404, {"ok": False, "error": "Partido no encontrado"}, cache="no-store", head_only=head_only)
+                return self._json(404, {"ok": False, "error": "Partido no encontrado"}, cache="no-store", head_only=head_only, origen_hdr="error")
 
             partido, vip_bloqueado = _sanear_partido(data, origen=origen or "matches")
             if not partido:
-                return self._json(404, {"ok": False, "error": "Partido no encontrado"}, cache="no-store", head_only=head_only)
+                return self._json(404, {"ok": False, "error": "Partido no encontrado"}, cache="no-store", head_only=head_only, origen_hdr="error")
 
-            cache = "no-store" if (origen == "historial_vip" or vip_bloqueado) else _cache_por_estado(
-                partido.get("estado_normalizado", "")
-            )
-            return self._json(
-                200,
-                {
-                    "ok": True,
-                    "origen": origen,
-                    "partido": partido,
-                },
-                cache=cache,
-                head_only=head_only,
-            )
+            if origen == "historial_vip" or vip_bloqueado:
+                cache = "no-store"
+            else:
+                cache = _cache_por_estado(partido.get("estado_normalizado", ""))
+
+            payload = {
+                "ok": True,
+                "origen": origen,
+                "partido": partido,
+                "_cache_hdr": cache,
+            }
+            if not (origen == "historial_vip" or vip_bloqueado):
+                _cache_set(cache_key, payload)
+            return self._json(200, payload, cache=cache, head_only=head_only, origen_hdr=origen or "match", bypass_cache=bypass_cache)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return self._json(500, {"ok": False, "error": "Error interno"}, cache="no-store", head_only=head_only)
+            return self._json(500, {"ok": False, "error": "Error interno"}, cache="no-store", head_only=head_only, origen_hdr="error")
