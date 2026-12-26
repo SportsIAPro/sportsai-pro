@@ -1,68 +1,116 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // ===== Públicas (lectura abierta) =====
+
+    // ============================================================
+    // 📖 PÚBLICAS (lectura restringida)
+    // ============================================================
+    // NOTA IMPORTANTE:
+    //   - El frontend (index.html) NO lee Firestore directamente.
+    //     Todo pasa por /api/partidos, /api/vip, /api/vip_historial, etc.
+    //     usando Admin SDK (firebase-admin), que BYPASSA estas reglas.
+    //   - Las reglas de abajo son DEFENSA EN PROFUNDIDAD por si algún
+    //     cliente (SDK JS en navegador) intenta leer directo.
+    //   - Si un cliente lee `matches` o `snapshots` con SDK JS, DEBE
+    //     incluir `where('fecha', '>=', '2026-12-01')` en la query
+    //     (Firestore rechaza queries sin filtro que coincida).
+    //   - Si quieres blindar más, cambia `allow read` a `false` en
+    //     `matches` y `snapshots` (el backend sigue funcionando).
+
     match /matches/{doc} {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /snapshots/{doc} {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /snapshots/tendencia_7d {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /historial_vip/{doc} {
-      allow read: if true;
+      allow read: if resource.data.fecha >= '2026-12-01'
+                  && resource.data.fecha <= '2027-12-31';
       allow write: if false;
     }
 
-    // ===== Privadas (solo Admin SDK bypassa reglas) =====
+    match /snapshots/{doc} {
+      allow read: if doc.id == 'tendencia_7d'
+                  || (resource.data.fecha >= '2026-12-01'
+                      && resource.data.fecha <= '2027-12-31');
+      allow write: if false;
+    }
+
+    // ⚠️ CRÍTICO: historial_vip contiene picks VIP desbloqueados
+    //    (pick_recomendado, edge_pct, justificacion_vip, etc.).
+    //    Si lo dejas público, cualquiera puede leerlo con F12 → Console
+    //    usando firebase.firestore().collection('historial_vip').get()
+    //    y obtener todos los picks gratis, anulando tu monetización VIP.
+    //    El frontend lo lee vía GET /api/vip_historial (Admin SDK).
+    match /historial_vip/{doc} {
+      allow read: if false;
+      allow write: if false;
+    }
+
+    // ============================================================
+    // 🔒 PRIVADAS (solo Admin SDK bypassa reglas)
+    // ============================================================
+    // Escritas por main.py (backend) y leídas por endpoints /api/*
+    // con firebase-admin. Ningún cliente SDK puede leer ni escribir.
+
     match /parlays_vip/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /matches_vip/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /pagos_pendientes/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /calibracion/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /lecciones_liga/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /suscriptores_vip/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /rate_limit/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /historial/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /referencias_usadas/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /txids_usados/{doc} {
       allow read: if false;
       allow write: if false;
     }
+
     match /wa_procesados/{doc} {
       allow read: if false;
       allow write: if false;
+    }
+
+    // ============================================================
+    // 🚫 CATCH-ALL: cualquier colección no declarada = DENEGADA
+    // ============================================================
+    // Si añades una colección nueva y olvidas declarar regla,
+    // queda denegada por defecto. Defensa en profundidad.
+    match /{document=**} {
+      allow read: if false;
+      allow write: if false;
+      allow list: if false;
     }
   }
 }
