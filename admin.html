@@ -6,6 +6,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#090D16">
 <meta name="description" content="Panel de administración de KromoScore">
+<meta http-equiv="X-Content-Type-Options" content="nosniff">
+<meta http-equiv="Referrer-Policy" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'">
 <title>KromoScore · Panel Admin</title>
 <link rel="icon" type="image/png" href="/img/icon-512.png">
 <link rel="apple-touch-icon" href="/img/icon-512.png">
@@ -16,97 +19,197 @@
 body{font-family:'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);padding:16px}
 h1{color:var(--gold);margin-bottom:12px;font-size:1.3em}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
-button{background:var(--card);color:var(--text);border:1px solid var(--border);padding:8px 13px;border-radius:8px;cursor:pointer;font-weight:700}
+button{background:var(--card);color:var(--text);border:1px solid var(--border);padding:8px 13px;border-radius:8px;cursor:pointer;font-weight:700;transition:opacity .15s}
+button:hover:not(:disabled){opacity:.88}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.gold{background:var(--gold);color:#000;border-color:var(--gold)}
 button.green{background:var(--green);color:#000;border-color:var(--green)}
 button.red{background:var(--red);color:#fff;border-color:var(--red)}
 button.sm{padding:4px 8px;font-size:.78em}
-input{background:var(--card);border:1px solid var(--border);color:#fff;padding:9px;border-radius:8px}
-.tw{overflow-x:auto}
+input{background:var(--card);border:1px solid var(--border);color:#fff;padding:9px;border-radius:8px;font-family:inherit;font-size:1em}
+input:focus{outline:2px solid var(--gold);outline-offset:1px}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
 table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);min-width:640px}
 th,td{padding:8px 10px;font-size:.84em;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
-th{color:var(--gold);background:#182338}
-.tag{padding:2px 8px;border-radius:6px;font-weight:800;font-size:.75em}
+th{color:var(--gold);background:#182338;position:sticky;top:0;z-index:1}
+.tag{padding:2px 8px;border-radius:6px;font-weight:800;font-size:.75em;display:inline-block}
 .PENDIENTE{background:#FBBF24;color:#000}
 .APROBADO{background:var(--green);color:#000}
 .RECHAZADO{background:var(--red);color:#fff}
 img.cap{max-width:240px;max-height:180px;border-radius:8px;border:1px solid var(--gold);display:block;margin-top:6px;cursor:zoom-in}
-.hidden{display:none}
+.hidden{display:none!important}
 #login{max-width:400px;margin:60px auto;background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:24px;text-align:center}
 .muted{color:var(--muted);font-size:.82em}
-code{color:var(--gold)}
+code{color:var(--gold);font-family:'Courier New',monospace;background:rgba(245,184,0,.08);padding:1px 5px;border-radius:4px}
 .box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:12px}
+.loading{opacity:.6;pointer-events:none;position:relative}
+.loading::after{content:"⏳";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:28px;animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--gold);color:var(--text);padding:10px 18px;border-radius:10px;font-size:.88em;font-weight:700;z-index:9999;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:92vw;text-align:center;animation:slideUp .25s ease}
+.toast.ok{border-color:var(--green)}
+.toast.err{border-color:var(--red)}
+@keyframes slideUp{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
+.reload-warn{background:#FBBF24;color:#000;padding:6px 10px;border-radius:6px;font-size:.78em;font-weight:700;margin-left:8px;display:none}
 </style>
 </head>
 <body>
 <div id="login">
   <h1>🔐 Panel Admin</h1>
-  <p class="muted" style="margin-bottom:10px">Ingresa tu ADMIN_KEY (no se guarda: si recargas, la pides de nuevo)</p>
-  <input id="key" type="password" style="width:100%;margin-bottom:10px" autocomplete="off">
+  <p class="muted" style="margin-bottom:10px">Ingresa tu ADMIN_KEY. Por seguridad, no se guarda en disco: si recargas, la pides de nuevo.</p>
+  <input id="key" type="password" style="width:100%;margin-bottom:10px" autocomplete="off" spellcheck="false" autocapitalize="off">
   <button class="gold" style="width:100%" id="go">Entrar</button>
 </div>
+
 <div id="app" class="hidden">
-  <h1>⚡ KromoScore · Administración</h1>
+  <h1>⚡ KromoScore · Administración <span class="reload-warn" id="reloadWarn">⚠️ Sesión activa · no cierres esta pestaña</span></h1>
   <div class="bar">
     <button class="gold" id="tPagos">💰 Pagos</button>
     <button id="tPend">⏳ Solo pendientes</button>
     <button id="tClaves">👑 Claves VIP</button>
     <button id="tNueva">➕ Crear clave</button>
+    <button id="tRefresh" title="Recargar datos">🔄</button>
     <button id="tOut">🚪 Salir</button>
     <span class="muted" id="stats"></span>
   </div>
-  <div id="vPagos" class="tw"><table><thead><tr><th>Fecha</th><th>Método</th><th>Referencia</th><th>Cliente</th><th>Estado</th><th>Comprobante</th><th>Acciones</th></tr></thead><tbody id="bPagos"></tbody></table></div>
-  <div id="vClaves" class="tw hidden"><table><thead><tr><th>Clave</th><th>Activa</th><th>Vence</th><th>Email</th><th>Origen</th><th></th></tr></thead><tbody id="bClaves"></tbody></table></div>
+  <div id="vPagos" class="tw">
+    <table>
+      <thead><tr><th>Fecha</th><th>Método</th><th>Referencia</th><th>Cliente</th><th>Estado</th><th>Comprobante</th><th>Acciones</th></tr></thead>
+      <tbody id="bPagos"></tbody>
+    </table>
+  </div>
+  <div id="vClaves" class="tw hidden">
+    <table>
+      <thead><tr><th>Clave</th><th>Activa</th><th>Vence</th><th>Email</th><th>Origen</th><th></th></tr></thead>
+      <tbody id="bClaves"></tbody>
+    </table>
+  </div>
   <div id="vNueva" class="box hidden">
     <p class="muted" style="margin-bottom:8px">Crear una clave VIP manual</p>
-    <input id="nDias" type="number" min="1" max="365" value="30" style="width:90px">
-    <input id="nMail" placeholder="correo del cliente (opcional)" style="width:240px;max-width:100%">
+    <input id="nDias" type="number" min="1" max="365" value="30" style="width:90px" aria-label="Días de VIP">
+    <input id="nMail" placeholder="correo del cliente (opcional)" style="width:240px;max-width:100%" aria-label="Email del cliente">
     <button class="green" id="nGo">Crear</button>
     <div id="nOut" style="margin-top:10px"></div>
   </div>
 </div>
+
 <script>
 (function () {
 "use strict";
 var KEY = "";
 var SOLO_PENDIENTES = false;
+var REQ_TIMEOUT_MS = 15000;
 var $ = function (s) { return document.querySelector(s); };
+
+function toast(msg, tipo) {
+  var existing = document.querySelector(".toast");
+  if (existing) existing.remove();
+  var el = document.createElement("div");
+  el.className = "toast " + (tipo || "");
+  el.textContent = String(msg || "");
+  document.body.appendChild(el);
+  setTimeout(function () { if (el.parentNode) el.remove(); }, 3200);
+}
+
 function call(accion, extra) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, REQ_TIMEOUT_MS);
   return fetch("/api/admin", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Admin-Key": KEY },
-    body: JSON.stringify(Object.assign({ accion: accion }, extra || {}))
+    body: JSON.stringify(Object.assign({ accion: accion }, extra || {})),
+    signal: controller.signal
   })
-    .then(function (r) { return r.json().catch(function () { return { ok: false, error: "Respuesta inválida del servidor" }; }); })
-    .catch(function () { return { ok: false, error: "Error de red" }; });
+    .then(function (r) {
+      clearTimeout(timer);
+      if (r.status === 401 || r.status === 403) {
+        return { ok: false, error: "Sesión expirada o clave inválida. Vuelve a entrar.", _unauth: true };
+      }
+      if (r.status === 429) {
+        return { ok: false, error: "Demasiadas peticiones. Espera 1 minuto.", _rate: true };
+      }
+      return r.json().catch(function () { return { ok: false, error: "Respuesta inválida del servidor" }; });
+    })
+    .catch(function (e) {
+      clearTimeout(timer);
+      if (e && e.name === "AbortError") {
+        return { ok: false, error: "Timeout: el servidor tardó más de " + (REQ_TIMEOUT_MS / 1000) + "s" };
+      }
+      return { ok: false, error: "Error de red" };
+    });
 }
-function td(tr, txt, cls) { var c = document.createElement("td"); if (txt != null) c.textContent = txt; if (cls) c.className = cls; tr.appendChild(c); return c; }
-function btn(txt, cls, fn) { var b = document.createElement("button"); b.textContent = txt; if (cls) b.className = cls; b.onclick = fn; return b; }
+
+function handleAuthError(j) {
+  if (j && j._unauth) {
+    KEY = "";
+    $("#app").classList.add("hidden");
+    $("#login").classList.remove("hidden");
+    toast(j.error || "Sesión expirada", "err");
+    return true;
+  }
+  return false;
+}
+
+function td(tr, txt, cls) {
+  var c = document.createElement("td");
+  if (txt != null) c.textContent = txt;
+  if (cls) c.className = cls;
+  tr.appendChild(c);
+  return c;
+}
+
+function btn(txt, cls, fn) {
+  var b = document.createElement("button");
+  b.textContent = txt;
+  if (cls) b.className = cls;
+  b.type = "button";
+  b.onclick = fn;
+  return b;
+}
+
 function btnCopiar(clave) {
   return btn("📋", "sm", function () {
-    if (navigator.clipboard) navigator.clipboard.writeText(clave);
-    this.textContent = "✅";
     var self = this;
-    setTimeout(function () { self.textContent = "📋"; }, 1200);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(clave).then(function () {
+        self.textContent = "✅";
+        setTimeout(function () { self.textContent = "📋"; }, 1200);
+      }).catch(function () {
+        toast("No se pudo copiar. Copia manualmente: " + clave, "err");
+      });
+    } else {
+      toast("Portapapeles no disponible. Copia manualmente: " + clave, "err");
+    }
   });
 }
+
 function vista(v) {
   ["vPagos", "vClaves", "vNueva"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); });
   document.getElementById(v).classList.remove("hidden");
 }
 
+function setLoading(sel, on) {
+  var el = $(sel);
+  if (el) el.classList.toggle("loading", !!on);
+}
+
 function entrar() {
   KEY = $("#key").value.trim();
-  if (!KEY) return;
+  if (!KEY) { toast("Ingresa tu ADMIN_KEY", "err"); return; }
   var bGo = $("#go");
   bGo.disabled = true;
+  bGo.textContent = "⏳ Verificando...";
   call("ping").then(function (j) {
     bGo.disabled = false;
-    if (!j.ok) { KEY = ""; alert("❌ " + (j.error || "Clave incorrecta")); return; }
+    bGo.textContent = "Entrar";
+    if (!j.ok) {
+      KEY = "";
+      toast("❌ " + (j.error || "Clave incorrecta"), "err");
+      return;
+    }
     $("#login").classList.add("hidden");
     $("#app").classList.remove("hidden");
     $("#key").value = "";
+    $("#reloadWarn").style.display = "inline-block";
     pagos(false);
   });
 }
@@ -114,14 +217,27 @@ function entrar() {
 function pagos(soloPend) {
   if (typeof soloPend === "boolean") SOLO_PENDIENTES = soloPend;
   vista("vPagos");
+  setLoading("#vPagos", true);
   call("listar").then(function (j) {
-    if (!j.ok) return alert(j.error || "Error");
-    var pendientes = j.pagos.filter(function (p) { return p.estado === "PENDIENTE"; });
-    $("#stats").textContent = j.pagos.length + " pagos · " + pendientes.length + " pendientes";
-    var lista = SOLO_PENDIENTES ? pendientes : j.pagos;
+    setLoading("#vPagos", false);
+    if (handleAuthError(j)) return;
+    if (!j.ok) { toast("❌ " + (j.error || "Error"), "err"); return; }
+    var pagos_arr = Array.isArray(j.pagos) ? j.pagos : [];
+    var pendientes = pagos_arr.filter(function (p) { return p && p.estado === "PENDIENTE"; });
+    $("#stats").textContent = pagos_arr.length + " pagos · " + pendientes.length + " pendientes";
+    var lista = SOLO_PENDIENTES ? pendientes : pagos_arr;
     var body = $("#bPagos");
     body.textContent = "";
+    if (!lista.length) {
+      var trEmpty = document.createElement("tr");
+      var tdEmpty = td(trEmpty, SOLO_PENDIENTES ? "No hay pagos pendientes." : "No hay pagos todavía.", "muted");
+      tdEmpty.colSpan = 7;
+      tdEmpty.style.textAlign = "center";
+      body.appendChild(trEmpty);
+      return;
+    }
     lista.forEach(function (p) {
+      if (!p || typeof p !== "object") return;
       var tr = document.createElement("tr");
       td(tr, String(p.fecha || "").slice(0, 16).replace("T", " "));
       td(tr, String(p.metodo || "") + (p.monto_usdt ? " ($" + p.monto_usdt + ")" : ""));
@@ -154,28 +270,41 @@ function pagos(soloPend) {
         cp.appendChild(btn("🖼 Ver", "sm", function () {
           this.disabled = true;
           call("capture", { id: p.id }).then(function (r) {
+            if (handleAuthError(r)) return;
             holder.textContent = "";
             var src = r && typeof r.capture === "string" ? r.capture.trim() : "";
-            if (r.ok && (src.indexOf("data:image/") === 0 || src.indexOf("https://") === 0)) {
+            var safeData = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(src);
+            var safeHttp = /^https:\/\//i.test(src);
+            if (r.ok && (safeData || safeHttp)) {
               var im = document.createElement("img");
               im.className = "cap";
               im.src = src;
               im.alt = "Comprobante";
-              im.onclick = function () { window.open(src, "_blank", "noopener"); };
+              im.onclick = function () { window.open(src, "_blank", "noopener,noreferrer"); };
               holder.appendChild(im);
-            } else holder.textContent = "sin comprobante válido";
+            } else {
+              holder.textContent = "sin comprobante válido";
+            }
           });
         }));
         cp.appendChild(holder);
-      } else cp.textContent = "—";
+      } else {
+        cp.textContent = "—";
+      }
       var ac = td(tr);
       if (p.estado === "PENDIENTE") {
         ac.appendChild(btn("✅", "green sm", function () {
           if (!confirm("¿Aprobar este pago y emitir clave VIP?")) return;
           this.disabled = true;
           call("aprobar", { id: p.id }).then(function (r) {
-            if (r.ok) { alert("✅ Aprobado. Clave: " + (r.clave || "N/A")); pagos(); }
-            else alert("❌ " + (r.error || "Error"));
+            if (handleAuthError(r)) return;
+            if (r.ok) {
+              toast("✅ Aprobado. Clave: " + (r.clave || "N/A"), "ok");
+              pagos();
+            } else {
+              toast("❌ " + (r.error || "Error"), "err");
+              this.disabled = false;
+            }
           });
         }));
         ac.appendChild(document.createTextNode(" "));
@@ -184,8 +313,14 @@ function pagos(soloPend) {
           if (mo === null) return;
           this.disabled = true;
           call("rechazar", { id: p.id, motivo: mo }).then(function (r) {
-            if (r.ok) pagos();
-            else alert("❌ " + (r.error || "Error"));
+            if (handleAuthError(r)) return;
+            if (r.ok) {
+              toast("Rechazado", "ok");
+              pagos();
+            } else {
+              toast("❌ " + (r.error || "Error"), "err");
+              this.disabled = false;
+            }
           });
         }));
       } else if (p.clave) {
@@ -194,7 +329,9 @@ function pagos(soloPend) {
         ac.appendChild(k);
         ac.appendChild(document.createTextNode(" "));
         ac.appendChild(btnCopiar(p.clave));
-      } else ac.textContent = p.motivo || "";
+      } else {
+        ac.textContent = p.motivo || "";
+      }
       body.appendChild(tr);
     });
   });
@@ -202,11 +339,24 @@ function pagos(soloPend) {
 
 function claves() {
   vista("vClaves");
+  setLoading("#vClaves", true);
   call("claves").then(function (j) {
-    if (!j.ok) return alert(j.error || "Error");
+    setLoading("#vClaves", false);
+    if (handleAuthError(j)) return;
+    if (!j.ok) { toast("❌ " + (j.error || "Error"), "err"); return; }
+    var claves_arr = Array.isArray(j.claves) ? j.claves : [];
     var body = $("#bClaves");
     body.textContent = "";
-    j.claves.forEach(function (c) {
+    if (!claves_arr.length) {
+      var trEmpty = document.createElement("tr");
+      var tdEmpty = td(trEmpty, "No hay claves VIP todavía.", "muted");
+      tdEmpty.colSpan = 6;
+      tdEmpty.style.textAlign = "center";
+      body.appendChild(trEmpty);
+      return;
+    }
+    claves_arr.forEach(function (c) {
+      if (!c || typeof c !== "object") return;
       var tr = document.createElement("tr");
       var k = td(tr);
       var cd = document.createElement("code");
@@ -219,13 +369,21 @@ function claves() {
       td(tr, c.email || "");
       td(tr, c.origen || "");
       var a = td(tr);
-      if (c.activo) a.appendChild(btn("Desactivar", "red sm", function () {
-        if (!confirm("¿Desactivar " + c.clave + "?")) return;
-        call("desactivar", { clave: c.clave }).then(function (r) {
-          if (r.ok) claves();
-          else alert("❌ " + (r.error || "Error"));
-        });
-      }));
+      if (c.activo) {
+        a.appendChild(btn("Desactivar", "red sm", function () {
+          if (!confirm("¿Desactivar " + c.clave + "?")) return;
+          this.disabled = true;
+          call("desactivar", { clave: c.clave }).then(function (r) {
+            if (handleAuthError(r)) return;
+            if (r.ok) {
+              toast("Desactivada", "ok");
+              claves();
+            } else {
+              toast("❌ " + (r.error || "Error"), "err");
+            }
+          });
+        }));
+      }
       body.appendChild(tr);
     });
   });
@@ -237,15 +395,29 @@ $("#tPagos").onclick = function () { pagos(false); };
 $("#tPend").onclick = function () { pagos(true); };
 $("#tClaves").onclick = claves;
 $("#tNueva").onclick = function () { vista("vNueva"); };
+$("#tRefresh").onclick = function () {
+  var activo = ["vPagos", "vClaves", "vNueva"].filter(function (i) {
+    return !document.getElementById(i).classList.contains("hidden");
+  })[0];
+  if (activo === "vPagos") pagos(SOLO_PENDIENTES);
+  else if (activo === "vClaves") claves();
+};
 $("#tOut").onclick = function () { KEY = ""; location.reload(); };
+
 $("#nGo").onclick = function () {
+  var diasRaw = parseInt($("#nDias").value, 10);
+  var dias = isNaN(diasRaw) ? 30 : Math.max(1, Math.min(365, diasRaw));
+  $("#nDias").value = dias;
   var b = $("#nGo");
   b.disabled = true;
+  b.textContent = "⏳";
   call("crear_clave", {
-    dias: parseInt($("#nDias").value, 10) || 30,
+    dias: dias,
     email: $("#nMail").value.trim() || "sin-email"
   }).then(function (r) {
     b.disabled = false;
+    b.textContent = "Crear";
+    if (handleAuthError(r)) return;
     var out = $("#nOut");
     out.textContent = "";
     if (r.ok) {
@@ -255,11 +427,20 @@ $("#nGo").onclick = function () {
       out.appendChild(cd);
       out.appendChild(document.createTextNode(" · vence " + (r.vence || "N/A") + " "));
       out.appendChild(btnCopiar(r.clave || ""));
+      toast("Clave creada", "ok");
     } else {
       out.textContent = "❌ " + (r.error || "Error");
+      toast("❌ " + (r.error || "Error"), "err");
     }
   });
 };
+
+window.addEventListener("beforeunload", function (e) {
+  if (KEY) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 })();
 </script>
 </body>
