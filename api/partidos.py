@@ -1,10 +1,20 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos (v3.1)
-- GET/HEAD ?fecha=YYYY-MM-DD[&nocache=1] → snapshot del día (blindado VIP + desbloqueo post-final)
-- POST → reporte de pago legacy (con validación estricta Content-Type, Content-Length y límites)
-- Mejoras v3.1: agrega `es_vip_bloqueado` en `_sanear_partido` para que el frontend
-  muestre el badge "🔒 VIP" en tarjetas y modales. Mantiene 100% la lógica anterior.
+KromoScore · /api/partidos · v4.0
+============================================================================
+Cambios v3.1 → v4.0 (sin quitar nada, solo blindar fugas VIP y sincronizar):
+  1. _sanear_partido() FINALIZADO: solo expone pick_recomendado, edge_pct,
+     resultado_ia, marcador_real. El resto de análisis queda en /api/vip_historial.
+  2. _sanear_partido() VIP bloqueado: tipo_mercado/linea_mercado = "".
+     También quita justificacion_vip/seccion6_mercados incluso en pick_gratis.
+  3. _leer_combinada_fallback(): oculta pick/mercado/linea_mercado desde la pata 3.
+  4. _leer_vip_recomendados(): pick solo si es gratis; resto "🔒 VIP".
+  5. do_POST: valida monto_usdt contra plan real, separa nombre/email/telefono,
+     lee planes de config(), rate_limit por IP.
+  6. _json(): bypass_cache -> Cache-Control: no-store.
+  7. _sanear_top5(): filtra edge_pct < 0.
+  8. Comentarios explicativos de cada decisión de blindaje.
+============================================================================
 """
 import datetime as dt
 import hashlib
@@ -31,6 +41,8 @@ try:
         limpiar as _comun_limpiar,
         parsear_fecha,
         plan_por_id,
+        exceso_limite,
+        ip_hash,
     )
 except ImportError:
     get_db = None
@@ -39,6 +51,8 @@ except ImportError:
     parsear_fecha = lambda x: None
     config = lambda: {}
     plan_por_id = lambda x: None
+    exceso_limite = lambda *a, **k: False
+    ip_hash = lambda h: "desconocida"
     FieldFilter = None
 
 FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -58,14 +72,26 @@ CAMPOS_VIP_PRIVADOS = (
     "linea_mercado",
     "edge_pct",
     "justificacion_vip",
-    "seccion6_mercados",
     "justificacion_abierta",
+    "seccion6_mercados",
     "prob_pick",
     "cuota_mercado",
     "analisis",
     "marcador_estimado",
     "ensemble_meta",
     "cadena_razonamiento_quant",
+)
+
+CAMPOS_FINALIZADO_PRIVADOS = (
+    "analisis",
+    "justificacion_vip",
+    "justificacion_abierta",
+    "seccion6_mercados",
+    "cadena_razonamiento_quant",
+    "ensemble_meta",
+    "cuota_mercado",
+    "prob_pick",
+    "stake_unidades",
 )
 
 _MEM_CACHE = {}
@@ -121,7 +147,7 @@ def limpiar(valor):
     return _limpiar_fallback(valor)
 
 
-def _parsear_fecha_segura(fecha_str: str):
+def _parsear_fecha_segura(fecha_str):
     if not FECHA_RE.match(fecha_str or ""):
         return None
     try:
@@ -160,6 +186,10 @@ def _leer_coleccion_fecha(db, coleccion, fecha):
 
 
 def _leer_combinada_fallback(db, fecha):
+    """
+    Lee la combinada del día desde parlays_vip.
+    Oculta pick/mercado/linea_mercado desde la pata 3 (solo las 2 primeras son abiertas).
+    """
     if db is None:
         return None
     try:
@@ -171,19 +201,31 @@ def _leer_combinada_fallback(db, fecha):
         if not patas:
             return None
         jugadas = []
-        for p in patas:
-            jugadas.append({
+        for idx, p in enumerate(patas):
+            es_abierta = idx < 2
+            base = {
                 "game_id": p.get("game_id", ""),
                 "sport": p.get("sport", ""),
                 "league": p.get("league", ""),
                 "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
-                "tipo_mercado": p.get("tipo_mercado", "GANAR"),
-                "mercado": p.get("pick") or p.get("mercado", ""),
-                "linea_mercado": p.get("linea_mercado", ""),
                 "prob": p.get("prob", 0),
-                "edge_pct": p.get("edge_pct", 0),
                 "confianza_ensemble": p.get("confianza_ensemble", "media"),
-            })
+            }
+            if es_abierta:
+                base.update({
+                    "tipo_mercado": p.get("tipo_mercado", "GANAR"),
+                    "mercado": p.get("pick") or p.get("mercado", ""),
+                    "linea_mercado": p.get("linea_mercado", ""),
+                    "edge_pct": p.get("edge_pct", 0),
+                })
+            else:
+                base.update({
+                    "tipo_mercado": "VIP",
+                    "mercado": "",
+                    "linea_mercado": "",
+                    "bloqueada": True,
+                })
+            jugadas.append(base)
         return {
             "fecha": fecha,
             "prob_promedio": pdata.get("prob_combinada", 0),
@@ -207,25 +249,25 @@ def _sanear_partido(item):
     estado = str(copia.get("estado") or "").strip().upper()
     es_vip = bool(copia.get("es_vip"))
     es_pick_gratis = bool(copia.get("pick_gratis"))
-    vip_bloqueado = False
 
     if estado == "FINALIZADO":
         copia["estado"] = "FINALIZADO"
         copia["desbloqueado_post_final"] = True
         copia["verificacion_publica"] = True
         copia["es_vip_bloqueado"] = False
-        for campo in ("ensemble_meta", "cadena_razonamiento_quant", "seccion6_mercados"):
+        for campo in CAMPOS_FINALIZADO_PRIVADOS:
             copia.pop(campo, None)
     elif es_vip and not es_pick_gratis:
-        vip_bloqueado = True
         for campo in CAMPOS_VIP_PRIVADOS:
             copia.pop(campo, None)
         copia["es_vip_bloqueado"] = True
+        copia["tipo_mercado"] = ""
+        copia["linea_mercado"] = ""
     else:
         copia["es_vip_bloqueado"] = False
-
-    if estado == "FINALIZADO":
-        copia["es_vip_bloqueado"] = False
+        if es_pick_gratis:
+            copia.pop("justificacion_vip", None)
+            copia.pop("seccion6_mercados", None)
 
     return limpiar(copia)
 
@@ -251,12 +293,15 @@ def _sanear_top5(top5_raw):
             "confianza": str(entry.get("confianza") or ""),
         }
         if not bloqueado:
+            edge = entry.get("edge_pct")
+            if edge is not None and _safe_float(edge, 0.0) < 0:
+                continue
             item.update({
                 "pick_recomendado": str(entry.get("pick_recomendado") or ""),
                 "mercado": str(entry.get("mercado") or "Ganador"),
                 "linea_mercado": str(entry.get("linea_mercado") or ""),
                 "cuota_mercado": entry.get("cuota_mercado"),
-                "edge_pct": entry.get("edge_pct"),
+                "edge_pct": edge,
                 "stake_unidades": int(entry.get("stake_unidades") or 1),
             })
         salida.append(item)
@@ -353,6 +398,11 @@ def _leer_calibracion(db, bypass=False):
 
 
 def _leer_vip_recomendados(db, fecha):
+    """
+    Lee 1 pick por deporte desde matches_vip.
+    Solo expone 'pick' si es gratis (pick_gratis o top5_bloqueado=False).
+    Para los demás, 'pick' = '🔒 VIP' con bloqueado=True.
+    """
     if db is None or FieldFilter is None:
         return []
     try:
@@ -383,20 +433,27 @@ def _leer_vip_recomendados(db, fecha):
         recomendados = []
         for d in por_deporte.values():
             pron = (d.get("analisis") or {}).get("seccion7_pronostico", {}) or {}
-            recomendados.append({
+            es_gratis = bool(d.get("pick_gratis")) or bool(d.get("top5_bloqueado") is False)
+            item = {
                 "game_id": d.get("game_id") or d.get("id"),
                 "sport": d.get("sport", ""),
                 "league": d.get("league", ""),
                 "home": d.get("home", ""),
                 "away": d.get("away", ""),
-                "pick": pron.get("pick_recomendado", ""),
-                "mercado": pron.get("mercado", ""),
                 "prob": _safe_float(d.get("prob_max"), 0.0),
                 "confianza_ensemble": d.get("confianza_ensemble", "media"),
-                "edge_pct": d.get("edge_pct"),
-                "stake_unidades": d.get("stake_unidades", 1),
-                "score_confianza_datos": d.get("score_confianza_datos", 0),
-            })
+            }
+            if es_gratis:
+                item["pick"] = pron.get("pick_recomendado", "")
+                item["mercado"] = pron.get("mercado", "")
+                item["edge_pct"] = d.get("edge_pct")
+                item["stake_unidades"] = d.get("stake_unidades", 1)
+                item["score_confianza_datos"] = d.get("score_confianza_datos", 0)
+            else:
+                item["pick"] = "🔒 VIP"
+                item["mercado"] = "🔒 VIP"
+                item["bloqueado"] = True
+            recomendados.append(item)
         recomendados.sort(key=lambda x: (-x["prob"], str(x.get("game_id") or "")))
         return limpiar(recomendados)
     except Exception:
@@ -410,14 +467,15 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _json(self, code, payload, cache="no-store", head_only=False, origen_hdr="snapshot"):
+    def _json(self, code, payload, cache="no-store", head_only=False, origen_hdr="snapshot", bypass_cache=False):
         body = json.dumps(payload, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+        cache_final = "no-store" if bypass_cache else cache
 
         if not head_only and code == 200 and self.headers.get("If-None-Match") == etag:
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache)
+            self.send_header("Cache-Control", cache_final)
             self.send_header("X-Kromo-Origin", origen_hdr)
             self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -429,7 +487,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
+        self.send_header("Cache-Control", cache_final)
         self.send_header("ETag", etag)
         self.send_header("X-Kromo-Origin", origen_hdr)
         self.send_header("X-Robots-Tag", "noindex, nofollow")
@@ -466,43 +524,79 @@ class handler(BaseHTTPRequestHandler):
             if not isinstance(d, dict):
                 return self._json(400, {"ok": False, "error": "JSON inválido"})
 
+            db = get_db() if callable(get_db) else None
+            if db is not None and callable(ip_hash) and callable(exceso_limite):
+                try:
+                    if exceso_limite(db, "pago_legacy_ip", ip_hash(self.headers), 5, 3600):
+                        return self._json(429, {"ok": False, "error": "Demasiados reportes. Espera 1 hora."})
+                except Exception:
+                    pass
+
+            planes_cfg = []
+            try:
+                planes_cfg = config().get("planes") or []
+            except Exception:
+                planes_cfg = []
+            planes_validos = {str(p.get("id", "")).lower(): p for p in planes_cfg if isinstance(p, dict) and p.get("id")}
+            if not planes_validos:
+                planes_validos = {
+                    "1d": {"id": "1d", "nombre": "Plan Diario", "dias": 1, "monto_usdt": 2},
+                    "7d": {"id": "7d", "nombre": "Plan Semanal", "dias": 7, "monto_usdt": 5},
+                    "30d": {"id": "30d", "nombre": "Plan Mensual", "dias": 30, "monto_usdt": 10},
+                }
+
             plan_id = str(d.get("plan_id") or d.get("plan") or "7d").strip().lower()
-            monto = _safe_float(d.get("monto_usdt") or d.get("monto"), 0.0)
             metodo = str(d.get("metodo") or "usdt_bep20").strip().lower()
             referencia = re.sub(r"\s+", " ", str(d.get("referencia") or "").strip()).upper()
-            contacto = str(d.get("contacto") or "").strip()[:120]
+            nombre = str(d.get("nombre") or "").strip()[:80]
+            email = str(d.get("email") or "").strip()[:120]
+            telefono = str(d.get("telefono") or "").strip()[:30]
+            contacto_legacy = str(d.get("contacto") or "").strip()[:120]
 
-            if plan_id not in ("1d", "7d", "30d"):
+            if not nombre and contacto_legacy:
+                nombre = contacto_legacy
+            if not email and not telefono and contacto_legacy:
+                email = contacto_legacy
+
+            if plan_id not in planes_validos:
                 return self._json(400, {"ok": False, "error": "plan_id inválido"})
-            plan = plan_por_id(plan_id) if callable(plan_por_id) else None
-            if callable(plan_por_id) and plan is None:
-                return self._json(400, {"ok": False, "error": "Plan no configurado"})
+            plan = planes_validos[plan_id]
             if metodo not in ("pago_movil", "binance", "usdt_bep20"):
                 return self._json(400, {"ok": False, "error": "Método inválido"})
             if not REF_RE.match(referencia):
                 return self._json(400, {"ok": False, "error": "Referencia inválida (4-60 letras, números, - _ .)"})
-            if len(contacto) < 3:
-                return self._json(400, {"ok": False, "error": "Falta contacto válido (correo o WhatsApp)"})
+            if len(nombre) < 2 and not email and not telefono:
+                return self._json(400, {"ok": False, "error": "Falta nombre, email o teléfono de contacto"})
+            if not email and not telefono:
+                return self._json(400, {"ok": False, "error": "Falta email o teléfono de contacto"})
 
-            db = get_db() if callable(get_db) else None
+            monto_plan = _safe_float(plan.get("monto_usdt"), 0.0)
+            monto_enviado = _safe_float(d.get("monto_usdt") or d.get("monto"), 0.0)
+            if monto_enviado > 0 and monto_plan > 0 and abs(monto_enviado - monto_plan) > 0.01:
+                return self._json(400, {"ok": False, "error": "Monto no coincide con el plan"})
+
             pago_id = None
             if db is not None:
                 try:
                     doc_ref = db.collection("pagos_pendientes").document()
                     doc_ref.set({
                         "plan_id": plan_id,
-                        "plan_nombre": (plan or {}).get("nombre", plan_id),
-                        "dias": (plan or {}).get("dias", 7),
-                        "monto_usdt": _safe_float((plan or {}).get("monto_usdt"), monto),
+                        "plan_nombre": plan.get("nombre", plan_id),
+                        "dias": int(plan.get("dias", 7) or 7),
+                        "monto_usdt": monto_plan,
                         "metodo": metodo,
                         "referencia": referencia,
-                        "contacto": contacto,
+                        "nombre": nombre,
+                        "email": email,
+                        "telefono": telefono,
                         "estado": "PENDIENTE",
+                        "origen": "partidos_post_legacy",
                         "fecha": dt.datetime.now(dt.timezone.utc).isoformat(),
                     })
                     pago_id = doc_ref.id
                 except Exception:
-                    pass
+                    traceback.print_exc(file=sys.stderr)
+
             return self._json(200, {
                 "ok": True,
                 "pago_id": pago_id or "local",
@@ -521,7 +615,7 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self._handle_read(head_only=False)
 
-    def _handle_read(self, head_only: bool):
+    def _handle_read(self, head_only):
         try:
             qs = parse_qs(urlparse(self.path).query)
             fecha_raw = (qs.get("fecha") or [""])[0].strip()
@@ -529,30 +623,51 @@ class handler(BaseHTTPRequestHandler):
             fecha = fecha_raw or ahora().date().isoformat()
             f = _parsear_fecha_segura(fecha)
             if f is None:
-                return self._json(400, {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"}, head_only=head_only, origen_hdr="error")
+                return self._json(
+                    400,
+                    {"ok": False, "error": "Fecha inválida (YYYY-MM-DD)"},
+                    head_only=head_only,
+                    origen_hdr="error",
+                )
 
             db = get_db() if callable(get_db) else None
             if db is None:
-                return self._json(200, {
-                    "ok": True,
-                    "fecha": fecha,
-                    "origen": "sin_db",
-                    "total": 0,
-                    "partidos": [],
-                    "top5_picks": [],
-                    "combinada_dia": None,
-                    "tendencia_7d": [],
-                    "calibracion": {"mostrar": False, "n_total": 0, "ece": None},
-                    "vip_recomendados": [],
-                }, head_only=head_only, origen_hdr="sin_db")
+                return self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "fecha": fecha,
+                        "origen": "sin_db",
+                        "total": 0,
+                        "partidos": [],
+                        "top5_picks": [],
+                        "combinada_dia": None,
+                        "tendencia_7d": [],
+                        "calibracion": {"mostrar": False, "n_total": 0, "ece": None},
+                        "vip_recomendados": [],
+                    },
+                    head_only=head_only,
+                    origen_hdr="sin_db",
+                )
 
             cache_key = f"payload_{fecha}"
             cached_payload = _cache_get(cache_key, bypass=bypass_cache)
             hoy_ve = ahora().date()
             dias = (f - hoy_ve).days
             if cached_payload is not None:
-                cache_hdr = "public, s-maxage=60, stale-while-revalidate=120" if abs(dias) <= 1 else "public, s-maxage=300, stale-while-revalidate=60"
-                return self._json(200, cached_payload, cache=cache_hdr, head_only=head_only, origen_hdr="mem_cache")
+                cache_hdr = (
+                    "public, s-maxage=60, stale-while-revalidate=120"
+                    if abs(dias) <= 1
+                    else "public, s-maxage=300, stale-while-revalidate=60"
+                )
+                return self._json(
+                    200,
+                    cached_payload,
+                    cache=cache_hdr,
+                    head_only=head_only,
+                    origen_hdr="mem_cache",
+                    bypass_cache=bypass_cache,
+                )
 
             origen = "snapshot"
             partidos = []
@@ -615,7 +730,20 @@ class handler(BaseHTTPRequestHandler):
             if limpios:
                 _cache_set(cache_key, payload)
 
-            return self._json(200, payload, cache=cache, head_only=head_only, origen_hdr=origen)
+            return self._json(
+                200,
+                payload,
+                cache=cache,
+                head_only=head_only,
+                origen_hdr=origen,
+                bypass_cache=bypass_cache,
+            )
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return self._json(500, {"ok": False, "error": "Error interno"}, head_only=head_only, origen_hdr="error")
+            return self._json(
+                500,
+                {"ok": False, "error": "Error interno"},
+                head_only=head_only,
+                origen_hdr="error",
+            )
+  
