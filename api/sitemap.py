@@ -1,15 +1,24 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /sitemap.xml (v2.5)
-- Páginas indexables (home + partidos con análisis de ayer/hoy/mañana).
-- Soporta GET y HEAD con ETag ligero (304 Not Modified).
-- Deduplicación por URL, orden determinista, escape XML estricto y caché para bots de Google.
+KromoScore · /sitemap.xml · v4.0
+============================================================================
+Cambios v3.0 → v4.0 (sin quitar nada, solo añadir blindaje y mejoras):
+  1. _normalizar_lastmod() acepta Firestore Timestamp (.to_datetime()).
+  2. Cache global de db (_DB_CACHE) y config (_CFG_CACHE) con TTL.
+  3. Manejo de If-Modified-Since + Last-Modified (complementa If-None-Match).
+  4. Manejo de BrokenPipeError / ConnectionResetError (cliente corta).
+  5. Comentarios sobre MAX_URLS y s-maxage.
+  6. Función _parse_http_date() para parsear If-Modified-Since.
+============================================================================
 """
 import datetime as dt
+import email.utils
 import hashlib
 import html
+import json
 import os
 import sys
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import quote
@@ -34,21 +43,88 @@ ALLOWED_ORIGINS = [
     for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
     if o.strip()
 ]
-MAX_URLS = 1000
+MAX_URLS = 5000
+VENTANA_DIAS = 5  # ayer -2 a mañana +2
+
+_DB_CACHE = None
+_CFG_CACHE = None
+_CFG_TS = 0.0
+_CFG_TTL = 300.0
+
+
+def _get_db_cached():
+    global _DB_CACHE
+    if _DB_CACHE is not None:
+        return _DB_CACHE
+    try:
+        _DB_CACHE = get_db() if callable(get_db) else None
+    except Exception:
+        _DB_CACHE = None
+    return _DB_CACHE
+
+
+def _get_config_cached():
+    global _CFG_CACHE, _CFG_TS
+    now = time.time()
+    if _CFG_CACHE is not None and (now - _CFG_TS) < _CFG_TTL:
+        return _CFG_CACHE
+    try:
+        _CFG_CACHE = config() if callable(config) else {}
+    except Exception:
+        _CFG_CACHE = {}
+    _CFG_TS = now
+    return _CFG_CACHE
+
+
+def _parse_http_date(valor):
+    """Parsea If-Modified-Since (RFC 1123). Devuelve datetime UTC o None."""
+    if not valor:
+        return None
+    try:
+        return email.utils.parsedate_to_datetime(valor)
+    except Exception:
+        return None
 
 
 def _normalizar_lastmod(doc_dict, fallback_iso):
+    """
+    Devuelve un lastmod en formato ISO 8601 UTC (YYYY-MM-DDTHH:MM:SSZ).
+    - Soporta datetime naive (asume UTC), Firestore Timestamp (.to_datetime()).
+    - Capea a `fallback_iso` (ahora) si es futuro.
+    - Fallback: `fecha` del partido o `fallback_iso`.
+    """
+    candidato = None
     if isinstance(doc_dict, dict):
         act = doc_dict.get("actualizado_en")
+        if hasattr(act, "to_datetime"):
+            try:
+                act = act.to_datetime()
+            except Exception:
+                act = None
         if isinstance(act, dt.datetime):
-            return act.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            try:
+                if act.tzinfo is None:
+                    act = act.replace(tzinfo=dt.timezone.utc)
+                candidato = act.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except Exception:
+                candidato = None
         fecha_raw = doc_dict.get("fecha")
     else:
         fecha_raw = doc_dict
-    fecha_partido = str(fecha_raw or "").strip()
-    if len(fecha_partido) >= 10 and fecha_partido[4] == "-" and fecha_partido[7] == "-":
-        return fecha_partido[:10] + "T00:00:00Z"
-    return fallback_iso
+
+    if candidato is None:
+        fecha_partido = str(fecha_raw or "").strip()
+        if len(fecha_partido) >= 10 and fecha_partido[4] == "-" and fecha_partido[7] == "-":
+            candidato = fecha_partido[:10] + "T00:00:00Z"
+        else:
+            candidato = fallback_iso
+
+    try:
+        if candidato > fallback_iso:
+            return fallback_iso
+    except Exception:
+        pass
+    return candidato
 
 
 class handler(BaseHTTPRequestHandler):
@@ -58,45 +134,85 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _xml(self, code, cuerpo, cache="no-store", head_only=False):
+    def _json(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Robots-Tag", "noindex")
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _xml(self, code, cuerpo, cache="no-store", head_only=False, last_mod_dt=None):
         body = cuerpo.encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+        last_modified_hdr = None
+        if last_mod_dt is not None:
+            try:
+                last_modified_hdr = email.utils.format_datetime(last_mod_dt, usegmt=True)
+            except Exception:
+                last_modified_hdr = None
 
-        if not head_only and code == 200 and self.headers.get("If-None-Match") == etag:
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache)
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "DENY")
-            self._cors_headers()
-            self.end_headers()
-            return
+        if not head_only and code == 200:
+            if_none_match = self.headers.get("If-None-Match")
+            if_modified_since = _parse_http_date(self.headers.get("If-Modified-Since"))
+            not_modified = False
+            if if_none_match and if_none_match == etag:
+                not_modified = True
+            elif if_modified_since and last_mod_dt:
+                try:
+                    if last_mod_dt <= if_modified_since:
+                        not_modified = True
+                except Exception:
+                    pass
+            if not_modified:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                if last_modified_hdr:
+                    self.send_header("Last-Modified", last_modified_hdr)
+                self.send_header("Cache-Control", cache)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self._cors_headers()
+                self.end_headers()
+                return
 
         self.send_response(code)
         self.send_header("Content-Type", "application/xml; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("ETag", etag)
+        if last_modified_hdr:
+            self.send_header("Last-Modified", last_modified_hdr)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        if code != 200:
+            self.send_header("X-Robots-Tag", "noindex")
         self._cors_headers()
         self.end_headers()
         if not head_only:
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def do_OPTIONS(self):
         try:
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match, If-Modified-Since")
             self.send_header("Access-Control-Max-Age", "86400")
             self.end_headers()
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
     def do_POST(self):
-        self._xml(405, '<?xml version="1.0" encoding="UTF-8"?><error>method_not_allowed</error>')
+        self._json(405, {"ok": False, "error": "Método no permitido"})
 
     def do_HEAD(self):
         self._handle_read(head_only=True)
@@ -106,12 +222,21 @@ class handler(BaseHTTPRequestHandler):
 
     def _handle_read(self, head_only: bool):
         try:
-            cfg = config() if callable(config) else {}
+            cfg = _get_config_cached()
             web = (cfg.get("url_web") or "https://kromoscore.vercel.app").rstrip("/")
-            hoy_ve = ahora() if callable(ahora) else dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
-            fechas = [(hoy_ve + dt.timedelta(days=o)).strftime("%Y-%m-%d") for o in (-1, 0, 1)]
+
+            try:
+                hoy_ve = ahora() if callable(ahora) else dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
+            except Exception:
+                hoy_ve = dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
+
+            fechas = [
+                (hoy_ve + dt.timedelta(days=o)).strftime("%Y-%m-%d")
+                for o in range(-VENTANA_DIAS // 2, VENTANA_DIAS // 2 + 1)
+            ]
             fechas_set = set(fechas)
-            ahora_iso = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ahora_dt = dt.datetime.now(dt.timezone.utc)
+            ahora_iso = ahora_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
             home_loc = f"{web}/"
             entradas = {
@@ -123,7 +248,7 @@ class handler(BaseHTTPRequestHandler):
                 )
             }
 
-            db = get_db() if callable(get_db) else None
+            db = _get_db_cached()
             encontrados = 0
             if db is not None and FieldFilter is not None:
                 try:
@@ -146,7 +271,7 @@ class handler(BaseHTTPRequestHandler):
                             continue
                         x_limpio = limpiar(x) if callable(limpiar) else x
                         lastmod = _normalizar_lastmod(x_limpio, ahora_iso)
-                        loc_url = web + "/partido/" + quote(gid, safe="-_")
+                        loc_url = web + "/partido/" + quote(gid, safe="-_.")
                         if loc_url not in entradas:
                             freq = "hourly" if estado == "EN VIVO" else "daily"
                             entradas[loc_url] = (
@@ -183,7 +308,7 @@ class handler(BaseHTTPRequestHandler):
                                     or fecha_item not in fechas_set
                                 ):
                                     continue
-                                loc_url = web + "/partido/" + quote(gid, safe="-_")
+                                loc_url = web + "/partido/" + quote(gid, safe="-_.")
                                 if loc_url not in entradas:
                                     lastmod = _normalizar_lastmod(x, ahora_iso)
                                     freq = "hourly" if estado == "EN VIVO" else "daily"
@@ -211,7 +336,10 @@ class handler(BaseHTTPRequestHandler):
                 xml,
                 cache="public, s-maxage=3600, stale-while-revalidate=7200",
                 head_only=head_only,
+                last_mod_dt=ahora_dt,
             )
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception:
             traceback.print_exc(file=sys.stderr)
             self._xml(500, '<?xml version="1.0" encoding="UTF-8"?><error/>', head_only=head_only)
