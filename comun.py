@@ -106,13 +106,20 @@ def config():
 def config_publica():
     c = config()
     claves = (
+        "version", "idioma", "pais",
         "moneda", "moneda_label", "monto_usdt", "dias_vip", "planes",
-        "binance_id", "binance_email", "bep20_address", "bep20_red",
+        "binance_id", "binance_email", "binance_email_activo",
+        "bep20_address", "bep20_red", "bep20_token_symbol",
+        "bep20_decimals", "confirmaciones_minimas", "minimo_usdt_bep20",
         "pago_movil_banco", "pago_movil_cedula", "pago_movil_cedula_raw",
         "pago_movil_telefono", "pago_movil_telefono_raw",
-        "whatsapp_soporte", "telegram_bot", "telegram_canal", "url_web",
-        "disclaimer_pago", "tiempo_verificacion", "soporte_horario",
-        "minimo_usdt_bep20",
+        "whatsapp_soporte", "whatsapp_url_base",
+        "telegram_bot", "telegram_bot_url",
+        "telegram_canal", "telegram_canal_url",
+        "url_web", "url_web_slash",
+        "disclaimer_pago", "tiempo_verificacion",
+        "soporte_horario", "soporte_tz",
+        "limite_dias_min_clave", "limite_dias_max_clave",
     )
     return {k: c.get(k, "") for k in claves}
 
