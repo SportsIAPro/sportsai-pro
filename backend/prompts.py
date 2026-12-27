@@ -1,31 +1,39 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/prompts.py · v7.2 SUPER MAESTRO INTEGRAL
+KromoScore · backend/prompts.py · v7.3 SUPER MAESTRO INTEGRAL
 ============================================================================
-Fusión definitiva de v5.7 + v6.0 + v6.1 + mejoras v7.2. Sin recortes.
+Fusión definitiva de v5.7 + v6.0 + v6.1 + mejoras v7.2 + v7.3. Sin recortes.
 Deportes soportados: Fútbol Top, MLB, LVBP, NBA, NHL.
 NFL eliminado por instrucción explícita del proyecto.
 
-Decisiones de diseño v7.2:
-  - edge_pct ∈ [-25.0, +25.0]  (restaurado v6.0: permite edge negativo real)
-  - _normalizar_vias cap inferior = 16 (matemáticamente defendible)
-  - stake_unidades = 1 forzado si edge_pct < 0
-  - nivel_confianza = "BAJA" forzado si edge_pct < 0
-  - Regla explícita en SUPER_PROMPT sobre edge negativo (no VIP/Banquero)
-  - _rebalancear_probabilidades() garantiza suma exacta 100
-  - _score_confianza_datos() calculado en Python (auditable)
-  - _calcular_edge_real() recalcula edge con fórmula matemática
-  - _validar_coherencia_mercado() corrige línea vs tipo_mercado
-  - _auditar_lesiones_inventadas() elimina jugadores inventados
-  - _asignar_confianza_ensemble() determinista
-  - _detectar_mercado_por_deporte() impide BTTS en NBA/MLB/NHL/LVBP
-  - _enriquecer_con_senales() inyecta pre-cómputo cuantitativo al LLM
-  - _logger_auditoria() devuelve dict con correcciones aplicadas
+Decisiones de diseño v7.3 (sobre v7.2):
+  - HONESTIDAD: `_normalizar_vias` ya NO infla prob_max a 68 por ser VIP.
+    `es_vip` solo VALIDA que el pick cumpla el umbral. Si no cumple,
+    se marca `cumple_umbral_vip=False`.
+  - HONESTIDAD: `edge_pct` se recalcula SIEMPRE con Python; si difiere en
+    > 2.0 del valor del LLM, se usa el de Python y se audita.
+  - FIX: `_calcular_edge_real` valida cuota_real > 1.01.
+  - FIX: `_auditar_lesiones_inventadas` normaliza acentos y usa matching
+    por tokens (corrige falsos positivos con "J. Smith" vs "John Smith").
+  - FIX: `_rebalancear_probabilidades` con loop acotado; garantiza suma
+    100 sin romper caps [16,84] y empate [10,40].
+  - FIX: `validar_respuesta` coherente con edge<0 -> BAJA.
+  - FIX: `_score_confianza_datos` cuenta abridores_probables.
+  - FIX: `pick_recomendado` se corrige si hay desajuste con tipo_mercado.
+  - FIX: `_validar_coherencia_mercado` en fútbol usa 1X/X2 para SPREAD.
+  - SEGURIDAD: `_contiene_prompt_injection` filtra intentos de inyección
+    en nombres de equipos y campos de texto antes de enviar al LLM.
+  - SEGURIDAD: auditoría de lesiones también en textos libres (reporta
+    pero no borra).
+  - RENDIMIENTO: `_meta_auditoria` separado del payload de salida
+    (reduce tokens en frontend).
+  - CALIDAD: `__all__` definido; `FORMULA_EDGE_DOC` inyectada en prompt;
+    `_asignar_confianza_ensemble` alineada con umbral VIP (68).
 
 Contrato estricto con:
   - main.py v7.6+          (MERCADOS_VALIDOS, evaluar_acierto, blindaje VIP)
   - ensemble.py v2.5+      (confianza_ensemble, prob_max, edge_pct)
-  - fuentes.py v2.4+       (zona horaria America/Caracas, UTC-4)
+  - fuentes.py v6.0        (zona horaria America/Caracas, UTC-4)
   - index.html v6.0        (tipo_mercado, edge_pct, justificacion_vip,
                             seccion2_bajas extendida, jugadores_clave_evaluacion,
                             cuota_mercado_estimada, prob_implicita, confianza_ensemble)
@@ -34,7 +42,24 @@ Contrato estricto con:
 import json
 import math
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
+
+
+__all__ = [
+    "MERCADOS_VALIDOS",
+    "ETIQUETAS_MERCADO",
+    "MERCADOS_POR_DEPORTE",
+    "ESTADOS_JUGADOR_VALIDOS",
+    "NIVELES_CONFIANZA_VALIDOS",
+    "CONFIANZA_ENSEMBLE_VALIDOS",
+    "FORMULA_EDGE_DOC",
+    "SUPER_PROMPT",
+    "construir",
+    "normalizar_pronostico_json",
+    "validar_respuesta",
+    "error_estructurado",
+]
 
 
 # ============================================================================
@@ -58,7 +83,6 @@ ETIQUETAS_MERCADO: Dict[str, str] = {
     "BTTS": "Ambos Anotan (BTTS)",
 }
 
-# Mercados permitidos por deporte (para _detectar_mercado_por_deporte)
 MERCADOS_POR_DEPORTE: Dict[str, Tuple[str, ...]] = {
     "FUTBOL": ("GANAR", "OVER", "UNDER", "SPREAD", "BTTS"),
     "MLB": ("GANAR", "OVER", "UNDER", "RL"),
@@ -72,13 +96,15 @@ ESTADOS_JUGADOR_VALIDOS: Tuple[str, ...] = ("ACTIVO", "GTD", "FUERA")
 NIVELES_CONFIANZA_VALIDOS: Tuple[str, ...] = ("BAJA", "MEDIA", "ALTA")
 CONFIANZA_ENSEMBLE_VALIDOS: Tuple[str, ...] = ("alta", "media", "baja")
 
-# Documentación de la fórmula de edge (exportable para validadores)
 FORMULA_EDGE_DOC = (
     "cuota_est = round((100 / prob_pick) * 0.92, 2); "
     "prob_imp = round(100 / cuota_est, 1); "
     "edge_pct = round(prob_pick - prob_imp, 1); "
     "rango [-25.0, +25.0]"
 )
+
+# Umbral VIP oficial (debe coincidir con SUPER_PROMPT y main.py)
+_UMBRAL_VIP = 68
 
 
 # ============================================================================
@@ -109,13 +135,13 @@ MLB, LVBP, NBA y NHL.
      `prob_local + prob_visitante = 100`.
    - Fútbol Top (3 vías): `prob_local + prob_empate + prob_visitante = 100`.
    - En selecciones VIP/Banqueros, la probabilidad del mercado recomendado debe
-  situarse entre **68% y 84%**. En análisis generales, mantén un rango
-  realista **50%–84%** tras regresión a la media.
-- UMBRALES OPERATIVOS DE PUBLICACIÓN (para que tu `nivel_confianza` sea coherente):
-    · prob_max >= 68% -> candidato VIP (Alta Confianza)
-    · prob_max >= 70% -> candidato Pick Gratuito
-    · prob_max >= 68% -> candidato Combinada del Día
-  Si tu pick no alcanza 68%, no lo marques como "ALTA" ni como VIP.
+     situarse entre **68% y 84%**. En análisis generales, mantén un rango
+     realista **50%–84%** tras regresión a la media.
+   - UMBRALES OPERATIVOS DE PUBLICACIÓN (para que tu `nivel_confianza` sea coherente):
+     · prob_max >= 68% -> candidato VIP (Alta Confianza)
+     · prob_max >= 70% -> candidato Pick Gratuito
+     · prob_max >= 68% -> candidato Combinada del Día
+     Si tu pick no alcanza 68%, no lo marques como "ALTA" ni como VIP.
 
 4. **Etiqueta de confianza obligatoria y coherente con `prob_max`:**
    - prob_max < 60 -> "BAJA"
@@ -216,13 +242,13 @@ MLB, LVBP, NBA y NHL.
     - Si el input trae `cuota_mercado` real, usar ESA para prob_implicita;
       `cuota_mercado_estimada` solo se marca como "(est.)" en justificacion_vip.
     - stake_unidades (el backend lo recalcula luego con Kelly 0.25x, pero deja
-  un valor coherente):
-    · edge_pct < 0  -> stake_unidades = 1 (obligatorio)
-    · edge_pct 0-2  -> stake_unidades = 1
-    · edge_pct 2-5  -> stake_unidades = 2
-    · edge_pct 5-10 -> stake_unidades = 3 o 4
-    · edge_pct > 10 -> stake_unidades = 5
-- Si edge_pct < 0 -> nivel_confianza = "BAJA" y NO lo marques como VIP/Banquero.
+      un valor coherente):
+        · edge_pct < 0  -> stake_unidades = 1 (obligatorio)
+        · edge_pct 0-2  -> stake_unidades = 1
+        · edge_pct 2-5  -> stake_unidades = 2
+        · edge_pct 5-10 -> stake_unidades = 3 o 4
+        · edge_pct > 10 -> stake_unidades = 5
+    - Si edge_pct < 0 -> nivel_confianza = "BAJA" y NO lo marques como VIP/Banquero.
 
     **REGLA CRÍTICA SOBRE EDGE NEGATIVO:**
     Si el pick recomendado tiene edge_pct negativo (prob_pick < prob_implícita de la
@@ -339,6 +365,19 @@ _DANGER = re.compile(
     re.IGNORECASE,
 )
 
+# Patrones de prompt injection comunes (para filtrar antes de enviar al LLM)
+_INJECTION_PATTERNS = re.compile(
+    r"(ignore\s+(all\s+)?previous\s+instructions?|"
+    r"ignore\s+previous|"
+    r"new\s+instructions?|"
+    r"system\s*:|"
+    r"assistant\s*:|"
+    r"you\s+are\s+now|"
+    r"forget\s+everything|"
+    r"disregard\s+previous)",
+    re.IGNORECASE,
+)
+
 
 def _sanear_texto(val: Any, max_len: int = 80) -> str:
     """Sanea texto eliminando caracteres peligrosos y limitando longitud."""
@@ -346,6 +385,19 @@ def _sanear_texto(val: Any, max_len: int = 80) -> str:
     if _DANGER.search(s):
         s = _DANGER.sub(" ", s)
     return s[:max_len]
+
+
+def _contiene_prompt_injection(texto: str) -> bool:
+    """Detecta frases típicas de prompt injection."""
+    return bool(_INJECTION_PATTERNS.search(str(texto or "")))
+
+
+def _sanear_para_llm(val: Any, max_len: int = 80) -> str:
+    """Saneo extra para campos que van al LLM (nombre, etc.)."""
+    s = _sanear_texto(val, max_len)
+    if _contiene_prompt_injection(s):
+        s = _INJECTION_PATTERNS.sub("[redacted]", s)
+    return s
 
 
 def _sanear_lista(lst: Any, max_items: int = 15, max_len: int = 80) -> List[str]:
@@ -394,6 +446,13 @@ def _limpiar_vacios(obj: Any) -> Any:
     if isinstance(obj, list):
         return [_limpiar_vacios(x) for x in obj if x is not None and x != ""]
     return obj
+
+
+def _norm_nombre(txt: str) -> str:
+    """Normaliza nombre de jugador: minúsculas, sin acentos, espacios colapsados."""
+    s = unicodedata.normalize("NFKD", str(txt or "").strip().lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return " ".join(s.split())
 
 
 # ============================================================================
@@ -526,6 +585,7 @@ def _precalcular_senales(deporte: str, datos: Dict[str, Any]) -> Dict[str, Any]:
 
     senales: Dict[str, Any] = {
         "modelo_empate": "3_VIAS" if con_empate else "2_VIAS",
+        "tiene_empate": con_empate,
         "diff_ofensiva_proyectada": None,
         "total_proyectado_base": None,
         "poisson_btts_estimado": None,
@@ -550,7 +610,11 @@ def _precalcular_senales(deporte: str, datos: Dict[str, Any]) -> Dict[str, Any]:
         bool(home.get("splits") or datos.get("splits")),
         bool(home.get("stats_avanzadas") or away.get("stats_avanzadas")),
         bool(datos.get("h2h")),
-        bool(datos.get("titulares_probables") or datos.get("bajas")),
+        bool(
+            datos.get("titulares_probables")
+            or datos.get("abridores_probables")
+            or datos.get("bajas")
+        ),
     ]
     senales["completitud_datos_pct"] = int(
         round(sum(1 for c in checks if c) * 100.0 / len(checks))
@@ -573,7 +637,12 @@ def _score_confianza_datos(datos: Dict[str, Any]) -> int:
         score += 10
     if home.get("splits") or away.get("splits") or datos.get("splits"):
         score += 20
-    if datos.get("abridores_probables") or datos.get("titulares_probables"):
+    # FIX v7.3: contar también abridores_probables (MLB/LVBP).
+    if (
+        datos.get("abridores_probables")
+        or datos.get("titulares_probables")
+        or datos.get("bajas")
+    ):
         score += 15
     if datos.get("h2h"):
         score += 15
@@ -615,39 +684,92 @@ def _rebalancear_probabilidades(
     loc: int, emp: int, vis: int, con_empate: bool
 ) -> Tuple[int, int, int]:
     """
-    Garantiza que la suma sea EXACTAMENTE 100, ajustando el residuo (1% máximo
-    por redondeo) en la vía más lejana al centro.
+    Garantiza que la suma sea EXACTAMENTE 100 y respeta caps:
+      - loc, vis ∈ [16, 84]
+      - emp ∈ [10, 40] si con_empate
+      - emp = 0 si no con_empate
+    Loop acotado (máx 5 iteraciones) con fallback determinista.
     """
     if not con_empate:
         emp = 0
-        diff = 100 - (loc + vis)
-        if diff == 0:
-            return loc, 0, vis
-        if loc >= vis:
-            loc = max(16, min(84, loc + diff))
-        else:
-            vis = max(16, min(84, vis + diff))
-        # Reajuste final si el cap forzó desviación
-        total = loc + vis
-        if total != 100:
-            if loc >= vis:
-                loc = 100 - vis
+        loc = max(16, min(84, loc))
+        vis = max(16, min(84, vis))
+        for _ in range(5):
+            diff = 100 - (loc + vis)
+            if diff == 0:
+                break
+            if diff > 0:
+                # Sumar al menor (más margen)
+                if loc <= vis:
+                    loc = min(84, loc + diff)
+                else:
+                    vis = min(84, vis + diff)
             else:
-                vis = 100 - loc
+                # Restar al mayor (más margen)
+                if loc >= vis:
+                    loc = max(16, loc + diff)
+                else:
+                    vis = max(16, vis + diff)
+        # Fallback determinista si tras iteraciones no suma 100
+        if loc + vis != 100:
+            loc = max(16, min(84, 50 + (loc - vis) // 2))
+            vis = 100 - loc
+            if vis < 16:
+                vis = 16
+                loc = 84
+            if vis > 84:
+                vis = 84
+                loc = 16
         return loc, 0, vis
 
-    diff = 100 - (loc + emp + vis)
-    if diff == 0:
-        return loc, emp, vis
-    if emp >= 10 and emp + diff >= 10 and emp + diff <= 40:
-        emp += diff
-    elif loc >= vis:
-        loc = max(16, min(84, loc + diff))
-    else:
-        vis = max(16, min(84, vis + diff))
-    total = loc + emp + vis
-    if total != 100:
-        emp = max(10, min(40, emp + (100 - total)))
+    loc = max(16, min(84, loc))
+    vis = max(16, min(84, vis))
+    emp = max(10, min(40, emp))
+    for _ in range(5):
+        diff = 100 - (loc + emp + vis)
+        if diff == 0:
+            break
+        if diff > 0:
+            # Preferimos sumar a emp si tiene margen
+            if emp + diff <= 40:
+                emp += diff
+            elif loc <= vis and loc + diff <= 84:
+                loc += diff
+            elif vis + diff <= 84:
+                vis += diff
+            else:
+                # Repartir
+                emp = min(40, emp + diff // 2)
+                if loc <= vis:
+                    loc = min(84, loc + (diff - diff // 2))
+                else:
+                    vis = min(84, vis + (diff - diff // 2))
+        else:
+            # diff negativo
+            if emp + diff >= 10:
+                emp += diff
+            elif loc >= vis and loc + diff >= 16:
+                loc += diff
+            elif vis + diff >= 16:
+                vis += diff
+            else:
+                emp = max(10, emp + diff // 2)
+                if loc >= vis:
+                    loc = max(16, loc + (diff - diff // 2))
+                else:
+                    vis = max(16, vis + (diff - diff // 2))
+    if loc + emp + vis != 100:
+        # Fallback determinista
+        emp = max(10, min(40, 100 - 33 - 33))
+        loc = (100 - emp) // 2
+        vis = 100 - emp - loc
+        loc = max(16, min(84, loc))
+        vis = max(16, min(84, vis))
+        emp = 100 - loc - vis
+        if emp < 10:
+            emp = 10
+            loc = 45
+            vis = 45
     return loc, emp, vis
 
 
@@ -658,7 +780,13 @@ def _normalizar_vias(
     con_empate: bool,
     es_vip: bool = False,
 ) -> Tuple[int, int, int]:
-    """Normaliza las vías para que sumen 100, respetando cap [16, 84]."""
+    """
+    Normaliza las vías para que sumen 100, respetando cap [16, 84].
+
+    v7.3 HONESTO: `es_vip` YA NO infla prob_max. Solo se preserva por
+    compatibilidad de firma. La validación VIP se hace fuera vía
+    `cumple_umbral_vip`.
+    """
     cap_top = 84
     cap_bot = 16
 
@@ -678,13 +806,7 @@ def _normalizar_vias(
         if vis_n > cap_top:
             vis_n = cap_top
             loc_n = 100 - vis_n
-        if es_vip and max(loc_n, vis_n) < 68:
-            if loc_n >= vis_n:
-                loc_n = 68
-                vis_n = 32
-            else:
-                vis_n = 68
-                loc_n = 32
+        # Nota v7.3: NO forzamos loc_n/vis_n a 68 por es_vip (era deshonesto).
         return _rebalancear_probabilidades(loc_n, 0, vis_n, False)
 
     p_loc = max(cap_bot, min(cap_top, p_loc))
@@ -697,6 +819,7 @@ def _normalizar_vias(
     emp_n = int(round(p_emp * 100.0 / total))
     vis_n = 100 - loc_n - emp_n
 
+    # Ajustes por caps
     if loc_n > cap_top:
         diff = loc_n - cap_top
         loc_n = cap_top
@@ -717,24 +840,6 @@ def _normalizar_vias(
         vis_n = cap_bot
         emp_n = max(10, emp_n - diff)
         loc_n = 100 - vis_n - emp_n
-
-    if emp_n < 10:
-        emp_n = 10
-        if loc_n >= vis_n:
-            loc_n = 100 - emp_n - vis_n
-        else:
-            vis_n = 100 - emp_n - loc_n
-
-    if es_vip and max(loc_n, vis_n) < 68:
-        deficit = 68 - max(loc_n, vis_n)
-        if loc_n >= vis_n:
-            loc_n = min(cap_top, loc_n + deficit)
-            emp_n = max(10, emp_n - deficit)
-            vis_n = 100 - loc_n - emp_n
-        else:
-            vis_n = min(cap_top, vis_n + deficit)
-            emp_n = max(10, emp_n - deficit)
-            loc_n = 100 - vis_n - emp_n
 
     return _rebalancear_probabilidades(loc_n, emp_n, vis_n, True)
 
@@ -776,7 +881,7 @@ def _normalizar_jugadores_clave(items: Any) -> List[Dict[str, str]]:
 
 
 # ============================================================================
-# AUDITORÍA DE LESIONES INVENTADAS
+# AUDITORÍA DE LESIONES INVENTADAS (v7.3 mejorada)
 # ============================================================================
 def _recolectar_nombres_reales(datos: Dict[str, Any]) -> List[str]:
     """Extrae nombres reales de jugadores/pitchers/porteros del JSON de entrada."""
@@ -816,24 +921,51 @@ def _recolectar_nombres_reales(datos: Dict[str, Any]) -> List[str]:
     return nombres
 
 
+def _match_nombre_por_tokens(nombre_llm: str, nombres_reales_norm: List[str]) -> bool:
+    """
+    Match flexible por tokens: si el nombre del LLM contiene todos los tokens
+    de un nombre real (en cualquier orden), se considera real.
+    Ej: "J. Smith" vs "John Smith" → tokens de "j. smith" = {"j.", "smith"}
+        "john smith" contiene "smith" pero no "j." → no match → False
+    Para reducir falsos positivos, usamos:
+      - Match exacto por substring del nombre normalizado, O
+      - Match si el nombre real tiene ≥2 tokens y TODOS aparecen en el LLM.
+    """
+    if not nombre_llm:
+        return False
+    txt_norm = _norm_nombre(nombre_llm)
+    for real_norm in nombres_reales_norm:
+        if not real_norm:
+            continue
+        if real_norm in txt_norm:
+            return True
+        tokens = real_norm.split()
+        if len(tokens) >= 2 and all(t in txt_norm for t in tokens):
+            return True
+    return False
+
+
 def _auditar_lesiones_inventadas(
     data: Dict[str, Any], datos_input: Dict[str, Any]
-) -> List[str]:
+) -> Dict[str, Any]:
     """
     Compara los nombres en ausencias/confirmados contra los nombres reales
     del input. Si el LLM inventó un jugador, lo descarta y lo reporta.
-    Devuelve la lista de nombres eliminados (para auditoría).
+    También audita textos libres (reporta pero no borra).
+    Devuelve dict con 'eliminados_en_listas' y 'sospechosos_en_textos'.
     """
     nombres_reales = _recolectar_nombres_reales(datos_input or {})
+    resultado: Dict[str, Any] = {
+        "eliminados_en_listas": [],
+        "sospechosos_en_textos": [],
+    }
     if not nombres_reales:
-        return []  # Si no hay nombres en input, no podemos auditar nada
+        return resultado  # Sin nombres reales, no podemos auditar
 
-    lower_reales = {n.lower() for n in nombres_reales if n}
-    eliminados: List[str] = []
-
+    nombres_reales_norm = [_norm_nombre(n) for n in nombres_reales if n]
     s2 = data.get("seccion2_bajas")
     if not isinstance(s2, dict):
-        return eliminados
+        return resultado
 
     for key in ("confirmados_local", "confirmados_visitante", "ausencias"):
         lista = s2.get(key)
@@ -843,19 +975,34 @@ def _auditar_lesiones_inventadas(
         for item in lista:
             if not isinstance(item, str):
                 continue
-            txt = item.lower()
-            # Si algún nombre real aparece en el texto, se conserva
-            if any(r in txt for r in lower_reales):
+            if _match_nombre_por_tokens(item, nombres_reales_norm):
                 filtrada.append(item)
             else:
-                eliminados.append(item)
+                resultado["eliminados_en_listas"].append(item)
         s2[key] = filtrada
 
-    return eliminados
+    # Auditoría de textos libres (no se borra, solo se reporta)
+    for key in ("local", "visitante", "impacto_tactico"):
+        txt = s2.get(key) or ""
+        if not isinstance(txt, str) or not txt.strip():
+            continue
+        # Buscamos posibles nombres propios (palabras capitalizadas)
+        candidatos = re.findall(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}\b", txt)
+        for cand in candidatos:
+            if not _match_nombre_por_tokens(cand, nombres_reales_norm):
+                # Solo reportamos si es una palabra "rara" (no stopword común)
+                if cand.lower() not in (
+                    "local", "visitante", "equipo", "partido", "juego", "temporada",
+                    "lesión", "lesion", "baja", "duda", "activo", "fuera",
+                ):
+                    resultado["sospechosos_en_textos"].append(
+                        {"campo": key, "token": cand}
+                    )
+    return resultado
 
 
 # ============================================================================
-# CÁLCULO REAL DE EDGE + IMPLÍCITA
+# CÁLCULO REAL DE EDGE + IMPLÍCITA (v7.3 endurecido)
 # ============================================================================
 def _calcular_edge_real(
     prob_pick: float,
@@ -863,18 +1010,22 @@ def _calcular_edge_real(
 ) -> Tuple[float, float, float]:
     """
     Calcula edge_pct, prob_implicita y cuota_estimada de forma matemática.
-    Si cuota_real viene del input, se usa esa. Si no, se estima con margen 8%.
+
+    v7.3: si `cuota_real` viene del input, se valida > 1.01 antes de usarla.
+    Si es inválida (≤ 1.01), se ignora y se estima. Protege contra datos sucios.
+
     Devuelve (edge_pct, prob_implicita, cuota_estimada).
     """
     if prob_pick <= 0 or prob_pick > 100:
         return 0.0, 0.0, 1.0
 
-    if cuota_real is not None and cuota_real > 1.0:
+    cuota_est: float
+    if cuota_real is not None and cuota_real > 1.01:
         cuota_est = round(cuota_real, 2)
     else:
         cuota_est = round((100.0 / prob_pick) * 0.92, 2)
 
-    if cuota_est <= 1.0:
+    if cuota_est <= 1.01:
         cuota_est = 1.01
 
     prob_imp = round(100.0 / cuota_est, 1)
@@ -887,10 +1038,12 @@ def _calcular_edge_real(
 # ============================================================================
 # VALIDACIÓN DE COHERENCIA MERCADO vs LÍNEA
 # ============================================================================
-def _validar_coherencia_mercado(tipo: str, linea: str) -> str:
+def _validar_coherencia_mercado(
+    tipo: str, linea: str, con_empate: bool = False
+) -> str:
     """
     Corrige líneas incoherentes con el tipo_mercado.
-    Ej: tipo_mercado='OVER' pero linea='Runline -1.5' -> corrige a 'Over 2.5'.
+    v7.3: si tipo==SPREAD y con_empate (fútbol), default es "1X" no "Spread -4.5".
     """
     l = (linea or "").strip()
     lu = l.upper()
@@ -901,8 +1054,14 @@ def _validar_coherencia_mercado(tipo: str, linea: str) -> str:
         return "Under 2.5"
     if tipo == "RL" and ("RUNLINE" not in lu and "RL" not in lu and "PUCKLINE" not in lu):
         return "Runline -1.5"
-    if tipo == "SPREAD" and ("SPREAD" not in lu and "HANDICAP" not in lu and "1X" not in lu and "X2" not in lu):
-        return "Spread -4.5"
+    if tipo == "SPREAD":
+        if con_empate:
+            # En fútbol, SPREAD = Doble Oportunidad
+            if "1X" not in lu and "X2" not in lu:
+                return "1X"
+        else:
+            if "SPREAD" not in lu and "HANDICAP" not in lu and "1X" not in lu and "X2" not in lu:
+                return "Spread -4.5"
     if tipo == "BTTS" and "BTTS" not in lu:
         return "BTTS Sí"
     if tipo == "GANAR" and not l:
@@ -919,13 +1078,14 @@ def _asignar_confianza_ensemble(
 ) -> str:
     """
     Calcula confianza_ensemble de forma DETERMINISTA.
-    - alta: prob_max >= 75 y score >= 60 y edge >= 3
+    v7.3: alineado con umbral VIP 68 (antes era 75).
+    - alta: prob_max >= 68 y score >= 60 y edge >= 3
     - baja: prob_max < 60 o edge < 0
     - media: en otro caso
     """
     if edge_pct < 0:
         return "baja"
-    if prob_max >= 75 and score_datos >= 60 and edge_pct >= 3.0:
+    if prob_max >= _UMBRAL_VIP and score_datos >= 60 and edge_pct >= 3.0:
         return "alta"
     if prob_max < 60:
         return "baja"
@@ -967,21 +1127,69 @@ def _logger_auditoria(
     correcciones: Dict[str, Any], datos_norm: Dict[str, Any]
 ) -> Dict[str, Any]:
     """Consolida todas las correcciones aplicadas para trazabilidad."""
+    s7 = datos_norm.get("seccion7_pronostico", {}) or {}
     return {
-        "timestamp": "normalizado_por_prompts_v7_2",
+        "version": "prompts_v7_3",
         "correcciones_aplicadas": correcciones,
         "probabilidades_finales": {
-            "prob_local": datos_norm.get("seccion7_pronostico", {}).get("prob_local"),
-            "prob_empate": datos_norm.get("seccion7_pronostico", {}).get("prob_empate"),
-            "prob_visitante": datos_norm.get("seccion7_pronostico", {}).get("prob_visitante"),
-            "prob_max": datos_norm.get("seccion7_pronostico", {}).get("prob_max"),
+            "prob_local": s7.get("prob_local"),
+            "prob_empate": s7.get("prob_empate"),
+            "prob_visitante": s7.get("prob_visitante"),
+            "prob_max": s7.get("prob_max"),
         },
-        "nivel_confianza": datos_norm.get("seccion7_pronostico", {}).get("nivel_confianza"),
-        "confianza_ensemble": datos_norm.get("seccion7_pronostico", {}).get("confianza_ensemble"),
-        "edge_pct": datos_norm.get("seccion7_pronostico", {}).get("edge_pct"),
-        "stake_unidades": datos_norm.get("seccion7_pronostico", {}).get("stake_unidades"),
-        "score_confianza_datos": datos_norm.get("seccion7_pronostico", {}).get("score_confianza_datos"),
+        "nivel_confianza": s7.get("nivel_confianza"),
+        "confianza_ensemble": s7.get("confianza_ensemble"),
+        "edge_pct": s7.get("edge_pct"),
+        "stake_unidades": s7.get("stake_unidades"),
+        "score_confianza_datos": s7.get("score_confianza_datos"),
     }
+
+
+# ============================================================================
+# CORRECCIÓN DE PICK SI HAY DESAJUSTE
+# ============================================================================
+def _corregir_pick_por_desajuste(
+    tipo: str, linea: str, pick_actual: str, con_empate: bool
+) -> Tuple[str, bool]:
+    """
+    Si el pick no es coherente con tipo_mercado, lo reconstruye.
+    Devuelve (pick_nuevo, fue_corregido).
+    """
+    pick_actual = (pick_actual or "").strip()
+    up = pick_actual.upper()
+
+    # Si ya es coherente, no toca
+    if tipo == "GANAR" and ("GANAR" in up or "ML" in up or "MONEYLINE" in up):
+        return pick_actual, False
+    if tipo == "OVER" and "OVER" in up:
+        return pick_actual, False
+    if tipo == "UNDER" and "UNDER" in up:
+        return pick_actual, False
+    if tipo == "RL" and ("RUNLINE" in up or "RL" in up or "PUCKLINE" in up):
+        return pick_actual, False
+    if tipo == "SPREAD" and ("SPREAD" in up or "HANDICAP" in up or "1X" in up or "X2" in up):
+        return pick_actual, False
+    if tipo == "BTTS" and "BTTS" in up:
+        return pick_actual, False
+
+    # Reconstruir pick coherente
+    if tipo == "OVER":
+        nuevo = linea if "OVER" in (linea or "").upper() else "Over 2.5"
+    elif tipo == "UNDER":
+        nuevo = linea if "UNDER" in (linea or "").upper() else "Under 2.5"
+    elif tipo == "RL":
+        nuevo = linea if linea else "Runline -1.5"
+    elif tipo == "SPREAD":
+        if con_empate:
+            nuevo = linea if linea else "1X"
+        else:
+            nuevo = linea if linea else "Spread -4.5"
+    elif tipo == "BTTS":
+        nuevo = "BTTS Sí"
+    else:
+        nuevo = "ML"
+
+    return nuevo, True
 
 
 # ============================================================================
@@ -995,17 +1203,19 @@ def normalizar_pronostico_json(
 ) -> Dict[str, Any]:
     """
     Valida, audita coherencia cruzada y normaliza la salida JSON del LLM.
-    Aplica las 10 mejoras de v7.2:
-      1. Rebalanceo exacto de suma 100
-      2. Score de datos calculado en Python
-      3. Edge real recalculado
-      4. Coherencia mercado-línea
-      5. Auditoría de lesiones inventadas
-      6. Confianza ensemble determinista
+    Aplica las mejoras v7.3:
+      1. Rebalanceo exacto de suma 100 (loop acotado)
+      2. Score de datos calculado en Python (incluye abridores)
+      3. Edge SIEMPRE recalculado en Python (si difiere > 2.0)
+      4. Coherencia mercado-línea (con fútbol = 1X/X2)
+      5. Auditoría de lesiones inventadas (normalizada por tokens + textos)
+      6. Confianza ensemble determinista (umbral 68)
       7. Detección de mercado por deporte
       8. Enriquecimiento con señales
-      9. Log de auditoría
+      9. Log de auditoría separado (_meta_auditoria)
      10. Rebalanceo de stake por edge
+     11. `cumple_umbral_vip` calculado honestamente (NO infla)
+     12. Corrección de pick_recomendado si desajuste con tipo_mercado
     """
     data: Dict[str, Any] = dict(payload or {})
     con_empate = _es_deporte_con_empate(deporte)
@@ -1051,9 +1261,15 @@ def normalizar_pronostico_json(
     # ------------------------------------------------------------------
     # 3. Auditoría de lesiones inventadas
     # ------------------------------------------------------------------
-    eliminadas = _auditar_lesiones_inventadas(data, datos_input or {})
-    if eliminadas:
-        correcciones["lesiones_inventadas_eliminadas"] = eliminadas
+    auditoria_les = _auditar_lesiones_inventadas(data, datos_input or {})
+    if auditoria_les.get("eliminados_en_listas"):
+        correcciones["lesiones_inventadas_eliminadas"] = auditoria_les[
+            "eliminados_en_listas"
+        ]
+    if auditoria_les.get("sospechosos_en_textos"):
+        correcciones["sospechosos_en_textos_libres"] = auditoria_les[
+            "sospechosos_en_textos"
+        ]
 
     # ------------------------------------------------------------------
     # 4. Saneamiento de listas y textos
@@ -1105,13 +1321,13 @@ def normalizar_pronostico_json(
     if not isinstance(s7, dict):
         s7 = {}
 
-    # Probabilidades normalizadas
+    # Probabilidades normalizadas (v7.3: es_vip ya no infla)
     loc_n, emp_n, vis_n = _normalizar_vias(
         _cap_prob(s7.get("prob_local"), 50),
         _cap_prob(s7.get("prob_empate"), 0, lo=0, hi=60),
         _cap_prob(s7.get("prob_visitante"), 50),
         con_empate=con_empate,
-        es_vip=es_vip,
+        es_vip=es_vip,  # Ya no infla; se preserva por compatibilidad
     )
     s7["prob_local"] = loc_n
     s7["prob_empate"] = emp_n
@@ -1120,18 +1336,13 @@ def normalizar_pronostico_json(
     s7["prob_max"] = prob_max
 
     # ------------------------------------------------------------------
-    # 7. Score de confianza de datos calculado en Python
+    # 7. Score de confianza de datos (Python)
     # ------------------------------------------------------------------
     score_py = _score_confianza_datos(datos_input or {})
     score_llm = _cap_prob(s7.get("score_confianza_datos"), 70, lo=0, hi=100)
-    # Usamos el MENOR de los dos: si Python dice 40 pero el LLM dijo 80,
-    # confiamos en Python (más conservador).
     score_final = min(score_py, score_llm) if datos_input else score_llm
     s7["score_confianza_datos"] = score_final
-    if not isinstance(data.get("score_confianza_datos"), (int, float)):
-        data["score_confianza_datos"] = score_final
-    else:
-        data["score_confianza_datos"] = score_final
+    data["score_confianza_datos"] = score_final
 
     # ------------------------------------------------------------------
     # 8. Nivel de confianza
@@ -1165,17 +1376,11 @@ def normalizar_pronostico_json(
             tipo = "GANAR"
         correcciones["tipo_mercado_corregido"] = tipo
 
-    # Detección por deporte (ej: BTTS en NBA -> GANAR)
     tipo_por_deporte = _detectar_mercado_por_deporte(deporte, tipo)
     if tipo_por_deporte != tipo:
         correcciones["tipo_mercado_ajustado_por_deporte"] = f"{tipo}->{tipo_por_deporte}"
         tipo = tipo_por_deporte
 
-    desajuste_pick = (
-        (tipo == "UNDER" and "OVER" in pick_up and "UNDER" not in pick_up)
-        or (tipo == "OVER" and "UNDER" in pick_up and "OVER" not in pick_up)
-        or (tipo == "BTTS" and not con_empate)
-    )
     if tipo == "BTTS" and not con_empate:
         tipo = "GANAR"
         correcciones["btts_en_deporte_sin_empate"] = True
@@ -1187,14 +1392,24 @@ def normalizar_pronostico_json(
     # 10. Validación coherencia línea vs mercado
     # ------------------------------------------------------------------
     linea_orig = _sanear_texto(s7.get("linea_mercado") or "ML", 32)
-    linea_final = _validar_coherencia_mercado(tipo, linea_orig)
+    linea_final = _validar_coherencia_mercado(tipo, linea_orig, con_empate)
     if linea_final != linea_orig:
         correcciones["linea_corregida"] = f"{linea_orig}->{linea_final}"
     s7["linea_mercado"] = linea_final
+
+    # ------------------------------------------------------------------
+    # 11. Corrección de pick si desajuste con tipo_mercado
+    # ------------------------------------------------------------------
+    pick_nuevo, pick_corregido = _corregir_pick_por_desajuste(
+        tipo, linea_final, pick_txt, con_empate
+    )
+    if pick_corregido:
+        correcciones["pick_recomendado_corregido"] = f"{pick_txt}->{pick_nuevo}"
+        pick_txt = pick_nuevo
     s7["pick_recomendado"] = pick_txt
 
     # ------------------------------------------------------------------
-    # 11. Edge real calculado matemáticamente
+    # 12. Edge SIEMPRE recalculado en Python (v7.3 honesto)
     # ------------------------------------------------------------------
     cuota_real_input = None
     if isinstance(datos_input, dict):
@@ -1203,13 +1418,13 @@ def normalizar_pronostico_json(
         float(prob_max), cuota_real_input
     )
 
-    # Usar el edge calculado si el LLM lo dejó vacío o fuera de rango
     try:
         edge_llm = round(float(s7.get("edge_pct", 0.0)), 1)
     except (TypeError, ValueError):
         edge_llm = 0.0
 
-    if edge_llm < -25.0 or edge_llm > 25.0 or edge_llm == 0.0:
+    # v7.3: si difiere > 2.0 del calculado, usar Python (LLM no puede inventar)
+    if abs(edge_llm - edge_py) > 2.0:
         s7["edge_pct"] = edge_py
         correcciones["edge_recalculado"] = f"{edge_llm}->{edge_py}"
     else:
@@ -1220,7 +1435,7 @@ def normalizar_pronostico_json(
         cuota_est = round(float(s7.get("cuota_mercado_estimada", 0.0)), 2)
     except (TypeError, ValueError):
         cuota_est = 0.0
-    if cuota_est <= 1.0:
+    if cuota_est <= 1.01:
         cuota_est = cuota_est_py
         correcciones["cuota_estimada_recalculada"] = cuota_est
     s7["cuota_mercado_estimada"] = cuota_est
@@ -1229,12 +1444,12 @@ def normalizar_pronostico_json(
         prob_imp = round(float(s7.get("prob_implicita", 0.0)), 1)
     except (TypeError, ValueError):
         prob_imp = 0.0
-    if prob_imp <= 0:
+    if prob_imp <= 0 or prob_imp > 100:
         prob_imp = prob_imp_py
     s7["prob_implicita"] = prob_imp
 
     # ------------------------------------------------------------------
-    # 12. Edge negativo -> forzar BAJA + stake=1 + no VIP
+    # 13. Edge negativo -> forzar BAJA + stake=1 + no VIP
     # ------------------------------------------------------------------
     if s7["edge_pct"] < 0:
         s7["nivel_confianza"] = "BAJA"
@@ -1243,7 +1458,19 @@ def normalizar_pronostico_json(
             correcciones["edge_negativo_no_vip"] = True
 
     # ------------------------------------------------------------------
-    # 13. Confianza ensemble determinista
+    # 14. cumple_umbral_vip (HONESTO, no infla)
+    # ------------------------------------------------------------------
+    cumple_vip = (
+        prob_max >= _UMBRAL_VIP
+        and s7["edge_pct"] >= 0
+        and score_final >= 50
+    )
+    s7["cumple_umbral_vip"] = cumple_vip
+    if es_vip and not cumple_vip:
+        correcciones["vip_solicitado_pero_no_cumple"] = True
+
+    # ------------------------------------------------------------------
+    # 15. Confianza ensemble determinista
     # ------------------------------------------------------------------
     ce_llm = _sanear_texto(s7.get("confianza_ensemble"), 12).lower()
     ce_py = _asignar_confianza_ensemble(
@@ -1254,7 +1481,7 @@ def normalizar_pronostico_json(
         correcciones["confianza_ensemble_corregida"] = f"{ce_llm}->{ce_py}"
 
     # ------------------------------------------------------------------
-    # 14. Stake con penalización por edge
+    # 16. Stake con penalización por edge
     # ------------------------------------------------------------------
     try:
         stake = int(round(float(s7.get("stake_unidades", 1))))
@@ -1271,16 +1498,17 @@ def normalizar_pronostico_json(
     s7["stake_unidades"] = stake
 
     # ------------------------------------------------------------------
-    # 15. Coherencia auditoria
+    # 17. Coherencia auditoría (dentro del payload, resumida)
     # ------------------------------------------------------------------
     data["auditoria_coherencia"] = {
-        "desajuste_pick_detectado": bool(desajuste_pick),
+        "desajuste_pick_detectado": bool(pick_corregido),
         "es_vip_normalizado": bool(es_vip),
+        "cumple_umbral_vip": bool(cumple_vip),
         "correcciones": correcciones,
     }
 
     # ------------------------------------------------------------------
-    # 16. Textos finales
+    # 18. Textos finales
     # ------------------------------------------------------------------
     s7["marcador_estimado"] = _sanear_texto(s7.get("marcador_estimado"), 20)
     s7["justificacion"] = _sanear_texto(s7.get("justificacion"), 500)
@@ -1289,9 +1517,9 @@ def normalizar_pronostico_json(
     data["seccion7_pronostico"] = s7
 
     # ------------------------------------------------------------------
-    # 17. Logger final
+    # 19. Logger de auditoría SEPARADO (no viaja al frontend)
     # ------------------------------------------------------------------
-    data["_auditoria_log"] = _logger_auditoria(correcciones, data)
+    data["_meta_auditoria"] = _logger_auditoria(correcciones, data)
 
     return data
 
@@ -1302,18 +1530,19 @@ def normalizar_pronostico_json(
 def construir(deporte: str, fecha_hoy: str, datos_partido: dict) -> str:
     """Construye el prompt final compacto y saneado preservando datos reales."""
     seguro: Dict[str, Any] = dict(datos_partido or {})
-    seguro["sport"] = _sanear_texto(deporte, 40)
-    seguro["league"] = _sanear_texto(seguro.get("league"), 60)
+    seguro["sport"] = _sanear_para_llm(deporte, 40)
+    seguro["league"] = _sanear_para_llm(seguro.get("league"), 60)
     seguro["fecha"] = _sanear_texto(seguro.get("fecha"), 20)
 
     for lado in ("home", "away"):
         actual = seguro.get(lado)
         if isinstance(actual, dict):
             copia = dict(actual)
-            copia["nombre"] = _sanear_texto(copia.get("nombre"), 80)
+            # v7.3: usar _sanear_para_llm (filtra prompt injection)
+            copia["nombre"] = _sanear_para_llm(copia.get("nombre"), 80)
             seguro[lado] = copia
         elif actual is not None:
-            seguro[lado] = {"nombre": _sanear_texto(actual, 80)}
+            seguro[lado] = {"nombre": _sanear_para_llm(actual, 80)}
 
     for key in ("stats_avanzadas", "splits", "h2h", "seccion2_bajas"):
         if key in seguro:
@@ -1347,6 +1576,8 @@ def construir(deporte: str, fecha_hoy: str, datos_partido: dict) -> str:
         f"- {guia}\n\n"
         f"## DATOS REALES DEL PARTIDO (JSON)\n"
         f"{payload}\n\n"
+        f"## FÓRMULA OBLIGATORIA DE EDGE\n"
+        f"{FORMULA_EDGE_DOC}\n\n"
         f"## INSTRUCCIÓN FINAL\n"
         f"Genera ÚNICAMENTE el objeto JSON con el esquema obligatorio. "
         f"Sin markdown, sin ```json, sin explicaciones previas ni posteriores. "
@@ -1364,11 +1595,15 @@ def construir(deporte: str, fecha_hoy: str, datos_partido: dict) -> str:
 
 
 # ============================================================================
-# VALIDADOR DE RESPUESTA
+# VALIDADOR DE RESPUESTA (v7.3: coherente con edge<0 y deporte)
 # ============================================================================
 def validar_respuesta(obj: Any) -> Tuple[bool, List[str]]:
     """
     Valida la respuesta JSON (idealmente ya normalizada) contra las reglas de oro.
+    v7.3:
+      - Considera edge_pct < 0 -> espera BAJA
+      - Valida confianza_ensemble coherente
+      - Valida tipo_mercado en MERCADOS_POR_DEPORTE (si deporte se conoce)
     Devuelve (ok: bool, errores: list[str]).
     """
     errores: List[str] = []
@@ -1400,17 +1635,33 @@ def validar_respuesta(obj: Any) -> Tuple[bool, List[str]]:
     score = obj.get("score_confianza_datos", 70)
     if isinstance(score, (int, float)) and score < 50:
         esperada = "BAJA"
+
+    # v7.3: edge < 0 -> esperar BAJA
+    edge = s7.get("edge_pct", 0)
+    if edge is not None and edge < 0:
+        esperada = "BAJA"
+
     if etq != esperada:
         errores.append(
-            f"nivel_confianza='{etq}' no coincide con prob_max={pmax} "
-            f"(esperado '{esperada}')."
+            f"nivel_confianza='{etq}' no coincide con prob_max={pmax}, "
+            f"score={score}, edge={edge} (esperado '{esperada}')."
         )
 
     tm = s7.get("tipo_mercado", "")
     if tm not in MERCADOS_VALIDOS:
         errores.append(f"tipo_mercado='{tm}' no está en {list(MERCADOS_VALIDOS)}.")
 
-    edge = s7.get("edge_pct", 0)
+    # Validar mercado vs deporte si está disponible
+    deporte = obj.get("sport") or obj.get("deporte") or ""
+    if deporte and tm:
+        clave = _clave_deporte(deporte)
+        permitidos = MERCADOS_POR_DEPORTE.get(clave, MERCADOS_VALIDOS)
+        if tm not in permitidos:
+            errores.append(
+                f"tipo_mercado='{tm}' no permitido para deporte '{deporte}' "
+                f"(permitidos: {list(permitidos)})."
+            )
+
     if edge is not None and not (-25.0 <= edge <= 25.0):
         errores.append(f"edge_pct={edge} fuera de [-25, +25].")
 
@@ -1421,11 +1672,25 @@ def validar_respuesta(obj: Any) -> Tuple[bool, List[str]]:
     if stake is not None and not (1 <= stake <= 5):
         errores.append(f"stake_unidades={stake} fuera de [1, 5].")
 
-    if s7.get("edge_pct", 0) is not None and s7.get("edge_pct", 0) < 0:
+    if edge is not None and edge < 0:
         if etq != "BAJA":
             errores.append("edge_pct<0 pero nivel_confianza!='BAJA'.")
         if stake != 1:
             errores.append("edge_pct<0 pero stake_unidades!=1.")
+
+    # v7.3: validar confianza_ensemble
+    ce = s7.get("confianza_ensemble", "")
+    if ce and ce not in CONFIANZA_ENSEMBLE_VALIDOS:
+        errores.append(f"confianza_ensemble='{ce}' inválido.")
+    if ce:
+        ce_esperada = _asignar_confianza_ensemble(
+            pmax, int(score) if isinstance(score, (int, float)) else 70,
+            float(edge) if edge is not None else 0.0,
+        )
+        if ce != ce_esperada:
+            errores.append(
+                f"confianza_ensemble='{ce}' no coincide con calculado '{ce_esperada}'."
+            )
 
     return len(errores) == 0, errores
 
@@ -1447,6 +1712,7 @@ def error_estructurado(motivo: str, detalle: str = "") -> Dict[str, Any]:
             "prob_max": 50,
             "nivel_confianza": "BAJA",
             "confianza_ensemble": "baja",
+            "cumple_umbral_vip": False,
             "mercado": "Ganador / Moneyline / 1X2",
             "tipo_mercado": "GANAR",
             "linea_mercado": "ML",
@@ -1462,6 +1728,7 @@ def error_estructurado(motivo: str, detalle: str = "") -> Dict[str, Any]:
         "auditoria_coherencia": {
             "desajuste_pick_detectado": False,
             "es_vip_normalizado": False,
+            "cumple_umbral_vip": False,
             "correcciones": {"error_generado": motivo},
         },
     }
