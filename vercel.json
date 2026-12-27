@@ -4,6 +4,7 @@
   "trailingSlash": false,
   "functions": {
     "api/*.py": {
+      "runtime": "python3.12",
       "maxDuration": 30,
       "includeFiles": "{api/_config/pagos_config.json,api/comun.py}"
     }
@@ -67,10 +68,24 @@
       ]
     },
     {
+      "source": "/api/vip.py",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
       "source": "/api/vip_historial",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/api/vip_historial.py",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
     },
@@ -78,7 +93,13 @@
       "source": "/api/pago",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/api/pago.py",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
     },
@@ -109,6 +130,7 @@
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap.py" },
     { "source": "/partido/:id", "destination": "/api/partido.py?id=:id" },
+
     { "source": "/api/vip", "destination": "/api/vip.py" },
     { "source": "/api/pago", "destination": "/api/pago.py" },
     { "source": "/api/admin", "destination": "/api/admin.py" },
@@ -124,6 +146,8 @@
     { "source": "/api/pagos_config.json", "destination": "/api/_block.py" },
     { "source": "/api/_config/pagos_config.json", "destination": "/api/_block.py" },
 
+    { "source": "/api/_block", "destination": "/api/_block.py" },
+    { "source": "/api/_block.py", "destination": "/api/_block.py" },
     { "source": "/api/sitemap.py", "destination": "/api/sitemap.py" },
     { "source": "/api/partidos.py", "destination": "/api/partidos.py" },
     { "source": "/api/vip.py", "destination": "/api/vip.py" },
