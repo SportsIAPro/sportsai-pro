@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial · v3.0
+KromoScore · /api/vip_historial · v3.3
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y mejoras):
   1. `total` = total_validos + total_pendientes (semántica clara).
@@ -15,18 +15,36 @@ Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y mejoras):
  10. Comentarios sobre índices de Firestore requeridos.
  11. `picks[:limit]` en vez de `picks[:50]` fijo.
  12. Compatibilidad 100% con frontend: mismos campos base.
+
+Fusión v3.0 + v3.1 → v3.2 (sincronización con firestore.rules v3.7):
+ 13. Guardián VIP en GET: redacta `pick_recomendado`, `tipo_mercado`,
+     `linea_mercado`, `edge_pct`, `cuota_mercado`, `prob_pick` y
+     `justificacion_vip` si no hay credencial VIP válida.
+ 14. Tope `<= 84` en `prob_pick` y filtro de rango `[desde, hasta]`.
+ 15. `Vary: Origin, If-None-Match` y `cache_ok=vip_autorizado`.
+
+Cambios v3.2 → v3.3 (endurecimiento adicional):
+ 16. `Cache-Control: private, no-store` estricto en respuestas VIP
+     autorizadas (nunca caché compartida con credenciales).
+ 17. Rate limit best-effort por IP con `429` y `Retry-After` (acotado en RAM).
+ 18. Saneamiento de textos con `limpiar()` y cabeceras `Referrer-Policy`
+     + `Cross-Origin-Resource-Policy`.
+ 19. Hook opcional `VIP_SESSION_VERIFY_URL` (fail-closed si falla).
 ============================================================================
 """
 import os
 import sys
 import json
 import time
+import hmac
 import hashlib
 import email.utils
 import traceback
 import datetime as dt
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+
+import requests
 
 API_DIR = os.path.dirname(os.path.realpath(__file__))
 if API_DIR not in sys.path:
@@ -47,7 +65,11 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 MAX_DOCS_SCAN = 2000
 MAX_PICKS_RESPONSE = 200
 DEFAULT_PICKS_RESPONSE = 50
-VERSION = "3.0"
+VERSION = "3.3"
+
+RATE_LIMIT_WINDOW_SEC = max(10, int(os.environ.get("VIP_HIST_RL_WINDOW", "60")))
+RATE_LIMIT_MAX_REQ = max(5, int(os.environ.get("VIP_HIST_RL_MAX", "60")))
+_RL_BUCKETS = {}
 
 _DB_CACHE = None
 
@@ -73,44 +95,131 @@ def _parse_http_date(valor):
         return None
 
 
+def _cap_prob_84(val):
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except Exception:
+        return None
+    return min(84.0, max(0.0, round(num, 1)))
+
+
+def _extraer_token(headers) -> str:
+    auth = (headers.get("Authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
+        if tok:
+            return tok
+    return (headers.get("X-VIP-Token") or headers.get("X-VIP-Key") or "").strip()
+
+
+def _verificar_sesion_externa(token: str) -> bool:
+    url = (os.environ.get("VIP_SESSION_VERIFY_URL") or "").strip()
+    if not url or not token:
+        return False
+    try:
+        resp = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json={"scope": "vip_historial"},
+            timeout=4,
+        )
+        if resp.status_code != 200:
+            return False
+        data = resp.json() or {}
+        return bool(data.get("ok") and data.get("vip_activo"))
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        return False
+
+
+def _autorizado_vip(headers) -> bool:
+    token = _extraer_token(headers)
+    if not token:
+        return False
+    expected = (os.environ.get("VIP_HISTORIAL_TOKEN") or os.environ.get("VIP_READ_TOKEN") or "").strip()
+    if expected and hmac.compare_digest(token, expected):
+        return True
+    return _verificar_sesion_externa(token)
+
+
+def _cliente_ip(headers, client_address) -> str:
+    xff = (headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()[:64]
+    return str((client_address or ["unknown"])[0])[:64]
+
+
+def _rate_limit_permitido(ip: str):
+    ahora_ts = time.monotonic()
+    bucket = _RL_BUCKETS.get(ip)
+    if not bucket:
+        _RL_BUCKETS[ip] = [ahora_ts]
+        return True, 0
+    recientes = [t for t in bucket if (ahora_ts - t) < RATE_LIMIT_WINDOW_SEC]
+    if len(recientes) >= RATE_LIMIT_MAX_REQ:
+        _RL_BUCKETS[ip] = recientes
+        retry_after = max(1, int(RATE_LIMIT_WINDOW_SEC - (ahora_ts - recientes[0])))
+        return False, retry_after
+    recientes.append(ahora_ts)
+    _RL_BUCKETS[ip] = recientes
+    if len(_RL_BUCKETS) > 4096:
+        for k in list(_RL_BUCKETS.keys())[:1024]:
+            _RL_BUCKETS.pop(k, None)
+    return True, 0
+
+
+def _texto_seguro(val, max_len=240) -> str:
+    txt = limpiar(val) if callable(limpiar) else val
+    return str(txt or "").strip()[:max_len]
+
+
 class handler(BaseHTTPRequestHandler):
-    def _json(self, code, payload, cache_ok=None, extra_headers=None):
+    def _json(self, code, payload, cache_ok=None, extra_headers=None, private_cache=False):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
 
         if cache_ok is None:
-            cache_ok = (code == 200)
+            cache_ok = (code == 200) and not private_cache
 
-        if cache_ok and code == 200 and self.headers.get("If-None-Match") == etag:
+        origin = self.headers.get("Origin", "")
+        vary_val = "Origin, If-None-Match"
+
+        if cache_ok and not private_cache and code == 200 and self.headers.get("If-None-Match") == etag:
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600")
+            self.send_header("Vary", vary_val)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            origin = self.headers.get("Origin", "")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             if origin in ALLOWED_ORIGINS:
                 self.send_header("Access-Control-Allow-Origin", origin)
-                self.send_header("Vary", "Origin")
             self.end_headers()
             return
 
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        if cache_ok:
+        if private_cache:
+            self.send_header("Cache-Control", "private, no-store")
+        elif cache_ok:
             self.send_header("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600")
         else:
             self.send_header("Cache-Control", "no-store")
         self.send_header("ETag", etag)
+        self.send_header("Vary", vary_val)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, str(v))
-        origin = self.headers.get("Origin", "")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
@@ -119,14 +228,24 @@ class handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
+        self.send_header("Vary", "Origin, If-None-Match")
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match, Authorization, X-VIP-Token, X-VIP-Key")
         self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
     def do_GET(self):
         try:
+            ip = _cliente_ip(self.headers, self.client_address)
+            permitido, retry_after = _rate_limit_permitido(ip)
+            if not permitido:
+                return self._json(
+                    429,
+                    {"ok": False, "error": "Demasiadas solicitudes"},
+                    cache_ok=False,
+                    extra_headers={"Retry-After": str(retry_after)},
+                )
+
             qs = parse_qs(urlparse(self.path).query)
             dias_raw = (qs.get("dias") or ["7"])[0]
             try:
@@ -140,6 +259,7 @@ class handler(BaseHTTPRequestHandler):
             except Exception:
                 limit = DEFAULT_PICKS_RESPONSE
 
+            vip_autorizado = _autorizado_vip(self.headers)
             db = _get_db_cached()
 
             hoy = ahora().date()
@@ -150,6 +270,7 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(200, {
                     "ok": True,
                     "version": VERSION,
+                    "vip_protegido": not vip_autorizado,
                     "dias": dias,
                     "desde": desde,
                     "hasta": hasta,
@@ -160,7 +281,7 @@ class handler(BaseHTTPRequestHandler):
                     "truncado": False,
                     "acierto_7d": {"pct": 0, "aciertos": 0, "total": 0, "pct_exacto": 0.0},
                     "picks": [],
-                })
+                }, cache_ok=not vip_autorizado, private_cache=vip_autorizado)
 
             picks = []
             aciertos = 0
@@ -188,8 +309,8 @@ class handler(BaseHTTPRequestHandler):
 
                 for d in docs:
                     data = d.to_dict() or {}
-                    fecha = str(data.get("fecha", ""))
-                    if fecha < desde:
+                    fecha = _texto_seguro(data.get("fecha", ""), 16)
+                    if not fecha or fecha < desde or fecha > hasta:
                         continue
                     res = str(data.get("resultado_ia", "") or "").strip().upper()
                     if res in ("ACIERTO", "FALLO"):
@@ -200,7 +321,7 @@ class handler(BaseHTTPRequestHandler):
                         total_pendientes += 1
                         continue
 
-                    ff = data.get("fecha_finalizado", "")
+                    ff = _texto_seguro(data.get("fecha_finalizado", ""), 40)
                     if ff:
                         try:
                             if ultimo_finalizado is None or str(ff) > str(ultimo_finalizado):
@@ -208,25 +329,27 @@ class handler(BaseHTTPRequestHandler):
                         except Exception:
                             pass
 
+                    prob_capped = _cap_prob_84(data.get("prob_pick"))
                     picks.append({
-                        "match_id": data.get("match_id") or d.id,
+                        "match_id": _texto_seguro(data.get("match_id") or d.id, 80),
                         "fecha": fecha,
-                        "deporte": data.get("deporte", ""),
-                        "liga": data.get("liga", ""),
-                        "local": data.get("local", ""),
-                        "visitante": data.get("visitante", ""),
-                        "pick_recomendado": data.get("pick_recomendado", ""),
-                        "tipo_mercado": data.get("tipo_mercado", ""),
-                        "linea_mercado": data.get("linea_mercado", ""),
-                        "edge_pct": data.get("edge_pct"),
-                        "cuota_mercado": data.get("cuota_mercado"),
-                        "prob_pick": data.get("prob_pick"),
-                        "confianza_ensemble": data.get("confianza_ensemble", "media"),
-                        "justificacion_vip": data.get("justificacion_vip", ""),
+                        "deporte": _texto_seguro(data.get("deporte", ""), 40),
+                        "liga": _texto_seguro(data.get("liga", ""), 80),
+                        "local": _texto_seguro(data.get("local", ""), 80),
+                        "visitante": _texto_seguro(data.get("visitante", ""), 80),
+                        "pick_recomendado": _texto_seguro(data.get("pick_recomendado", ""), 120) if vip_autorizado else "",
+                        "tipo_mercado": _texto_seguro(data.get("tipo_mercado", ""), 40) if vip_autorizado else "",
+                        "linea_mercado": _texto_seguro(data.get("linea_mercado", ""), 40) if vip_autorizado else "",
+                        "edge_pct": data.get("edge_pct") if vip_autorizado else None,
+                        "cuota_mercado": data.get("cuota_mercado") if vip_autorizado else None,
+                        "prob_pick": prob_capped if vip_autorizado else None,
+                        "confianza_ensemble": _texto_seguro(data.get("confianza_ensemble", "media"), 24),
+                        "justificacion_vip": _texto_seguro(data.get("justificacion_vip", ""), 600) if vip_autorizado else "",
                         "resultado_ia": res,
-                        "marcador_real": data.get("marcador_real", ""),
-                        "marcador_estimado": data.get("marcador_estimado", ""),
+                        "marcador_real": _texto_seguro(data.get("marcador_real", ""), 40),
+                        "marcador_estimado": _texto_seguro(data.get("marcador_estimado", ""), 40),
                         "fecha_finalizado": ff,
+                        "vip_bloqueado": not vip_autorizado,
                     })
             except Exception:
                 traceback.print_exc(file=sys.stderr)
@@ -256,6 +379,7 @@ class handler(BaseHTTPRequestHandler):
             return self._json(200, {
                 "ok": True,
                 "version": VERSION,
+                "vip_protegido": not vip_autorizado,
                 "dias": dias,
                 "desde": desde,
                 "hasta": hasta,
@@ -271,7 +395,7 @@ class handler(BaseHTTPRequestHandler):
                     "pct_exacto": pct_exacto,
                 },
                 "picks": picks[:limit],
-            }, extra_headers=extra_headers)
+            }, cache_ok=not vip_autorizado, private_cache=vip_autorizado, extra_headers=extra_headers)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno"}, cache_ok=False)
