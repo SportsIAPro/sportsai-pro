@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/pago · v4.0 (Completo, en 1 sola parte, sin errores de indentación)
+KromoScore · /api/pago · v4.2 (Completo, en 1 sola parte, sin errores de indentación)
 GET: datos de pago públicos · POST: reportar pago.
 ============================================================================
 Sincronizado con:
-  - api/comun.py v2.6
+  - api/comun.py v2.7
   - api/admin.py v3.0
-  - firestore.rules v3.0
+  - firestore.rules v3.7
   - pagos_config.json v3.0
   - vercel.json v3.0
   - admin.html v2.0
@@ -23,16 +23,27 @@ Mejoras aplicadas (sin quitar nada de versiones anteriores):
   9. origen: "api_pago" en el documento de pagos_pendientes.
  10. Header X-Kromo-Origin: pago.
  11. Logging de rechazos por referencia duplicada / rate limit / txid duplicado.
+
+Fusión v4.0 + v4.1 → v4.2:
+ 12. Inserción segura de API_DIR en sys.path antes de importar comun.
+ 13. Hash SHA-256 en la clave de rate_limit para referencias.
+ 14. Headers X-Request-Id y Referrer-Policy: no-referrer.
 ============================================================================
 """
+import hashlib
 import json
 import logging
 import os
 import re
 import sys
 import traceback
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
+
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
 
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists
@@ -82,6 +93,13 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = (self.headers.get("X-Request-Id") or str(uuid.uuid4()))[:64]
+            self._rid = rid
+        return rid
+
     def _json(self, code, payload, cache="no-store"):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -91,7 +109,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Kromo-Origin", "pago")
+        self.send_header("X-Request-Id", self._req_id())
         self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
@@ -101,8 +121,9 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
             traceback.print_exc(file=sys.stderr)
@@ -210,11 +231,13 @@ class handler(BaseHTTPRequestHandler):
 
             db = get_db()
 
-            if exceso_limite(db, "pago", ip_hash(self.headers), RATE_LIMIT_IP_MAX, RATE_LIMIT_IP_WINDOW):
-                log.info("Rate limit IP excedido para pago")
+            ip_h = ip_hash(self.headers)
+            if exceso_limite(db, "pago", ip_h, RATE_LIMIT_IP_MAX, RATE_LIMIT_IP_WINDOW):
+                log.info("Rate limit IP excedido para pago (%s)", ip_h[:8])
                 return self._json(429, {"ok": False, "error": "Demasiados reportes. Intenta más tarde."})
 
-            if exceso_limite(db, "pago_ref", referencia[:60], RATE_LIMIT_REF_MAX, RATE_LIMIT_REF_WINDOW):
+            ref_hash = hashlib.sha256(referencia.encode("utf-8")).hexdigest()[:24]
+            if exceso_limite(db, "pago_ref", ref_hash, RATE_LIMIT_REF_MAX, RATE_LIMIT_REF_WINDOW):
                 log.info("Rate limit referencia excedido: %s", referencia[:8])
                 return self._json(
                     429,
