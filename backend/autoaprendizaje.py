@@ -1,10 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/autoaprendizaje.py · v2.6
-- Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
-- Conserva FieldFilter, order_by+limit (con limit en fallback), fallback matches_vip/matches,
-  freno 429 y failover Groq.
-- Agrega censura de secretos en logs, saneamiento de doc_id, cierre de sesión HTTP y resiliencia en lecciones_liga.
+KromoScore · backend/autoaprendizaje.py · v3.0 (Completo, en 1 sola parte)
+============================================================================
+Modelo fijado en gemini-3.5-flash-lite con SDK google-genai y modo JSON.
+Conserva FieldFilter, order_by+limit (con limit en fallback), fallback
+matches_vip/matches, freno 429 y failover Groq.
+
+Cambios v2.6 → v3.0:
+  1. _extraer_lista_json() usa regex para quitar backticks (como ensemble.py).
+     Resuelve ```json\n[...]\n``` con newlines.
+  2. main(): marca leccion_hecha=True también en historial (antes solo en matches).
+  3. Comentarios explicativos.
+============================================================================
 """
 import os
 import re
@@ -72,10 +79,9 @@ def _extraer_lista_json(texto):
     t = (texto or "").strip()
     if not t:
         return []
-    if t.startswith("```"):
-        t = t.strip("`")
-        if t.lower().startswith("json"):
-            t = t[4:]
+    t = re.sub(r"^```(?:json)?\s*", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"\s*```$", "", t)
+    t = re.sub(r"^(?:json)?\s*", "", t, flags=re.IGNORECASE)
     ini, fin = t.find("["), t.rfind("]")
     if ini != -1 and fin > ini:
         t = t[ini:fin + 1]
@@ -152,7 +158,7 @@ def recolectar_fallos_por_liga():
             vistos.add(gid)
 
             analisis, marcador_est = _obtener_analisis_y_marcador(d, gid)
-            if not analisis and col == "matches":
+            if not analisis:
                 sin_analisis.append(gid)
                 continue
 
@@ -178,10 +184,6 @@ def recolectar_fallos_por_liga():
             })
 
     return por_liga, sin_analisis
-
-
-def _extraer_lecciones_groq(texto):
-    return _extraer_lista_json(texto)
 
 
 def _fallback_groq(prompt):
@@ -257,7 +259,7 @@ def generar_lecciones_liga(liga, fallos):
 
 
 def main():
-    log.info(f"🧠 KromoScore Autoaprendizaje v2.6 · modelo={MODELO_IA}")
+    log.info(f"🧠 KromoScore Autoaprendizaje v3.0 · modelo={MODELO_IA}")
     try:
         por_liga, sin_analisis = recolectar_fallos_por_liga()
     except Exception as ex:
@@ -265,10 +267,13 @@ def main():
         return
 
     for gid in sin_analisis:
-        try:
-            db.collection("matches").document(gid).set({"leccion_hecha": True}, merge=True)
-        except Exception as ex:
-            log.warning(f"⚠️ No se pudo marcar leccion_hecha en {gid}: {_censurar(ex)}")
+        for col in ("matches", "historial"):
+            try:
+                m_ref = db.collection(col).document(gid)
+                if m_ref.get().exists:
+                    m_ref.set({"leccion_hecha": True}, merge=True)
+            except Exception as ex:
+                log.warning(f"⚠️ No se pudo marcar leccion_hecha en {col}/{gid}: {_censurar(ex)}")
 
     if not por_liga:
         log.info("✅ No hay fallos con análisis pendientes por auditar.")
