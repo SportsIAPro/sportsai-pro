@@ -1,13 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/fuentes.py · v2.8
-- Fuente principal LVBP: MLB Stats API (statsapi.mlb.com, sportId=17, leagueId=135)
-  con calendario, marcadores en vivo, lanzadores probables, standings y escudos.
-- Enriquecimiento cruzado: combina MLB Stats API con el historial cronológico de
-  TheSportsDB (h2h_reciente, ultimos_5_juegos, promedio_ponderado_reciente, splits)
-  sin fuga de datos futuros y sin romper si TSDB falla.
-- Caché en memoria con TTL de 30 min para evitar datos obsoletos.
-- Validación estricta de JSON (_json_seguro) y conversión UTC -> VZLA (-4).
+KromoScore · backend/fuentes.py · v5.0 (Completo, en 1 sola parte)
+============================================================================
+Fuente principal LVBP y MLB: MLB Stats API (statsapi.mlb.com) con calendario,
+marcadores en vivo, lanzadores probables, standings y escudos.
+Enriquecimiento cruzado con TheSportsDB (historial cronológico LVBP) sin fuga
+de datos futuros.
+
+Cambios v2.8 → v5.0:
+  1. Extensión a MLB vía MLB Stats API (sportId=1).
+  2. _schedule_mlb_stats() generalizado (LVBP + MLB).
+  3. _cargar_standings_mlb(season, league_id) con cache por (season, league_id).
+  4. _h2h_reciente() con res_local (W/L/D desde local) y orden ascendente.
+  5. _escudo_mlb_espn() fallback de escudos MLB.
+  6. log.debug de cache hits y log.info de conteo devuelto.
+  7. obtener(liga, fecha) acepta LVBP y MLB.
+  8. Comentarios explicativos.
+============================================================================
 """
 import logging
 import re
@@ -38,13 +47,26 @@ ESCUDOS_LVBP_MLB_IDS = {
     "bravos de margarita": 5583,
 }
 
+ESCUDOS_MLB_ESPN = {
+    "new york yankees": "nyy", "boston red sox": "bos", "houston astros": "hou",
+    "los angeles dodgers": "lad", "san diego padres": "sd", "atlanta braves": "atl",
+    "philadelphia phillies": "phi", "new york mets": "nym", "chicago cubs": "chc",
+    "st. louis cardinals": "stl", "san francisco giants": "sf", "los angeles angels": "laa",
+    "texas rangers": "tex", "seattle mariners": "sea", "toronto blue jays": "tor",
+    "baltimore orioles": "bal", "tampa bay rays": "tb", "cleveland guardians": "cle",
+    "minnesota twins": "min", "detroit tigers": "det", "kansas city royals": "kc",
+    "chicago white sox": "cws", "milwaukee brewers": "mil", "st. louis cardinals": "stl",
+    "cincinnati reds": "cin", "pittsburgh pirates": "pit", "colorado rockies": "col",
+    "arizona diamondbacks": "ari", "miami marlins": "mia", "washington nationals": "wsh",
+}
 
-def _norm_equipo(nombre: str) -> str:
+
+def _norm_equipo(nombre):
     txt = unicodedata.normalize("NFKD", str(nombre or "").strip().lower())
     return "".join(c for c in txt if not unicodedata.combining(c))
 
 
-def _escudo_lvbp(nombre: str, team_id=None, fallback_tsdb: str = "") -> str:
+def _escudo_lvbp(nombre, team_id=None, fallback_tsdb=""):
     if fallback_tsdb:
         return str(fallback_tsdb).strip()
     tid = team_id or ESCUDOS_LVBP_MLB_IDS.get(_norm_equipo(nombre))
@@ -53,8 +75,17 @@ def _escudo_lvbp(nombre: str, team_id=None, fallback_tsdb: str = "") -> str:
     return ""
 
 
+def _escudo_mlb_espn(nombre, fallback=""):
+    if fallback:
+        return str(fallback).strip()
+    k = _norm_equipo(nombre)
+    abbr = ESCUDOS_MLB_ESPN.get(k)
+    if abbr:
+        return f"https://a.espncdn.com/i/teamlogos/mlb/500/{abbr}.png"
+    return ""
+
+
 def parse_fecha_tsdb(fecha_str):
-    """Parsea una fecha de TheSportsDB (YYYY-MM-DD o ISO) a datetime UTC aware."""
     if not fecha_str:
         return None
     try:
@@ -70,7 +101,6 @@ def parse_fecha_tsdb(fecha_str):
 
 
 def _es_lvbp_texto(txt):
-    """Detecta si un texto corresponde a LVBP o a equipos/regiones de Venezuela."""
     t = _norm_equipo(txt)
     return any(k in t for k in (
         "lvbp", "venezuel", "caracas", "magallanes", "cardenales",
@@ -184,6 +214,7 @@ def _cargar_lvbp(fecha_ref=None):
     temp = _temporada_lvbp(fecha_ref)
     cached = _CACHE_TEMPORADAS.get(temp)
     if cached and (time.time() - cached["ts"]) < _CACHE_TTL:
+        log.debug("Cache hit LVBP temporada %s", temp)
         return cached["data"]
 
     eventos, tabla = _consultar_tsdb_temporada(temp)
@@ -286,13 +317,20 @@ def _h2h_reciente(previos, home, away):
     hk, ak = _norm_equipo(home), _norm_equipo(away)
     duelos = []
     for j in previos:
-        if {_norm_equipo(j["home"]), _norm_equipo(j["away"])} == {hk, ak}:
+        hj, aj = _norm_equipo(j["home"]), _norm_equipo(j["away"])
+        if {hj, aj} == {hk, ak}:
+            if hj == hk:
+                res_local = "W" if j["gl"] > j["gv"] else ("L" if j["gv"] > j["gl"] else "D")
+            else:
+                res_local = "W" if j["gv"] > j["gl"] else ("L" if j["gl"] > j["gv"] else "D")
             duelos.append({
                 "fecha": j["fecha"],
                 "local": j["home"],
                 "visitante": j["away"],
                 "marcador": f"{j['gl']}-{j['gv']}",
+                "res_local": res_local,
             })
+    duelos.sort(key=lambda x: str(x.get("fecha") or ""))
     return duelos[-5:]
 
 
@@ -333,17 +371,18 @@ def _promedio_ponderado(u5, cf, cc, jj):
     return favor_pond, contra_pond
 
 
-def _cargar_standings_mlb_lvbp(season):
-    cached = _CACHE_MLB_STANDINGS.get(season)
+def _cargar_standings_mlb(season, league_id):
+    cache_key = f"{season}:{league_id}"
+    cached = _CACHE_MLB_STANDINGS.get(cache_key)
     if cached and (time.time() - cached["ts"]) < _CACHE_TTL:
+        log.debug("Cache hit standings %s", cache_key)
         return cached["data"]
     standings = {}
+    params = {"season": season, "standingsTypes": "regularSeason"}
+    if league_id:
+        params["leagueId"] = str(league_id)
     try:
-        r = SESSION.get(
-            f"{MLB_STATS_API}/standings",
-            params={"leagueId": "135", "season": season, "standingsTypes": "regularSeason"},
-            timeout=15,
-        )
+        r = SESSION.get(f"{MLB_STATS_API}/standings", params=params, timeout=15)
         data = _json_seguro(r)
         if isinstance(data, dict):
             for rec in data.get("records") or []:
@@ -363,12 +402,12 @@ def _cargar_standings_mlb_lvbp(season):
                         "racha": streak,
                     }
     except Exception as ex:
-        log.warning(f"⚠️ MLB Stats API standings LVBP ({season}) no disponible: {ex}")
-    _CACHE_MLB_STANDINGS[season] = {"ts": time.time(), "data": standings}
+        log.warning(f"⚠️ MLB Stats API standings {cache_key} no disponible: {ex}")
+    _CACHE_MLB_STANDINGS[cache_key] = {"ts": time.time(), "data": standings}
     return standings
 
 
-def _construir_lado_lvbp(nombre, fecha, tabla_norm, hist_stats, st_mlb=None, rec_mlb="", pitcher=""):
+def _construir_lado(nombre, fecha, tabla_norm, hist_stats, st_mlb=None, rec_mlb="", pitcher=""):
     eq_key = _norm_equipo(nombre)
     t = tabla_norm.get(eq_key, {})
     st = hist_stats.get(eq_key, {})
@@ -459,26 +498,24 @@ def _construir_lado_lvbp(nombre, fecha, tabla_norm, hist_stats, st_mlb=None, rec
     return {k: v for k, v in bloque.items() if v not in ("", [], {}, None)}
 
 
-def _lvbp_mlb_api(fecha, tabla_norm=None, hist_stats=None, previos=None):
+def _schedule_mlb_stats(sport_id, league_id, fecha, tabla_norm=None, hist_stats=None, previos=None, prefix="LVBP"):
     season = _anio_temporada_mlb(fecha)
-    standings = _cargar_standings_mlb_lvbp(season)
+    standings = _cargar_standings_mlb(season, league_id)
     tabla_norm = tabla_norm or {}
     hist_stats = hist_stats or {}
     previos = previos or []
+    params = {
+        "sportId": str(sport_id),
+        "date": fecha,
+        "hydrate": "probablePitcher,linescore,team",
+    }
+    if league_id:
+        params["leagueId"] = str(league_id)
     try:
-        r = SESSION.get(
-            f"{MLB_STATS_API}/schedule",
-            params={
-                "sportId": "17",
-                "leagueId": "135",
-                "date": fecha,
-                "hydrate": "probablePitcher,linescore,team",
-            },
-            timeout=15,
-        )
+        r = SESSION.get(f"{MLB_STATS_API}/schedule", params=params, timeout=15)
         data = _json_seguro(r)
     except Exception as ex:
-        log.warning(f"⚠️ MLB Stats API schedule LVBP ({fecha}) falló: {ex}")
+        log.warning(f"⚠️ MLB Stats API schedule {prefix} ({fecha}) falló: {ex}")
         return []
 
     if not isinstance(data, dict):
@@ -538,15 +575,19 @@ def _lvbp_mlb_api(fecha, tabla_norm=None, hist_stats=None, previos=None):
             rec_h, pit_h = _rec_y_pitcher(home_obj, st_h)
             rec_a, pit_a = _rec_y_pitcher(away_obj, st_a)
 
-            escudo_h = _escudo_lvbp(h, home_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(h), {}).get("strTeamBadge", ""))
-            escudo_a = _escudo_lvbp(a, away_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(a), {}).get("strTeamBadge", ""))
+            if prefix == "LVBP":
+                escudo_h = _escudo_lvbp(h, home_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(h), {}).get("strTeamBadge", ""))
+                escudo_a = _escudo_lvbp(a, away_team_id, fallback_tsdb=tabla_norm.get(_norm_equipo(a), {}).get("strTeamBadge", ""))
+            else:
+                escudo_h = _escudo_mlb_espn(h, fallback=(home_team_obj.get("logo") or ""))
+                escudo_a = _escudo_mlb_espn(a, fallback=(away_team_obj.get("logo") or ""))
 
             game_pk = g.get("gamePk") or f"{h}_{a}"
-            venue = ((g.get("venue") or {}).get("name")) or "Estadio LVBP"
+            venue = ((g.get("venue") or {}).get("name")) or ("Estadio LVBP" if prefix == "LVBP" else "Estadio MLB")
             out.append({
-                "sport": "LVBP",
-                "league": "LVBP · Venezuela",
-                "game_id": f"LVBP_MLB_{game_pk}",
+                "sport": prefix,
+                "league": "LVBP · Venezuela" if prefix == "LVBP" else "MLB",
+                "game_id": f"{prefix}_MLB_{game_pk}",
                 "solo_marcador": False,
                 "home": {"nombre": h, "escudo": escudo_h},
                 "away": {"nombre": a, "escudo": escudo_a},
@@ -557,11 +598,22 @@ def _lvbp_mlb_api(fecha, tabla_norm=None, hist_stats=None, previos=None):
                 "hora": hora_vzla,
                 "fecha": fecha_vzla or fecha,
                 "venue": venue,
-                "datos_local": _construir_lado_lvbp(h, fecha, tabla_norm, hist_stats, st_h, rec_h, pit_h),
-                "datos_visitante": _construir_lado_lvbp(a, fecha, tabla_norm, hist_stats, st_a, rec_a, pit_a),
+                "datos_local": _construir_lado(h, fecha, tabla_norm, hist_stats, st_h, rec_h, pit_h),
+                "datos_visitante": _construir_lado(a, fecha, tabla_norm, hist_stats, st_a, rec_a, pit_a),
                 "h2h_reciente": _h2h_reciente(previos, h, a),
             })
+    if out:
+        log.info("%s MLB Stats API devolvió %d juegos para %s", prefix, len(out), fecha)
+    else:
+        log.info("%s MLB Stats API no devolvió juegos para %s", prefix, fecha)
     return out
+
+
+def _lvbp_mlb_api(fecha, tabla_norm=None, hist_stats=None, previos=None):
+    return _schedule_mlb_stats(
+        17, 135, fecha,
+        tabla_norm=tabla_norm, hist_stats=hist_stats, previos=previos, prefix="LVBP"
+    )
 
 
 def lvbp(fecha):
@@ -613,15 +665,37 @@ def lvbp(fecha):
             "hora": hora_vzla,
             "fecha": fecha_vzla,
             "venue": e.get("strVenue") or "Estadio LVBP",
-            "datos_local": _construir_lado_lvbp(h, fecha, tabla_norm, hist_stats),
-            "datos_visitante": _construir_lado_lvbp(a, fecha, tabla_norm, hist_stats),
+            "datos_local": _construir_lado(h, fecha, tabla_norm, hist_stats),
+            "datos_visitante": _construir_lado(a, fecha, tabla_norm, hist_stats),
             "h2h_reciente": _h2h_reciente(previos, h, a),
         })
+    if out:
+        log.info("LVBP TSDB fallback devolvió %d juegos para %s", len(out), fecha)
     return out
 
 
+def mlb(fecha):
+    """
+    Obtiene los juegos de MLB del día usando MLB Stats API (sportId=1).
+    No usa TSDB (no tiene datos MLB completos). Devuelve lista de partidos.
+    """
+    return _schedule_mlb_stats(1, None, fecha, prefix="MLB")
+
+
 def obtener(liga, fecha):
+    """
+    Punto de entrada compatible con main.py.
+    - "LVBP" → lvbp(fecha)
+    - "MLB"  → mlb(fecha)
+    - Otros  → []
+    """
+    lg = (liga or "").strip().upper()
     try:
-        return lvbp(fecha) if (liga or "").strip().upper() == "LVBP" else []
+        if lg == "LVBP":
+            return lvbp(fecha)
+        if lg == "MLB":
+            return mlb(fecha)
+        return []
     except Exception:
+        log.exception("fuentes.obtener(%s, %s) falló", liga, fecha)
         return []
