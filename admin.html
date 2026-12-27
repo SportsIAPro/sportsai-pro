@@ -100,6 +100,13 @@ var SOLO_PENDIENTES = false;
 var REQ_TIMEOUT_MS = 15000;
 var $ = function (s) { return document.querySelector(s); };
 
+function reqId() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  return "adm-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
 function toast(msg, tipo) {
   var existing = document.querySelector(".toast");
   if (existing) existing.remove();
@@ -115,7 +122,11 @@ function call(accion, extra) {
   var timer = setTimeout(function () { controller.abort(); }, REQ_TIMEOUT_MS);
   return fetch("/api/admin", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Key": KEY },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Key": KEY,
+      "X-Request-Id": reqId()
+    },
     body: JSON.stringify(Object.assign({ accion: accion }, extra || {})),
     signal: controller.signal
   })
@@ -268,7 +279,8 @@ function pagos(soloPend) {
       if (p.tiene_capture) {
         var holder = document.createElement("span");
         cp.appendChild(btn("🖼 Ver", "sm", function () {
-          this.disabled = true;
+          var btnCap = this;
+          btnCap.disabled = true;
           call("capture", { id: p.id }).then(function (r) {
             if (handleAuthError(r)) return;
             holder.textContent = "";
@@ -280,7 +292,13 @@ function pagos(soloPend) {
               im.className = "cap";
               im.src = src;
               im.alt = "Comprobante";
-              im.onclick = function () { window.open(src, "_blank", "noopener,noreferrer"); };
+              im.onclick = function () {
+                if (safeHttp) {
+                  window.open(src, "_blank", "noopener,noreferrer");
+                } else {
+                  toast("Comprobante embebido: usa zoom del navegador si lo necesitas", "ok");
+                }
+              };
               holder.appendChild(im);
             } else {
               holder.textContent = "sin comprobante válido";
@@ -295,7 +313,8 @@ function pagos(soloPend) {
       if (p.estado === "PENDIENTE") {
         ac.appendChild(btn("✅", "green sm", function () {
           if (!confirm("¿Aprobar este pago y emitir clave VIP?")) return;
-          this.disabled = true;
+          var btnOk = this;
+          btnOk.disabled = true;
           call("aprobar", { id: p.id }).then(function (r) {
             if (handleAuthError(r)) return;
             if (r.ok) {
@@ -303,7 +322,7 @@ function pagos(soloPend) {
               pagos();
             } else {
               toast("❌ " + (r.error || "Error"), "err");
-              this.disabled = false;
+              btnOk.disabled = false;
             }
           });
         }));
@@ -311,7 +330,8 @@ function pagos(soloPend) {
         ac.appendChild(btn("❌", "red sm", function () {
           var mo = prompt("Motivo del rechazo:", "Comprobante no verificado");
           if (mo === null) return;
-          this.disabled = true;
+          var btnNo = this;
+          btnNo.disabled = true;
           call("rechazar", { id: p.id, motivo: mo }).then(function (r) {
             if (handleAuthError(r)) return;
             if (r.ok) {
@@ -319,7 +339,7 @@ function pagos(soloPend) {
               pagos();
             } else {
               toast("❌ " + (r.error || "Error"), "err");
-              this.disabled = false;
+              btnNo.disabled = false;
             }
           });
         }));
@@ -372,7 +392,8 @@ function claves() {
       if (c.activo) {
         a.appendChild(btn("Desactivar", "red sm", function () {
           if (!confirm("¿Desactivar " + c.clave + "?")) return;
-          this.disabled = true;
+          var btnDes = this;
+          btnDes.disabled = true;
           call("desactivar", { clave: c.clave }).then(function (r) {
             if (handleAuthError(r)) return;
             if (r.ok) {
@@ -380,6 +401,7 @@ function claves() {
               claves();
             } else {
               toast("❌ " + (r.error || "Error"), "err");
+              btnDes.disabled = false;
             }
           });
         }));
