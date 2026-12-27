@@ -1,8 +1,10 @@
-"""KromoScore · publica en el canal de Telegram: resultados de ayer (acierto de ganador) + pick gratis + link VIP · v2.1
+# -*- coding: utf-8 -*-
+"""KromoScore · publica en el canal de Telegram: resultados de ayer (acierto de ganador) + pick gratis + link VIP · v2.3
 - Validación estricta de FIREBASE_CREDENTIALS_JSON, db y variables de entorno
-- Busca analisis en matches_vip si el pick gratis está en matches sin analisis
+- Busca analisis en matches_vip si el pick gratis está en matches sin analisis (con caché local por ejecución)
 - Orden home vs away (consistente con main.py y frontend)
-- Censura de token y canal en logs/errores + reintento seguro ante 429/red
+- Censura de token, canal y credenciales en logs/errores + reintento seguro ante 429/red
+- Validación de respuesta Telegram (HTTP 200 + ok:true) y truncado HTML más seguro
 """
 import os
 import re
@@ -18,7 +20,8 @@ from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 VZLA = timezone(timedelta(hours=-4))
-WEB = (os.environ.get("KROMOSCORE_WEB_URL") or "https://kromoscore.vercel.app").strip()
+WEB_RAW = (os.environ.get("KROMOSCORE_WEB_URL") or "https://kromoscore.vercel.app").strip()
+WEB = WEB_RAW if re.match(r"^https?://", WEB_RAW, re.I) else "https://kromoscore.vercel.app"
 ID_RE = re.compile(r"^[A-Za-z0-9_:-]{2,120}$")
 
 raw_creds = os.environ.get("FIREBASE_CREDENTIALS_JSON", "").strip()
@@ -52,24 +55,56 @@ def _censurar(txt, token, canal):
         out = out.replace(token, "***")
     if canal:
         out = out.replace(str(canal), "***")
+    if raw_creds:
+        out = out.replace(raw_creds, "***")
+    pk = info.get("private_key") if isinstance(info, dict) else ""
+    if isinstance(pk, str) and len(pk) > 32:
+        out = out.replace(pk, "***")
     return out
 
 
-def _pick_de_partido(d):
+def _truncar_seguro(texto, limite=4000):
+    if len(texto) <= limite:
+        return texto
+    cortado = texto[:limite]
+    ultimo_salto = cortado.rfind("\n")
+    if ultimo_salto > limite // 2:
+        cortado = cortado[:ultimo_salto]
+    ultimo_amp = cortado.rfind("&")
+    if ultimo_amp != -1 and ";" not in cortado[ultimo_amp:]:
+        cortado = cortado[:ultimo_amp]
+    return cortado
+
+
+def _pick_de_partido(d, vip_cache):
     """Obtiene pick_recomendado desde matches o matches_vip."""
     pick = ((d.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", "")
     if pick:
         return pick
     gid = str(d.get("game_id") or d.get("id") or "").strip()
     if gid and ID_RE.match(gid):
+        if gid in vip_cache:
+            return vip_cache[gid] or "ver web"
         try:
             vip = db.collection("matches_vip").document(gid).get()
             if vip.exists:
                 vd = vip.to_dict() or {}
                 pick = ((vd.get("analisis") or {}).get("seccion7_pronostico") or {}).get("pick_recomendado", "")
         except Exception:
-            pass
+            pick = ""
+        vip_cache[gid] = pick
     return pick or "ver web"
+
+
+def _retry_after_seg(resp, intento):
+    try:
+        data = resp.json() or {}
+        ra = int(((data.get("parameters") or {}).get("retry_after")) or 0)
+        if ra > 0:
+            return min(30, ra)
+    except Exception:
+        pass
+    return 2 * (intento + 1)
 
 
 def main():
@@ -83,7 +118,7 @@ def main():
     ayer = (hoy_dt - timedelta(days=1)).strftime("%Y-%m-%d")
 
     fin = [
-        d.to_dict()
+        d.to_dict() or {}
         for d in db.collection("historial")
         .where(filter=FieldFilter("fecha", "==", ayer))
         .stream()
@@ -102,32 +137,41 @@ def main():
     lineas.append("")
 
     gratis = [
-        d.to_dict()
+        d.to_dict() or {}
         for d in db.collection("matches")
         .where(filter=FieldFilter("fecha", "==", hoy))
         .stream()
     ]
     gratis = [d for d in gratis if d.get("pick_gratis")]
+    vip_cache = {}
     if gratis:
         lineas.append("🎁 <b>PICK GRATIS DEL DÍA</b>")
         for d in gratis[:2]:
-            pick = _pick_de_partido(d)
+            pick = _pick_de_partido(d, vip_cache)
             lineas.append(f"🔥 {e(d.get('home'))} vs {e(d.get('away'))} · <b>{e(d.get('prob_max', 0))}%</b> → {e(pick)}")
     else:
         lineas.append("🎁 Hoy aún no hay pick gratis publicado; revisa la web más tarde.")
-    lineas += ["", f"👑 Todos los picks de alta probabilidad: {e(WEB)}",
-               "⚠️ Análisis estadístico informativo. +18. Juega con responsabilidad."]
-    texto = "\n".join(lineas)[:4000]
+    lineas += [
+        "",
+        f"👑 Todos los picks de alta probabilidad: {e(WEB)}",
+        "⚠️ Análisis estadístico informativo. +18. Juega con responsabilidad.",
+    ]
+    texto = _truncar_seguro("\n".join(lineas), 4000)
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": canal, "text": texto, "parse_mode": "HTML", "disable_web_page_preview": True}
+    payload = {
+        "chat_id": canal,
+        "text": texto,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
 
     r = None
     for intento in range(3):
         try:
             r = requests.post(url, json=payload, timeout=15)
             if r.status_code == 429 and intento < 2:
-                time.sleep(2 * (intento + 1))
+                time.sleep(_retry_after_seg(r, intento))
                 continue
             break
         except requests.RequestException as err:
@@ -143,6 +187,16 @@ def main():
         resp_segura = _censurar((r.text[:300] if r is not None else ""), token, canal)
         print(f"❌ Telegram respondió {status}: {resp_segura}")
         sys.exit(1)
+
+    try:
+        body = r.json() or {}
+    except Exception:
+        body = {}
+    if not body.get("ok"):
+        resp_segura = _censurar(r.text[:300], token, canal)
+        print(f"❌ Telegram devolvió ok=false: {resp_segura}")
+        sys.exit(1)
+
     print("✅ Publicado")
 
 
