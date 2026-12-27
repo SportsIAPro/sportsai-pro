@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip · v5.0 (Completo, con límite de 2 sesiones concurrentes)
+KromoScore · /api/vip · v5.2 (Completo, con límite de 2 sesiones concurrentes)
 Puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
 ============================================================================
 Cambios v4.2 → v5.0:
@@ -13,8 +13,22 @@ Cambios v4.2 → v5.0:
      ninguno se bloquea (ambos comparten session_id si el frontend lo envía).
   7. No se bloquea por IP ni fingerprint (evita falsos positivos).
   8. Firestore rules actualizado: subcolección sesiones privada.
+
+Cambios v5.0 → v5.1 (sincronización con firestore.rules v3.7 y vip_historial v3.4):
+  9. Registro de sesión transaccional (@firestore.transactional) para reducir
+     la race condition en MAX_SESIONES_ACTIVAS = 2.
+ 10. Acción interna "verificar_sesion" (con X-Internal-Secret / hmac) para
+     conectar VIP_SESSION_VERIFY_URL desde api/vip_historial.py.
+ 11. Cap defensivo <= 84 en prob_max / prob sin alterar el contrato VIP.
+
+Fusión v5.1 + v5.0 → v5.2:
+ 12. Conservación íntegra de contratos, headers y manejo de errores de v5.0.
+ 13. Backoff/control de fallos en `verificar_sesion` para reducir fuerza bruta
+     interna ante secretos erróneos.
 ============================================================================
 """
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -83,12 +97,27 @@ _ACCESO_TTL = 600
 _ACCESO_MAX = 1024
 _ACCESO_LOCK = threading.Lock()
 
+_VERIFY_FAILS = {}
+_VERIFY_LOCK = threading.Lock()
+_VERIFY_MAX_FAILS = 15
+_VERIFY_WINDOW_SEC = 300
+
 RATE_LIMIT_IP_MAX = 80
 RATE_LIMIT_IP_WINDOW = 600
 
 MAX_SESIONES_ACTIVAS = 2
 SESION_TTL_SEG = 300
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
+
+
+def _cap_84(val):
+    if val is None or isinstance(val, bool):
+        return val
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return val
+    return min(84.0, max(0.0, num))
 
 
 def _debe_registrar_acceso(clave):
@@ -105,6 +134,24 @@ def _debe_registrar_acceso(clave):
     return True
 
 
+def _verify_bloqueado(ip_h):
+    key = ip_h or "anon"
+    now_ts = time.monotonic()
+    with _VERIFY_LOCK:
+        items = [t for t in _VERIFY_FAILS.get(key, []) if (now_ts - t) < _VERIFY_WINDOW_SEC]
+        _VERIFY_FAILS[key] = items
+        return len(items) >= _VERIFY_MAX_FAILS
+
+
+def _registrar_verify_fallo(ip_h):
+    key = ip_h or "anon"
+    now_ts = time.monotonic()
+    with _VERIFY_LOCK:
+        items = [t for t in _VERIFY_FAILS.get(key, []) if (now_ts - t) < _VERIFY_WINDOW_SEC]
+        items.append(now_ts)
+        _VERIFY_FAILS[key] = items
+
+
 def serializar(doc):
     data = doc.to_dict() or {}
     for campo in CAMPOS_INTERNOS:
@@ -113,6 +160,8 @@ def serializar(doc):
         data["game_id"] = doc.id
     if not data.get("id"):
         data["id"] = data["game_id"]
+    if "prob_max" in data and data["prob_max"] is not None:
+        data["prob_max"] = _cap_84(data["prob_max"])
     return limpiar(data)
 
 
@@ -157,14 +206,14 @@ def _serializar_parlay(doc, es_historico=False):
                 "mercado": p.get("pick") or p.get("mercado", ""),
                 "tipo_mercado": p.get("tipo_mercado", ""),
                 "linea_mercado": p.get("linea_mercado", ""),
-                "prob": p.get("prob", 0),
+                "prob": _cap_84(p.get("prob", 0)),
                 "edge_pct": p.get("edge_pct"),
                 "confianza_ensemble": p.get("confianza_ensemble", "media"),
             }
             for p in patas
         ]
     if "prob_combinada" in pdata and "prob_promedio" not in pdata:
-        pdata["prob_promedio"] = pdata["prob_combinada"]
+        pdata["prob_promedio"] = _cap_84(pdata["prob_combinada"])
     if es_historico:
         pdata["historico_fallback"] = True
     return pdata
@@ -217,12 +266,50 @@ def _limpiar_sesiones_expiradas(db, clave, ahora_ts):
 
 def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
     """
-    Registra o actualiza la sesión actual.
+    Registra o actualiza la sesión actual con transacción cuando está disponible.
     Devuelve (ok, motivo, sesiones_activas_count).
     """
     ahora_ts = time.time()
     _limpiar_sesiones_expiradas(db, clave, ahora_ts)
     sesiones_ref = _sesiones_ref(db, clave)
+
+    payload_sesion = {
+        "device_fp": str(device_fp or "")[:128],
+        "ip_hash": ip_h,
+        "user_agent": str(user_agent or "")[:200],
+        "last_seen": ahora_ts,
+        "created_at": ahora_ts,
+    }
+
+    if firestore is not None:
+        try:
+            @firestore.transactional
+            def _txn(tx):
+                snaps = list(sesiones_ref.stream(transaction=tx))
+                activas = []
+                for s in snaps:
+                    sd = s.to_dict() or {}
+                    if (ahora_ts - float(sd.get("last_seen", 0) or 0)) <= SESION_TTL_SEG:
+                        activas.append(s.id)
+                ya_registrada = session_id in activas
+                if not ya_registrada and len(activas) >= MAX_SESIONES_ACTIVAS:
+                    return False, "Clave en uso en otro dispositivo", len(activas)
+                doc_ref = sesiones_ref.document(session_id)
+                if ya_registrada:
+                    tx.set(doc_ref, {
+                        "device_fp": payload_sesion["device_fp"],
+                        "ip_hash": payload_sesion["ip_hash"],
+                        "user_agent": payload_sesion["user_agent"],
+                        "last_seen": ahora_ts,
+                    }, merge=True)
+                    return True, "", len(activas)
+                tx.set(doc_ref, payload_sesion, merge=True)
+                return True, "", len(activas) + 1
+
+            return _txn(db.transaction())
+        except Exception:
+            pass
+
     activas = []
     try:
         for s in sesiones_ref.stream():
@@ -237,13 +324,7 @@ def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
         return False, "Clave en uso en otro dispositivo", len(activas)
 
     try:
-        sesiones_ref.document(session_id).set({
-            "device_fp": str(device_fp or "")[:128],
-            "ip_hash": ip_h,
-            "user_agent": str(user_agent or "")[:200],
-            "last_seen": ahora_ts,
-            "created_at": ahora_ts,
-        }, merge=True)
+        sesiones_ref.document(session_id).set(payload_sesion, merge=True)
     except Exception:
         return False, "No se pudo registrar la sesión", len(activas)
 
@@ -261,6 +342,27 @@ def _cerrar_otras_sesiones(db, clave, session_id_actual):
         return True
     except Exception:
         return False
+
+
+def _verificar_sesion_activa(db, clave, session_id, hoy_date):
+    if not CLAVE_RE.match(clave) or not SESSION_ID_RE.match(session_id):
+        return False, "Formato inválido"
+    snap = db.collection("suscriptores_vip").document(clave).get()
+    if not snap.exists:
+        return False, "Clave inválida"
+    sub = snap.to_dict() or {}
+    if sub.get("activo") is not True:
+        return False, "Clave desactivada"
+    vence = parsear_fecha(sub.get("vence"))
+    if vence is None or vence < hoy_date:
+        return False, "Clave vencida"
+    s_snap = _sesiones_ref(db, clave).document(session_id).get()
+    if not s_snap.exists:
+        return False, "Sesión inexistente"
+    sd = s_snap.to_dict() or {}
+    if (time.time() - float(sd.get("last_seen", 0) or 0)) > SESION_TTL_SEG:
+        return False, "Sesión expirada"
+    return True, ""
 
 
 class handler(BaseHTTPRequestHandler):
@@ -301,7 +403,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Vip-Key, X-Request-Id, X-Session-Id")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Vip-Key, X-Request-Id, X-Session-Id, X-Internal-Secret")
             self.send_header("Access-Control-Max-Age", "86400")
             self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
@@ -344,6 +446,27 @@ class handler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     return self._json(400, {"ok": False, "error": "JSON inválido"})
 
+            ip_h = ip_hash(self.headers)
+            accion = str(data.get("accion", "")).strip().lower()
+
+            if accion == "verificar_sesion":
+                if _verify_bloqueado(ip_h):
+                    return self._json(429, {"ok": False, "vip_activo": False, "error": "Demasiados intentos"})
+                secret = (os.environ.get("INTERNAL_VERIFY_SECRET") or "").strip()
+                prov = (self.headers.get("X-Internal-Secret") or "").strip()
+                if not secret or not prov or not hmac.compare_digest(prov, secret):
+                    _registrar_verify_fallo(ip_h)
+                    return self._json(403, {"ok": False, "vip_activo": False, "error": "No autorizado"})
+                if not callable(get_db) or not callable(ahora):
+                    return self._json(503, {"ok": False, "vip_activo": False, "error": "Servicio no disponible"})
+                db = get_db()
+                if db is None:
+                    return self._json(503, {"ok": False, "vip_activo": False, "error": "Base de datos no disponible"})
+                clave_v = str(data.get("clave", "")).strip().upper() or clave_hdr
+                sid_v = str(data.get("session_id", "") or self.headers.get("X-Session-Id", "")).strip()
+                activa, motivo = _verificar_sesion_activa(db, clave_v, sid_v, ahora().date())
+                return self._json(200, {"ok": True, "vip_activo": activa, "motivo": motivo})
+
             clave = str(data.get("clave", "")).strip().upper() or clave_hdr
             if not CLAVE_RE.match(clave):
                 return self._json(400, {"ok": False, "error": "Formato de clave inválido (KROMO-XXXXXXXXXX)"})
@@ -355,7 +478,7 @@ class handler(BaseHTTPRequestHandler):
             if db is None:
                 return self._json(503, {"ok": False, "error": "Base de datos no disponible"})
 
-            if exceso_limite(db, "vip", ip_hash(self.headers), RATE_LIMIT_IP_MAX, RATE_LIMIT_IP_WINDOW):
+            if exceso_limite(db, "vip", ip_h, RATE_LIMIT_IP_MAX, RATE_LIMIT_IP_WINDOW):
                 return self._json(
                     429,
                     {"ok": False, "error": "Demasiados intentos. Espera unos minutos."},
@@ -410,9 +533,7 @@ class handler(BaseHTTPRequestHandler):
 
             device_fp = str(data.get("device_fp", ""))[:128]
             user_agent = self.headers.get("User-Agent", "")
-            ip_h = ip_hash(self.headers)
 
-            accion = str(data.get("accion", "")).strip().lower()
             if accion == "cerrar_otras_sesiones":
                 ok_cerrar = _cerrar_otras_sesiones(db, clave, session_id)
                 if not ok_cerrar:
