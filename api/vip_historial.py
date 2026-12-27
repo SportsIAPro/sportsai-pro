@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial · v3.4
+KromoScore · /api/vip_historial · v3.6
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y mejoras):
   1. `total` = total_validos + total_pendientes (semántica clara).
@@ -37,13 +37,22 @@ Cambios v3.3 → v3.4 (respaldo híbrido y sesión delegada):
  21. Cabecera `X-Internal-Secret` opcional en `_verificar_sesion_externa()`
      y caché corta en memoria (TTL `VIP_SESSION_CACHE_TTL`) para sesiones
      validadas contra `suscriptores_vip/{doc}/sesiones/{session_id}`.
+
+Sincronización v3.4 → v3.5 → v3.6 (alineado con comun v2.7, pago v4.2, admin v3.4, config v3.2, vip v5.4):
+ 22. Censura de secretos en logs/stderr (_censurar / _log_exc).
+ 23. Cabeceras X-Request-Id y X-Kromo-Origin: vip_historial.
+ 24. Poda de entradas expiradas en _SESSION_CACHE y _RL_BUCKETS.
+ 25. Soporte opcional de token compuesto CLAVE:SESSION_ID en _verificar_sesion_externa.
+ 26. Saneamiento numérico (_num_seguro) en edge_pct y cuota_mercado.
 ============================================================================
 """
 import os
 import sys
 import json
+import math
 import time
 import hmac
+import uuid
 import hashlib
 import email.utils
 import traceback
@@ -74,7 +83,7 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 MAX_DOCS_SCAN = 2000
 MAX_PICKS_RESPONSE = 200
 DEFAULT_PICKS_RESPONSE = 50
-VERSION = "3.4"
+VERSION = "3.6"
 
 RATE_LIMIT_WINDOW_SEC = max(10, int(os.environ.get("VIP_HIST_RL_WINDOW", "60")))
 RATE_LIMIT_MAX_REQ = max(5, int(os.environ.get("VIP_HIST_RL_MAX", "60")))
@@ -85,6 +94,27 @@ _SESSION_CACHE = {}
 _DB_CACHE = None
 
 
+def _censurar(texto):
+    msg = str(texto or "")
+    for var in (
+        "ADMIN_KEY",
+        "INTERNAL_VERIFY_SECRET",
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_TOKEN",
+        "VIP_HISTORIAL_TOKEN",
+        "VIP_READ_TOKEN",
+    ):
+        val = (os.environ.get(var) or "").strip()
+        if val:
+            msg = msg.replace(val, "***")
+    return msg
+
+
+def _log_exc():
+    tb = traceback.format_exc()
+    sys.stderr.write(_censurar(tb))
+
+
 def _get_db_cached():
     global _DB_CACHE
     if _DB_CACHE is not None:
@@ -92,7 +122,7 @@ def _get_db_cached():
     try:
         _DB_CACHE = get_db() if callable(get_db) else None
     except Exception:
-        traceback.print_exc(file=sys.stderr)
+        _log_exc()
         _DB_CACHE = None
     return _DB_CACHE
 
@@ -113,7 +143,21 @@ def _cap_prob_84(val):
         num = float(val)
     except Exception:
         return None
+    if not math.isfinite(num):
+        return None
     return min(84.0, max(0.0, round(num, 1)))
+
+
+def _num_seguro(val):
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except Exception:
+        return None
+    if not math.isfinite(num):
+        return None
+    return round(num, 3)
 
 
 def _extraer_token(headers) -> str:
@@ -123,6 +167,27 @@ def _extraer_token(headers) -> str:
         if tok:
             return tok
     return (headers.get("X-VIP-Token") or headers.get("X-VIP-Key") or "").strip()
+
+
+def _podar_cache_sesiones(now_mono: float):
+    expiradas = [k for k, v in _SESSION_CACHE.items() if v[1] <= now_mono]
+    for k in expiradas:
+        _SESSION_CACHE.pop(k, None)
+    if len(_SESSION_CACHE) > 2048:
+        for k in list(_SESSION_CACHE.keys())[:512]:
+            _SESSION_CACHE.pop(k, None)
+
+
+def _podar_rl_buckets(now_mono: float):
+    vacias = [
+        k for k, ts in _RL_BUCKETS.items()
+        if not ts or (now_mono - ts[-1]) >= RATE_LIMIT_WINDOW_SEC
+    ]
+    for k in vacias:
+        _RL_BUCKETS.pop(k, None)
+    if len(_RL_BUCKETS) > 4096:
+        for k in list(_RL_BUCKETS.keys())[:1024]:
+            _RL_BUCKETS.pop(k, None)
 
 
 def _verificar_sesion_externa(token: str) -> bool:
@@ -144,25 +209,34 @@ def _verificar_sesion_externa(token: str) -> bool:
     if internal_secret:
         headers["X-Internal-Secret"] = internal_secret
 
+    payload = {"scope": "vip_historial"}
+    if ":" in token:
+        clave_part, sid_part = token.split(":", 1)
+        if clave_part.strip() and sid_part.strip():
+            payload.update({
+                "accion": "verificar_sesion",
+                "clave": clave_part.strip().upper(),
+                "session_id": sid_part.strip(),
+            })
+
     try:
         resp = requests.post(
             url,
             headers=headers,
-            json={"scope": "vip_historial"},
+            json=payload,
             timeout=4,
         )
         if resp.status_code != 200:
             _SESSION_CACHE[token_hash] = (False, now_mono + min(10.0, float(VIP_SESSION_CACHE_TTL)))
+            _podar_cache_sesiones(now_mono)
             return False
         data = resp.json() or {}
         valido = bool(data.get("ok") and data.get("vip_activo"))
         _SESSION_CACHE[token_hash] = (valido, now_mono + float(VIP_SESSION_CACHE_TTL))
-        if len(_SESSION_CACHE) > 2048:
-            for k in list(_SESSION_CACHE.keys())[:512]:
-                _SESSION_CACHE.pop(k, None)
+        _podar_cache_sesiones(now_mono)
         return valido
     except Exception:
-        traceback.print_exc(file=sys.stderr)
+        _log_exc()
         return False
 
 
@@ -188,6 +262,7 @@ def _rate_limit_permitido(ip: str):
     bucket = _RL_BUCKETS.get(ip)
     if not bucket:
         _RL_BUCKETS[ip] = [ahora_ts]
+        _podar_rl_buckets(ahora_ts)
         return True, 0
     recientes = [t for t in bucket if (ahora_ts - t) < RATE_LIMIT_WINDOW_SEC]
     if len(recientes) >= RATE_LIMIT_MAX_REQ:
@@ -196,9 +271,7 @@ def _rate_limit_permitido(ip: str):
         return False, retry_after
     recientes.append(ahora_ts)
     _RL_BUCKETS[ip] = recientes
-    if len(_RL_BUCKETS) > 4096:
-        for k in list(_RL_BUCKETS.keys())[:1024]:
-            _RL_BUCKETS.pop(k, None)
+    _podar_rl_buckets(ahora_ts)
     return True, 0
 
 
@@ -206,9 +279,9 @@ def _rate_limit_firestore(db, ip: str):
     if db is None or fb_firestore is None:
         return True, 0
     try:
-        ip_hash = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:24]
+        ip_h = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:24]
         ventana = int(time.time() // RATE_LIMIT_WINDOW_SEC)
-        doc_id = f"vip_hist_{ip_hash}_{ventana}"
+        doc_id = f"vip_hist_{ip_h}_{ventana}"
         ref = db.collection("rate_limit").document(doc_id)
 
         @fb_firestore.transactional
@@ -231,7 +304,7 @@ def _rate_limit_firestore(db, ip: str):
             return False, max(1, RATE_LIMIT_WINDOW_SEC - en_ventana)
         return True, 0
     except Exception:
-        traceback.print_exc(file=sys.stderr)
+        _log_exc()
         return True, 0
 
 
@@ -241,6 +314,13 @@ def _texto_seguro(val, max_len=240) -> str:
 
 
 class handler(BaseHTTPRequestHandler):
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = (self.headers.get("X-Request-Id") or str(uuid.uuid4()))[:64]
+            self._rid = rid
+        return rid
+
     def _json(self, code, payload, cache_ok=None, extra_headers=None, private_cache=False):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
@@ -260,6 +340,8 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Kromo-Origin", "vip_historial")
+            self.send_header("X-Request-Id", self._req_id())
             if origin in ALLOWED_ORIGINS:
                 self.send_header("Access-Control-Allow-Origin", origin)
             self.end_headers()
@@ -280,6 +362,8 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Kromo-Origin", "vip_historial")
+        self.send_header("X-Request-Id", self._req_id())
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, str(v))
@@ -295,8 +379,10 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Vary", "Origin, If-None-Match")
         self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match, Authorization, X-VIP-Token, X-VIP-Key")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match, Authorization, X-VIP-Token, X-VIP-Key, X-Request-Id")
         self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("X-Kromo-Origin", "vip_historial")
+        self.send_header("X-Request-Id", self._req_id())
         self.end_headers()
 
     def do_GET(self):
@@ -366,8 +452,6 @@ class handler(BaseHTTPRequestHandler):
             try:
                 if FieldFilter is not None:
                     try:
-                        # Requiere índice compuesto en Firestore para historial_vip.fecha
-                        # (single-field index con order_by DESCENDING es automático)
                         docs = (
                             db.collection("historial_vip")
                             .where(filter=FieldFilter("fecha", ">=", desde))
@@ -376,7 +460,7 @@ class handler(BaseHTTPRequestHandler):
                             .stream()
                         )
                     except Exception:
-                        traceback.print_exc(file=sys.stderr)
+                        _log_exc()
                         docs = db.collection("historial_vip").limit(MAX_DOCS_SCAN).stream()
                 else:
                     docs = db.collection("historial_vip").limit(MAX_DOCS_SCAN).stream()
@@ -414,8 +498,8 @@ class handler(BaseHTTPRequestHandler):
                         "pick_recomendado": _texto_seguro(data.get("pick_recomendado", ""), 120) if vip_autorizado else "",
                         "tipo_mercado": _texto_seguro(data.get("tipo_mercado", ""), 40) if vip_autorizado else "",
                         "linea_mercado": _texto_seguro(data.get("linea_mercado", ""), 40) if vip_autorizado else "",
-                        "edge_pct": data.get("edge_pct") if vip_autorizado else None,
-                        "cuota_mercado": data.get("cuota_mercado") if vip_autorizado else None,
+                        "edge_pct": _num_seguro(data.get("edge_pct")) if vip_autorizado else None,
+                        "cuota_mercado": _num_seguro(data.get("cuota_mercado")) if vip_autorizado else None,
                         "prob_pick": prob_capped if vip_autorizado else None,
                         "confianza_ensemble": _texto_seguro(data.get("confianza_ensemble", "media"), 24),
                         "justificacion_vip": _texto_seguro(data.get("justificacion_vip", ""), 600) if vip_autorizado else "",
@@ -426,7 +510,7 @@ class handler(BaseHTTPRequestHandler):
                         "vip_bloqueado": not vip_autorizado,
                     })
             except Exception:
-                traceback.print_exc(file=sys.stderr)
+                _log_exc()
 
             picks.sort(
                 key=lambda x: (x.get("fecha_finalizado") or x.get("fecha") or ""),
@@ -471,5 +555,5 @@ class handler(BaseHTTPRequestHandler):
                 "picks": picks[:limit],
             }, cache_ok=not vip_autorizado, private_cache=vip_autorizado, extra_headers=extra_headers)
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
             return self._json(500, {"ok": False, "error": "Error interno"}, cache_ok=False)
