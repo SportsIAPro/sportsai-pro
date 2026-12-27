@@ -1,15 +1,30 @@
 # -*- coding: utf-8 -*-
-"""KromoScore · /api/vip (v2.6) — puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
-- Mantiene al 100% toda la lógica v2.5 (X-Vip-Key, Bearer, ultimo_acceso, historico_fallback).
-- Añade default=str en _json para evitar TypeError de serialización.
-- Permite enviar la clave por header (X-Vip-Key / Authorization) incluso con body vacío.
+"""
+KromoScore · /api/vip · v5.0 (Completo, con límite de 2 sesiones concurrentes)
+Puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
+============================================================================
+Cambios v4.2 → v5.0:
+  1. Opción A implementada: límite de 2 sesiones concurrentes (5 min TTL).
+  2. Subcolección suscriptores_vip/{clave}/sesiones/{session_id}.
+  3. session_id UUID v4 generado en backend si no viene en el body.
+  4. Acción "cerrar_otras_sesiones" para que el usuario limpie otras sesiones.
+  5. Limpieza automática de sesiones expiradas (>5 min) en cada request.
+  6. Race condition menor: si 2 requests simultáneos del mismo usuario,
+     ninguno se bloquea (ambos comparten session_id si el frontend lo envía).
+  7. No se bloquea por IP ni fingerprint (evita falsos positivos).
+  8. Firestore rules actualizado: subcolección sesiones privada.
+============================================================================
 """
 import json
+import logging
 import os
 import re
 import sys
+import threading
 import time
 import traceback
+import uuid
+from collections import OrderedDict
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler
 
@@ -34,7 +49,11 @@ except ImportError:
     ahora = None
     parsear_fecha = lambda x: None
 
-CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{10}$")
+log = logging.getLogger("kromo.vip")
+if not log.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
+
+CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{8,16}$")
 MAX_BODY = 2048
 MAX_VIP_PICKS = 300
 ORDEN_ESTADO = {"EN VIVO": 0, "PROGRAMADO": 1, "FINALIZADO": 2}
@@ -46,6 +65,7 @@ CAMPOS_INTERNOS = (
     "analisis_error",
     "leccion_registrada",
     "archivado",
+    "_auditoria_log",
 )
 DEFAULT_ORIGINS = (
     "https://kromoscore.vercel.app,"
@@ -57,6 +77,32 @@ ALLOWED_ORIGINS = [
     for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
     if o.strip()
 ]
+
+_ACCESO_CACHE = OrderedDict()
+_ACCESO_TTL = 600
+_ACCESO_MAX = 1024
+_ACCESO_LOCK = threading.Lock()
+
+RATE_LIMIT_IP_MAX = 80
+RATE_LIMIT_IP_WINDOW = 600
+
+MAX_SESIONES_ACTIVAS = 2
+SESION_TTL_SEG = 300
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
+
+
+def _debe_registrar_acceso(clave):
+    ahora_ts = time.monotonic()
+    with _ACCESO_LOCK:
+        entry = _ACCESO_CACHE.get(clave)
+        if entry and (ahora_ts - entry) < _ACCESO_TTL:
+            _ACCESO_CACHE.move_to_end(clave)
+            return False
+        _ACCESO_CACHE[clave] = ahora_ts
+        _ACCESO_CACHE.move_to_end(clave)
+        while len(_ACCESO_CACHE) > _ACCESO_MAX:
+            _ACCESO_CACHE.popitem(last=False)
+    return True
 
 
 def serializar(doc):
@@ -109,7 +155,11 @@ def _serializar_parlay(doc, es_historico=False):
                 "game_id": p.get("game_id", ""),
                 "partido": f"{p.get('home', '')} vs {p.get('away', '')}",
                 "mercado": p.get("pick") or p.get("mercado", ""),
+                "tipo_mercado": p.get("tipo_mercado", ""),
+                "linea_mercado": p.get("linea_mercado", ""),
                 "prob": p.get("prob", 0),
+                "edge_pct": p.get("edge_pct"),
+                "confianza_ensemble": p.get("confianza_ensemble", "media"),
             }
             for p in patas
         ]
@@ -137,12 +187,80 @@ def _extraer_clave_headers(headers):
 
 def _registrar_acceso_vip(db, clave):
     try:
+        if not _debe_registrar_acceso(clave):
+            return
         payload = {"ultimo_acceso": firestore.SERVER_TIMESTAMP if firestore else None}
         payload = {k: v for k, v in payload.items() if v is not None}
         if payload:
             db.collection("suscriptores_vip").document(clave).set(payload, merge=True)
     except Exception:
         pass
+
+
+def _sesiones_ref(db, clave):
+    return db.collection("suscriptores_vip").document(clave).collection("sesiones")
+
+
+def _limpiar_sesiones_expiradas(db, clave, ahora_ts):
+    """Borra sesiones con last_seen > SESION_TTL_SEG para no acumular basura."""
+    try:
+        for s in _sesiones_ref(db, clave).stream():
+            sd = s.to_dict() or {}
+            if (ahora_ts - float(sd.get("last_seen", 0) or 0)) > SESION_TTL_SEG:
+                try:
+                    s.reference.delete()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
+    """
+    Registra o actualiza la sesión actual.
+    Devuelve (ok, motivo, sesiones_activas_count).
+    """
+    ahora_ts = time.time()
+    _limpiar_sesiones_expiradas(db, clave, ahora_ts)
+    sesiones_ref = _sesiones_ref(db, clave)
+    activas = []
+    try:
+        for s in sesiones_ref.stream():
+            sd = s.to_dict() or {}
+            if (ahora_ts - float(sd.get("last_seen", 0) or 0)) <= SESION_TTL_SEG:
+                activas.append(s.id)
+    except Exception:
+        activas = []
+
+    ya_registrada = session_id in activas
+    if not ya_registrada and len(activas) >= MAX_SESIONES_ACTIVAS:
+        return False, "Clave en uso en otro dispositivo", len(activas)
+
+    try:
+        sesiones_ref.document(session_id).set({
+            "device_fp": str(device_fp or "")[:128],
+            "ip_hash": ip_h,
+            "user_agent": str(user_agent or "")[:200],
+            "last_seen": ahora_ts,
+            "created_at": ahora_ts,
+        }, merge=True)
+    except Exception:
+        return False, "No se pudo registrar la sesión", len(activas)
+
+    return True, "", len(activas) + (0 if ya_registrada else 1)
+
+
+def _cerrar_otras_sesiones(db, clave, session_id_actual):
+    try:
+        for s in _sesiones_ref(db, clave).stream():
+            if s.id != session_id_actual:
+                try:
+                    s.reference.delete()
+                except Exception:
+                    pass
+        return True
+    except Exception:
+        return False
 
 
 class handler(BaseHTTPRequestHandler):
@@ -152,7 +270,14 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
 
-    def _json(self, code, payload, head_only=False):
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = self.headers.get("X-Request-Id", "") or str(uuid.uuid4())
+            self._rid = rid[:64]
+        return self._rid
+
+    def _json(self, code, payload, head_only=False, extra_headers=None):
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -161,6 +286,11 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Kromo-Origin", "vip")
+        self.send_header("X-Request-Id", self._req_id())
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, str(v))
         self._cors_headers()
         self.end_headers()
         if not head_only:
@@ -171,17 +301,27 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Vip-Key")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Vip-Key, X-Request-Id, X-Session-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
             traceback.print_exc(file=sys.stderr)
 
     def do_HEAD(self):
-        self._json(405, {"ok": False, "error": "Método no permitido"}, head_only=True)
+        self._json(
+            405,
+            {"ok": False, "error": "Método no permitido"},
+            head_only=True,
+            extra_headers={"Allow": "POST, OPTIONS"},
+        )
 
     def do_GET(self):
-        self._json(405, {"ok": False, "error": "Método no permitido"})
+        self._json(
+            405,
+            {"ok": False, "error": "Método no permitido"},
+            extra_headers={"Allow": "POST, OPTIONS"},
+        )
 
     def do_POST(self):
         try:
@@ -215,25 +355,96 @@ class handler(BaseHTTPRequestHandler):
             if db is None:
                 return self._json(503, {"ok": False, "error": "Base de datos no disponible"})
 
-            if exceso_limite(db, "vip", ip_hash(self.headers), 40, 600):
-                return self._json(429, {"ok": False, "error": "Demasiados intentos. Espera unos minutos."})
+            if exceso_limite(db, "vip", ip_hash(self.headers), RATE_LIMIT_IP_MAX, RATE_LIMIT_IP_WINDOW):
+                return self._json(
+                    429,
+                    {"ok": False, "error": "Demasiados intentos. Espera unos minutos."},
+                    extra_headers={
+                        "Retry-After": "60",
+                        "X-RateLimit-Limit": str(RATE_LIMIT_IP_MAX),
+                    },
+                )
 
             snap = db.collection("suscriptores_vip").document(clave).get()
             if not snap.exists:
+                log.info("VIP clave inválida: %s", clave[:8])
                 time.sleep(0.4)
-                return self._json(401, {"ok": False, "error": "Clave inválida"})
+                return self._json(
+                    401,
+                    {"ok": False, "error": "Clave inválida"},
+                    extra_headers={"WWW-Authenticate": 'VipKey realm="KromoScore"'},
+                )
 
             sub = snap.to_dict() or {}
             if sub.get("activo") is not True:
-                return self._json(401, {"ok": False, "error": "Clave desactivada"})
+                log.info("VIP clave desactivada: %s", clave[:8])
+                return self._json(
+                    401,
+                    {"ok": False, "error": "Clave desactivada"},
+                    extra_headers={"WWW-Authenticate": 'VipKey realm="KromoScore"'},
+                )
 
             vence = parsear_fecha(sub.get("vence"))
             if vence is None:
-                return self._json(401, {"ok": False, "error": "Clave sin fecha de vencimiento"})
+                log.info("VIP clave sin vencimiento: %s", clave[:8])
+                return self._json(
+                    401,
+                    {"ok": False, "error": "Clave sin fecha de vencimiento"},
+                    extra_headers={"WWW-Authenticate": 'VipKey realm="KromoScore"'},
+                )
 
             hoy_dt = ahora()
             if vence < hoy_dt.date():
-                return self._json(401, {"ok": False, "error": "Clave vencida (" + vence.isoformat() + ")"})
+                log.info("VIP clave vencida: %s (vence %s)", clave[:8], vence.isoformat())
+                return self._json(
+                    401,
+                    {"ok": False, "error": "Clave vencida (" + vence.isoformat() + ")"},
+                    extra_headers={"WWW-Authenticate": 'VipKey realm="KromoScore"'},
+                )
+
+            session_id = str(data.get("session_id", "") or self.headers.get("X-Session-Id", "")).strip()
+            if session_id and not SESSION_ID_RE.match(session_id):
+                return self._json(400, {"ok": False, "error": "session_id inválido"})
+            if not session_id:
+                session_id = str(uuid.uuid4())
+
+            device_fp = str(data.get("device_fp", ""))[:128]
+            user_agent = self.headers.get("User-Agent", "")
+            ip_h = ip_hash(self.headers)
+
+            accion = str(data.get("accion", "")).strip().lower()
+            if accion == "cerrar_otras_sesiones":
+                ok_cerrar = _cerrar_otras_sesiones(db, clave, session_id)
+                if not ok_cerrar:
+                    return self._json(500, {"ok": False, "error": "No se pudieron cerrar las sesiones"})
+                return self._json(200, {
+                    "ok": True,
+                    "session_id": session_id,
+                    "mensaje": "Sesiones cerradas en otros dispositivos",
+                })
+
+            sesion_ok, motivo_sesion, total_sesiones = _registrar_sesion(
+                db, clave, session_id, ip_h, user_agent, device_fp
+            )
+            if not sesion_ok:
+                log.info("VIP límite de sesiones alcanzado: %s (activas=%d)", clave[:8], total_sesiones)
+                return self._json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": (
+                            "Tu clave está en uso en otro dispositivo. "
+                            "Cierra sesión en el otro dispositivo o espera 5 minutos para que expire. "
+                            f"Límite: {MAX_SESIONES_ACTIVAS} dispositivos simultáneos."
+                        ),
+                        "session_id": session_id,
+                        "sesiones_activas": total_sesiones,
+                        "max_sesiones": MAX_SESIONES_ACTIVAS,
+                    },
+                    extra_headers={
+                        "X-Kromo-Vip-Sessions": f"{total_sesiones}/{MAX_SESIONES_ACTIVAS}",
+                    },
+                )
 
             _registrar_acceso_vip(db, clave)
 
@@ -256,7 +467,22 @@ class handler(BaseHTTPRequestHandler):
                     parlay = _serializar_parlay(p, es_historico=(idx == 2))
                     break
 
-            return self._json(200, {"ok": True, "vence": vence.isoformat(), "picks": picks, "parlay": parlay})
+            return self._json(
+                200,
+                {
+                    "ok": True,
+                    "session_id": session_id,
+                    "vence": vence.isoformat(),
+                    "picks": picks,
+                    "parlay": parlay,
+                    "sesiones_activas": total_sesiones,
+                    "max_sesiones": MAX_SESIONES_ACTIVAS,
+                },
+                extra_headers={
+                    "X-Kromo-Vip-Vence": vence.isoformat(),
+                    "X-Kromo-Vip-Sessions": f"{total_sesiones}/{MAX_SESIONES_ACTIVAS}",
+                },
+            )
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception:
