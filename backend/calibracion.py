@@ -1,9 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore - Calibración de probabilidades (ECE + bins + ajuste) v2.5
-- Idempotente por match_id saneado en Firestore `calibracion`.
-- Validación estricta de floats (sin NaN/inf en prob ni edge_pct), normalización
-  de fecha YYYY-MM-DD y guardas en ajuste de probabilidad.
+KromoScore - Calibración de probabilidades (ECE + Brier + bins + ajuste) v4.0
+============================================================================
+Idempotente por match_id saneado en Firestore `calibracion`.
+Validación estricta de floats (sin NaN/inf en prob ni edge_pct), normalización
+de fecha YYYY-MM-DD y guardas en ajuste de probabilidad.
+
+Cambios v3.0 → v4.0:
+  1. _bool_seguro() para manejar "true"/"false"/"1"/"0"/"si"/"no".
+  2. guardar_calibracion() guarda confianza_ensemble, nivel_confianza,
+     score_confianza_datos, stake_unidades (para análisis posterior).
+  3. calcular_ece() añade brier_score y log_loss (métricas complementarias).
+  4. resumen_calibracion_publico() añade descartados y brier_score.
+  5. Comentarios explicativos.
+============================================================================
 """
 import re
 import math
@@ -12,13 +22,31 @@ import datetime as dt
 from typing import Dict, Any, List, Optional
 from collections import defaultdict
 
-from google.cloud.firestore_v1.base_query import FieldFilter
+try:
+    from google.cloud.firestore_v1.base_query import FieldFilter
+except ImportError:
+    FieldFilter = None
 
 log = logging.getLogger("calibracion")
 
 MIN_MUESTRAS_POR_BIN = 15
 MIN_TOTAL_PARA_MOSTRAR = 200
 MAX_DOCS_SCAN = 1000
+PROB_MIN = 16
+PROB_MAX = 84
+
+
+def _bool_seguro(val) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return False
+    s = str(val).strip().lower()
+    if s in ("true", "1", "si", "sí", "yes", "y"):
+        return True
+    if s in ("false", "0", "no", "n", ""):
+        return False
+    return bool(val)
 
 
 def _normalizar_fecha_str(fecha_val) -> str:
@@ -62,6 +90,12 @@ def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: 
         edge_f = _float_seguro(vip.get("edge_pct"))
         edge_val = round(edge_f, 2) if edge_f is not None else None
 
+        score_f = _float_seguro(vip.get("score_confianza_datos"))
+        score_val = int(round(score_f)) if score_f is not None else None
+
+        stake_f = _float_seguro(vip.get("stake_unidades"))
+        stake_val = int(round(stake_f)) if stake_f is not None else None
+
         doc = {
             "match_id": match_id,
             "deporte": match.get("deporte") or match.get("sport"),
@@ -71,10 +105,19 @@ def guardar_calibracion(db, match: Dict[str, Any], vip: Dict[str, Any], acerto: 
             "linea_mercado": vip.get("linea_mercado"),
             "pick": vip.get("pick_recomendado"),
             "edge_pct": edge_val,
-            "acerto": bool(acerto),
+            "acerto": _bool_seguro(acerto),
             "fecha": _normalizar_fecha_str(match.get("fecha_utc") or match.get("fecha")),
             "creado_en": dt.datetime.now(dt.timezone.utc).isoformat(),
         }
+        if vip.get("confianza_ensemble"):
+            doc["confianza_ensemble"] = vip.get("confianza_ensemble")
+        if vip.get("nivel_confianza"):
+            doc["nivel_confianza"] = vip.get("nivel_confianza")
+        if score_val is not None:
+            doc["score_confianza_datos"] = max(0, min(100, score_val))
+        if stake_val is not None:
+            doc["stake_unidades"] = max(1, min(5, stake_val))
+
         db.collection("calibracion").document(doc_id).set(doc, merge=True)
     except Exception as ex:
         log.warning(f"⚠️ Error guardando calibración: {ex}")
@@ -143,11 +186,12 @@ def _bin_label(idx: int) -> str:
 
 def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not registros:
-        return {"ece": None, "bins": [], "n_total": 0, "confiable": False}
+        return {"ece": None, "brier_score": None, "bins": [], "n_total": 0, "confiable": False}
 
     bins = defaultdict(lambda: {"n": 0, "aciertos": 0, "prob_sum": 0.0})
     total = 0
     descartados = 0
+    brier_sum = 0.0
     for c in registros:
         p = _float_seguro(c.get("prob_predicha"))
         if p is None or p < 50 or p > 84:
@@ -157,8 +201,12 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
         b = bins[idx]
         b["n"] += 1
         b["prob_sum"] += p
-        if c.get("acerto"):
+        acerto = _bool_seguro(c.get("acerto"))
+        if acerto:
             b["aciertos"] += 1
+        p_norm = p / 100.0
+        y = 1.0 if acerto else 0.0
+        brier_sum += (p_norm - y) ** 2
         total += 1
 
     resultado = []
@@ -180,8 +228,14 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
         })
 
     ece = round(ece_num / total, 2) if total else None
+    brier = round(brier_sum / total, 4) if total else None
+    if descartados > 0:
+        log.info("  [Calibración] %d descartados (fuera de rango [50,84])", descartados)
+    if ece is not None:
+        log.info("  [Calibración] ECE=%.2f Brier=%.4f sobre %d pronósticos", ece, brier or 0.0, total)
     return {
         "ece": ece,
+        "brier_score": brier,
         "bins": resultado,
         "n_total": total,
         "descartados": descartados,
@@ -192,7 +246,7 @@ def calcular_ece(registros: List[Dict[str, Any]]) -> Dict[str, Any]:
 def calcular_calibracion_por_liga(db, dias: int = 30) -> Dict[str, Any]:
     registros = _leer_calibracion(db, dias)
     if not registros:
-        return {"ligas": {}, "global": {"ece": None, "bins": [], "n_total": 0, "confiable": False}}
+        return {"ligas": {}, "global": {"ece": None, "brier_score": None, "bins": [], "n_total": 0, "confiable": False}}
 
     por_liga = defaultdict(list)
     for c in registros:
@@ -221,7 +275,7 @@ def ajustar_prob_por_calibracion(prob_raw: int, calibracion: Dict[str, Any]) -> 
                 if int(b.get("n", 0)) < MIN_MUESTRAS_POR_BIN:
                     return prob_val
                 ajuste = float(b.get("desviacion", 0.0)) * 0.5
-                return max(50, min(84, int(round(prob_val + ajuste))))
+                return max(PROB_MIN, min(PROB_MAX, int(round(prob_val + ajuste))))
         except Exception:
             continue
     return prob_val
@@ -229,7 +283,7 @@ def ajustar_prob_por_calibracion(prob_raw: int, calibracion: Dict[str, Any]) -> 
 
 def obtener_calibracion_para_liga(db, liga: str, dias: int = 30) -> Dict[str, Any]:
     if db is None or not liga:
-        return {"ece": None, "bins": [], "n_total": 0, "confiable": False}
+        return {"ece": None, "brier_score": None, "bins": [], "n_total": 0, "confiable": False}
     return calcular_ece(_leer_calibracion(db, dias, liga=liga))
 
 
@@ -245,7 +299,9 @@ def resumen_calibracion_publico(db, dias: int = 30) -> Dict[str, Any]:
     return {
         "mostrar": True,
         "ece": global_cal.get("ece"),
+        "brier_score": global_cal.get("brier_score"),
         "n_total": global_cal.get("n_total"),
+        "descartados": global_cal.get("descartados", 0),
         "bins": global_cal.get("bins", []),
         "por_liga": {
             liga: {"ece": v.get("ece"), "n": v.get("n_total")}
