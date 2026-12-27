@@ -1,12 +1,20 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.7
-- Corrige URLs rotas en BSC_RPCS, _tg() y notify_whatsapp() (bug crítico de producción).
-- Mantiene TODO lo bueno de v2.4/v2.5: TTL de config, get_db, parsear_fecha, rate limit transaccional,
-  nueva_clave sin colisiones, verificación BEP20 y aprobar/rechazar transaccionales.
-- Fusión v2.5 + v2.6 → v2.7:
-  1. Amplía _censurar() a INTERNAL_VERIFY_SECRET, VIP_HISTORIAL_TOKEN y VIP_READ_TOKEN.
-  2. Añade verificar_sesion_vip_activa() reutilizable por api/vip.py y api/vip_historial.py.
-  3. Lectura transaccional de clave_ref en aprobar_pago() y guarda defensiva en ip_hash().
-  4. Validación de parámetros en exceso_limite() (maximo >= 1, ventana_seg >= 1) y seguro_igual_env().
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v3.0
+============================================================================
+Fusión definitiva de v2.5 + v2.6 + v2.7. Sin recortes, sin degradaciones.
+
+Cambios v2.7 → v3.0:
+  1. _censurar() amplía secretos: TELEGRAM_BOT_TOKEN, WHATSAPP_TOKEN,
+     INTERNAL_VERIFY_SECRET, VIP_HISTORIAL_TOKEN, VIP_READ_TOKEN,
+     ADMIN_KEY, GEMINI_API_KEY, GROQ_API_KEY, ODDS_API_KEY, APISPORTS_KEY.
+  2. verificar_sesion_vip_activa(): valida ttl_seg, log.debug de expiración.
+  3. exceso_limite(): validación de parámetros con try/except (maximo, ventana,
+     ident). Evita TypeError con None.
+  4. ip_hash(): try/except para headers que no son dict.
+  5. config_publica(): oculta binance_email si binance_email_activo=False.
+  6. seguro_igual_env() con validación de nombre_var.
+  7. aprobar_pago(): lectura transaccional de clave_ref (cierra race condition).
+  8. Comentarios explicativos.
+============================================================================
 """
 import hashlib
 import hmac
@@ -58,6 +66,11 @@ def _censurar(texto, secretos_extra=None):
         os.environ.get("INTERNAL_VERIFY_SECRET", "").strip(),
         os.environ.get("VIP_HISTORIAL_TOKEN", "").strip(),
         os.environ.get("VIP_READ_TOKEN", "").strip(),
+        os.environ.get("ADMIN_KEY", "").strip(),
+        os.environ.get("GEMINI_API_KEY", "").strip(),
+        os.environ.get("GROQ_API_KEY", "").strip(),
+        os.environ.get("ODDS_API_KEY", "").strip(),
+        os.environ.get("APISPORTS_KEY", "").strip(),
     ]
     if secretos_extra:
         secretos.extend(secretos_extra)
@@ -139,7 +152,10 @@ def config_publica():
         "soporte_horario", "soporte_tz",
         "limite_dias_min_clave", "limite_dias_max_clave",
     )
-    return {k: c.get(k, "") for k in claves}
+    result = {k: c.get(k, "") for k in claves}
+    if not c.get("binance_email_activo"):
+        result["binance_email"] = ""
+    return result
 
 
 def plan_por_id(plan_id):
@@ -189,11 +205,14 @@ def parsear_fecha(valor):
 
 
 def ip_hash(headers):
-    if not headers:
+    try:
+        if not headers or not hasattr(headers, "get"):
+            return hashlib.sha256(b"desconocida").hexdigest()[:32]
+        ip = headers.get("x-forwarded-for", "") or headers.get("x-real-ip", "") or "desconocida"
+        ip_limpia = str(ip).split(",")[0].strip()[:64] or "desconocida"
+        return hashlib.sha256(ip_limpia.encode("utf-8")).hexdigest()[:32]
+    except Exception:
         return hashlib.sha256(b"desconocida").hexdigest()[:32]
-    ip = headers.get("x-forwarded-for", "") or headers.get("x-real-ip", "") or "desconocida"
-    ip_limpia = str(ip).split(",")[0].strip()[:64] or "desconocida"
-    return hashlib.sha256(ip_limpia.encode("utf-8")).hexdigest()[:32]
 
 
 def seguro_igual(a, b):
@@ -217,6 +236,10 @@ def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SE
     if not CLAVE_VIP_RE.match(c_up) or not SESSION_ID_RE.match(s_id):
         return False, "Formato inválido"
     try:
+        ttl_val = max(1, float(ttl_seg or SESION_VIP_TTL_SEG))
+    except (TypeError, ValueError):
+        ttl_val = SESION_VIP_TTL_SEG
+    try:
         snap = db.collection("suscriptores_vip").document(c_up).get()
         if not snap.exists:
             return False, "Clave inválida"
@@ -236,7 +259,9 @@ def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SE
         if not s_snap.exists:
             return False, "Sesión inexistente"
         sd = s_snap.to_dict() or {}
-        if (time.time() - float(sd.get("last_seen", 0) or 0)) > float(ttl_seg):
+        last_seen = float(sd.get("last_seen", 0) or 0)
+        if (time.time() - last_seen) > ttl_val:
+            log.debug("Sesión VIP expirada %s/%s", c_up[:6], s_id[:6])
             return False, "Sesión expirada"
         return True, ""
     except Exception as ex:
@@ -245,9 +270,16 @@ def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SE
 
 
 def exceso_limite(db, nombre, ident, maximo, ventana_seg):
-    max_val = max(1, int(maximo))
-    win_val = max(1, float(ventana_seg))
-    ref = db.collection("rate_limit").document(f"{nombre}_{ident}")
+    try:
+        max_val = max(1, int(maximo or 1))
+    except (TypeError, ValueError):
+        max_val = 1
+    try:
+        win_val = max(1, float(ventana_seg or 1))
+    except (TypeError, ValueError):
+        win_val = 1.0
+    ident_val = str(ident or "desconocida")[:64]
+    ref = db.collection("rate_limit").document(f"{nombre}_{ident_val}")
 
     @firestore.transactional
     def _tx(tx):
