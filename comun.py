@@ -1,12 +1,12 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.5
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v2.7
 - Corrige URLs rotas en BSC_RPCS, _tg() y notify_whatsapp() (bug crítico de producción).
-- Mantiene TODO lo bueno de v2.4: TTL de config, get_db, parsear_fecha, rate limit transaccional,
+- Mantiene TODO lo bueno de v2.4/v2.5: TTL de config, get_db, parsear_fecha, rate limit transaccional,
   nueva_clave sin colisiones, verificación BEP20 y aprobar/rechazar transaccionales.
-- Agrega validaciones defensivas: pago_id string, direccion no None, monto razonable,
-  config dict, pago dict, referencia no None, dias_vip robusto.
-- Agrega retry con backoff en exceso_limite() y pausa entre RPCs.
-- Censura de token en TODOS los logs (no solo Telegram).
-- Agrega logger con contexto en fallos de Telegram/WhatsApp.
+- Fusión v2.5 + v2.6 → v2.7:
+  1. Amplía _censurar() a INTERNAL_VERIFY_SECRET, VIP_HISTORIAL_TOKEN y VIP_READ_TOKEN.
+  2. Añade verificar_sesion_vip_activa() reutilizable por api/vip.py y api/vip_historial.py.
+  3. Lectura transaccional de clave_ref en aprobar_pago() y guarda defensiva en ip_hash().
+  4. Validación de parámetros en exceso_limite() (maximo >= 1, ventana_seg >= 1) y seguro_igual_env().
 """
 import hashlib
 import hmac
@@ -26,7 +26,8 @@ from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 log = logging.getLogger("kromo")
-logging.basicConfig(level=logging.INFO)
+if not log.handlers:
+    logging.basicConfig(level=logging.INFO)
 
 VZLA = timezone(timedelta(hours=-4))
 USDT_BEP20 = "0x55d398326f99059fF775485246999027B3197955"
@@ -38,7 +39,10 @@ BSC_RPCS = [
 ]
 TX_RE = re.compile(r"^0x[0-9a-f]{64}$")
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+CLAVE_VIP_RE = re.compile(r"^KROMO-[A-Z0-9]{8,16}$")
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
 MAX_USDT_RAZONABLE = 100000.0
+SESION_VIP_TTL_SEG = 300
 
 _db = None
 _cfg = None
@@ -51,6 +55,9 @@ def _censurar(texto, secretos_extra=None):
     secretos = [
         os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
         os.environ.get("WHATSAPP_TOKEN", "").strip(),
+        os.environ.get("INTERNAL_VERIFY_SECRET", "").strip(),
+        os.environ.get("VIP_HISTORIAL_TOKEN", "").strip(),
+        os.environ.get("VIP_READ_TOKEN", "").strip(),
     ]
     if secretos_extra:
         secretos.extend(secretos_extra)
@@ -182,15 +189,64 @@ def parsear_fecha(valor):
 
 
 def ip_hash(headers):
+    if not headers:
+        return hashlib.sha256(b"desconocida").hexdigest()[:32]
     ip = headers.get("x-forwarded-for", "") or headers.get("x-real-ip", "") or "desconocida"
-    return hashlib.sha256(ip.split(",")[0].strip().encode("utf-8")).hexdigest()[:32]
+    ip_limpia = str(ip).split(",")[0].strip()[:64] or "desconocida"
+    return hashlib.sha256(ip_limpia.encode("utf-8")).hexdigest()[:32]
 
 
 def seguro_igual(a, b):
     return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
 
 
+def seguro_igual_env(nombre_var, valor):
+    esperado = (os.environ.get(str(nombre_var or ""), "") or "").strip()
+    prov = str(valor or "").strip()
+    if not esperado or not prov:
+        return False
+    return hmac.compare_digest(esperado.encode("utf-8"), prov.encode("utf-8"))
+
+
+def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SEG):
+    """Verifica si una clave VIP y su sesión en subcolección están activas y vigentes."""
+    if db is None:
+        return False, "Base de datos no disponible"
+    c_up = str(clave or "").strip().upper()
+    s_id = str(session_id or "").strip()
+    if not CLAVE_VIP_RE.match(c_up) or not SESSION_ID_RE.match(s_id):
+        return False, "Formato inválido"
+    try:
+        snap = db.collection("suscriptores_vip").document(c_up).get()
+        if not snap.exists:
+            return False, "Clave inválida"
+        sub = snap.to_dict() or {}
+        if sub.get("activo") is not True:
+            return False, "Clave desactivada"
+        vence = parsear_fecha(sub.get("vence"))
+        if vence is None or vence < ahora().date():
+            return False, "Clave vencida"
+        s_snap = (
+            db.collection("suscriptores_vip")
+            .document(c_up)
+            .collection("sesiones")
+            .document(s_id)
+            .get()
+        )
+        if not s_snap.exists:
+            return False, "Sesión inexistente"
+        sd = s_snap.to_dict() or {}
+        if (time.time() - float(sd.get("last_seen", 0) or 0)) > float(ttl_seg):
+            return False, "Sesión expirada"
+        return True, ""
+    except Exception as ex:
+        log.warning("verificar_sesion_vip_activa falló: %s", _censurar(ex))
+        return False, "Error verificando sesión"
+
+
 def exceso_limite(db, nombre, ident, maximo, ventana_seg):
+    max_val = max(1, int(maximo))
+    win_val = max(1, float(ventana_seg))
     ref = db.collection("rate_limit").document(f"{nombre}_{ident}")
 
     @firestore.transactional
@@ -198,12 +254,12 @@ def exceso_limite(db, nombre, ident, maximo, ventana_seg):
         snap = ref.get(transaction=tx)
         t = time.time()
         d = snap.to_dict() if snap.exists else {}
-        if not d or t - float(d.get("ventana", 0)) > ventana_seg:
+        if not d or t - float(d.get("ventana", 0)) > win_val:
             tx.set(ref, {"ventana": t, "n": 1})
             return False
         n = int(d.get("n", 0)) + 1
         tx.update(ref, {"n": n})
-        return n > maximo
+        return n > max_val
 
     for intento in range(1, 3):
         try:
@@ -431,7 +487,8 @@ def aprobar_pago(db, pago_id, por="admin"):
 
         for _ in range(100):
             clave = generar_clave()
-            if not db.collection("suscriptores_vip").document(clave).get().exists:
+            clave_ref = db.collection("suscriptores_vip").document(clave)
+            if not clave_ref.get(transaction=tx).exists:
                 break
         else:
             return None, "No se pudo generar clave única", None, None
