@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial · v3.3
+KromoScore · /api/vip_historial · v3.4
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y mejoras):
   1. `total` = total_validos + total_pendientes (semántica clara).
@@ -30,6 +30,13 @@ Cambios v3.2 → v3.3 (endurecimiento adicional):
  18. Saneamiento de textos con `limpiar()` y cabeceras `Referrer-Policy`
      + `Cross-Origin-Resource-Policy`.
  19. Hook opcional `VIP_SESSION_VERIFY_URL` (fail-closed si falla).
+
+Cambios v3.3 → v3.4 (respaldo híbrido y sesión delegada):
+ 20. Rate limit híbrido: RAM (`_RL_BUCKETS`) + transacción en Firestore
+     `rate_limit/vip_hist_<ip_hash>_<ventana>` para multi-worker serverless.
+ 21. Cabecera `X-Internal-Secret` opcional en `_verificar_sesion_externa()`
+     y caché corta en memoria (TTL `VIP_SESSION_CACHE_TTL`) para sesiones
+     validadas contra `suscriptores_vip/{doc}/sesiones/{session_id}`.
 ============================================================================
 """
 import os
@@ -51,9 +58,11 @@ if API_DIR not in sys.path:
     sys.path.insert(0, API_DIR)
 
 try:
+    from firebase_admin import firestore as fb_firestore
     from google.cloud.firestore_v1.base_query import FieldFilter
     from comun import get_db, limpiar, ahora, parsear_fecha
 except ImportError:
+    fb_firestore = None
     get_db = None
     limpiar = lambda x: x
     ahora = lambda: dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
@@ -65,11 +74,13 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 MAX_DOCS_SCAN = 2000
 MAX_PICKS_RESPONSE = 200
 DEFAULT_PICKS_RESPONSE = 50
-VERSION = "3.3"
+VERSION = "3.4"
 
 RATE_LIMIT_WINDOW_SEC = max(10, int(os.environ.get("VIP_HIST_RL_WINDOW", "60")))
 RATE_LIMIT_MAX_REQ = max(5, int(os.environ.get("VIP_HIST_RL_MAX", "60")))
+VIP_SESSION_CACHE_TTL = max(5, min(300, int(os.environ.get("VIP_SESSION_CACHE_TTL", "45"))))
 _RL_BUCKETS = {}
+_SESSION_CACHE = {}
 
 _DB_CACHE = None
 
@@ -118,17 +129,38 @@ def _verificar_sesion_externa(token: str) -> bool:
     url = (os.environ.get("VIP_SESSION_VERIFY_URL") or "").strip()
     if not url or not token:
         return False
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now_mono = time.monotonic()
+    cached = _SESSION_CACHE.get(token_hash)
+    if cached and cached[1] > now_mono:
+        return bool(cached[0])
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    internal_secret = (os.environ.get("INTERNAL_VERIFY_SECRET") or "").strip()
+    if internal_secret:
+        headers["X-Internal-Secret"] = internal_secret
+
     try:
         resp = requests.post(
             url,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            headers=headers,
             json={"scope": "vip_historial"},
             timeout=4,
         )
         if resp.status_code != 200:
+            _SESSION_CACHE[token_hash] = (False, now_mono + min(10.0, float(VIP_SESSION_CACHE_TTL)))
             return False
         data = resp.json() or {}
-        return bool(data.get("ok") and data.get("vip_activo"))
+        valido = bool(data.get("ok") and data.get("vip_activo"))
+        _SESSION_CACHE[token_hash] = (valido, now_mono + float(VIP_SESSION_CACHE_TTL))
+        if len(_SESSION_CACHE) > 2048:
+            for k in list(_SESSION_CACHE.keys())[:512]:
+                _SESSION_CACHE.pop(k, None)
+        return valido
     except Exception:
         traceback.print_exc(file=sys.stderr)
         return False
@@ -168,6 +200,39 @@ def _rate_limit_permitido(ip: str):
         for k in list(_RL_BUCKETS.keys())[:1024]:
             _RL_BUCKETS.pop(k, None)
     return True, 0
+
+
+def _rate_limit_firestore(db, ip: str):
+    if db is None or fb_firestore is None:
+        return True, 0
+    try:
+        ip_hash = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:24]
+        ventana = int(time.time() // RATE_LIMIT_WINDOW_SEC)
+        doc_id = f"vip_hist_{ip_hash}_{ventana}"
+        ref = db.collection("rate_limit").document(doc_id)
+
+        @fb_firestore.transactional
+        def _txn(tx, doc_ref):
+            snap = doc_ref.get(transaction=tx)
+            actual = int((snap.to_dict() or {}).get("count", 0)) if snap.exists else 0
+            if actual >= RATE_LIMIT_MAX_REQ:
+                return False, actual
+            tx.set(doc_ref, {
+                "count": actual + 1,
+                "ventana": ventana,
+                "endpoint": "vip_historial",
+                "actualizado_en": fb_firestore.SERVER_TIMESTAMP,
+            }, merge=True)
+            return True, actual + 1
+
+        permitido, _ = _txn(db.transaction(), ref)
+        if not permitido:
+            en_ventana = int(time.time() % RATE_LIMIT_WINDOW_SEC)
+            return False, max(1, RATE_LIMIT_WINDOW_SEC - en_ventana)
+        return True, 0
+    except Exception:
+        traceback.print_exc(file=sys.stderr)
+        return True, 0
 
 
 def _texto_seguro(val, max_len=240) -> str:
@@ -246,6 +311,16 @@ class handler(BaseHTTPRequestHandler):
                     extra_headers={"Retry-After": str(retry_after)},
                 )
 
+            db = _get_db_cached()
+            permitido_fs, retry_after_fs = _rate_limit_firestore(db, ip)
+            if not permitido_fs:
+                return self._json(
+                    429,
+                    {"ok": False, "error": "Demasiadas solicitudes"},
+                    cache_ok=False,
+                    extra_headers={"Retry-After": str(retry_after_fs)},
+                )
+
             qs = parse_qs(urlparse(self.path).query)
             dias_raw = (qs.get("dias") or ["7"])[0]
             try:
@@ -260,7 +335,6 @@ class handler(BaseHTTPRequestHandler):
                 limit = DEFAULT_PICKS_RESPONSE
 
             vip_autorizado = _autorizado_vip(self.headers)
-            db = _get_db_cached()
 
             hoy = ahora().date()
             hasta = hoy.strftime("%Y-%m-%d")
