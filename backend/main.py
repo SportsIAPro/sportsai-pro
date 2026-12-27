@@ -860,11 +860,109 @@ def _enriquecer_top_partidos(partidos):
                         }
                         break
 
-        stats_av = _obtener_stats_avanzadas(liga, local, visitante, fecha=p.get("fecha"))
+                stats_av = _obtener_stats_avanzadas(liga, local, visitante, fecha=p.get("fecha"))
         if stats_av:
             p["stats_avanzadas"] = stats_av
 
+    # v9.2: enriquecer MLB con fuentes.mlb() (promedios reales, splits, h2h, lanzador)
+    _enriquecer_mlb_fuentes(partidos)
+
     return partidos
+
+
+def _enriquecer_mlb_fuentes(partidos):
+    """
+    v9.2: enriquece los partidos de MLB con datos de fuentes.mlb(fecha):
+      - promedios_reales (carreras a favor/contra, % victorias, posición)
+      - splits (local vs visita)
+      - h2h_reciente (últimos 5 con res_local)
+      - lanzador_probable (fullName limpio)
+    Mantiene marcador en vivo, cuotas y lesiones de ESPN intactos.
+    Si fuentes.mlb() falla, no rompe nada.
+    """
+    if not partidos:
+        return
+    fechas_mlb = {}
+    for p in partidos:
+        if str(p.get("league") or "").upper() != "MLB":
+            continue
+        if p.get("solo_marcador"):
+            continue
+        f = p.get("fecha")
+        if f:
+            fechas_mlb.setdefault(f, []).append(p)
+    if not fechas_mlb:
+        return
+
+    fn_mlb = getattr(fuentes, "mlb", None)
+    if not callable(fn_mlb):
+        return
+
+    for fecha_mlb, lista_partidos in fechas_mlb.items():
+        try:
+            extras = fn_mlb(fecha_mlb) or []
+        except Exception as ex:
+            log.warning(f"⚠️ fuentes.mlb({fecha_mlb}) falló: {_censurar_secretos(ex)}")
+            continue
+
+        indice = {}
+        for ex in extras:
+            if not isinstance(ex, dict):
+                continue
+            h_norm = _norm_eq((ex.get("home") or {}).get("nombre", ""))
+            a_norm = _norm_eq((ex.get("away") or {}).get("nombre", ""))
+            if h_norm and a_norm:
+                indice[f"{h_norm}|{a_norm}"] = ex
+
+        for p in lista_partidos:
+            h_norm = _norm_eq((p.get("home") or {}).get("nombre", ""))
+            a_norm = _norm_eq((p.get("away") or {}).get("nombre", ""))
+            clave = f"{h_norm}|{a_norm}"
+            ex = indice.get(clave)
+            if not ex:
+                continue
+            dl_ex = ex.get("datos_local") or {}
+            dv_ex = ex.get("datos_visitante") or {}
+            dl = p.get("datos_local") or {}
+            dv = p.get("datos_visitante") or {}
+
+            def _merge_si_falta(dst, src, campos):
+                for c in campos:
+                    if c in src and (c not in dst or not dst.get(c)):
+                        dst[c] = src[c]
+
+            _merge_si_falta(dl, dl_ex, (
+                "promedios_reales",
+                "splits",
+                "promedio_ponderado_reciente",
+                "ultimos_5_juegos",
+                "forma_reciente",
+                "dias_descanso",
+                "n_muestra",
+                "lanzador_probable",
+                "record_total",
+                "record_local",
+                "record_visitante",
+                "estadisticas_equipo",
+            ))
+            _merge_si_falta(dv, dv_ex, (
+                "promedios_reales",
+                "splits",
+                "promedio_ponderado_reciente",
+                "ultimos_5_juegos",
+                "forma_reciente",
+                "dias_descanso",
+                "n_muestra",
+                "lanzador_probable",
+                "record_total",
+                "record_local",
+                "record_visitante",
+                "estadisticas_equipo",
+            ))
+            p["datos_local"] = dl
+            p["datos_visitante"] = dv
+            if not p.get("h2h_reciente") and ex.get("h2h_reciente"):
+                p["h2h_reciente"] = ex["h2h_reciente"]
 
 
 def _aplicar_reparto_fijo(partidos):
