@@ -4,7 +4,6 @@
   "trailingSlash": false,
   "functions": {
     "api/*.py": {
-      "runtime": "python3.12",
       "maxDuration": 30,
       "includeFiles": "{api/_config/pagos_config.json,api/comun.py}"
     }
