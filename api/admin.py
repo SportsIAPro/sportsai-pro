@@ -1,4 +1,4 @@
-"""KromoScore · /api/admin — panel de administración (protegido con ADMIN_KEY). · v3.0
+"""KromoScore · /api/admin — panel de administración (protegido con ADMIN_KEY). · v3.4
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y trazabilidad):
   1. Cache global de db y config (evita releer Firestore/pagos_config en cada request).
@@ -16,16 +16,36 @@ Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y trazabilidad):
  13. motivo saneado de caracteres de control.
  14. X-RateLimit-Limit en headers de 401/429.
  15. Rate limit por IP + por ADMIN_KEY enviada (doble).
+
+Fusión v3.0 + v3.1 → v3.2 (sincronizado con api/comun.py v2.7 y api/pago.py v4.2):
+ 16. Inserción segura de API_DIR en sys.path antes de importar comun.
+ 17. _censurar() ampliado a INTERNAL_VERIFY_SECRET, TELEGRAM_BOT_TOKEN y WHATSAPP_TOKEN.
+ 18. Headers Referrer-Policy: no-referrer, X-Kromo-Origin: admin y X-Request-Id en HEAD/OPTIONS/POST.
+ 19. Marca temporal desactivado_en (SERVER_TIMESTAMP) al desactivar una clave VIP.
+
+Fusión v3.2 + v3.3 → v3.4:
+ 20. Hash SHA-256 (sin exponer prefijo literal) en admin_fail_key + freno global admin_fail_global.
+ 21. Soporte de cursor (antes_de) en listar + pushdown de estado + MAX_LISTAR_SCAN (fallback offset intacto).
+ 22. TTL de caché local de config configurable (ADMIN_CFG_TTL_SEG, default 60s).
 ============================================================================
 """
+import hashlib
 import json
 import logging
 import os
 import re
 import sys
+import time
 import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler
+
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
+
+from firebase_admin import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from comun import (
     get_db, config, config_publica, aprobar_pago, rechazar_pago, nueva_clave,
@@ -33,7 +53,8 @@ from comun import (
 )
 
 log = logging.getLogger("kromo.admin")
-logging.basicConfig(level=logging.INFO)
+if not log.handlers:
+    logging.basicConfig(level=logging.INFO)
 
 CAPTURE_DATA_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 CAPTURE_URL_RE = re.compile(r"^https://[^\s\"'<>]+$")
@@ -41,6 +62,7 @@ CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{8,16}$")
 EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 MAX_CAPTURE_BYTES = 2 * 1024 * 1024  # 2MB
+MAX_LISTAR_SCAN = 400
 
 DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
@@ -48,14 +70,15 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 _DB_CACHE = None
 _CFG_CACHE = None
 _CFG_TS = 0.0
-_CFG_TTL = 300.0
+_CFG_TTL = max(15.0, float(os.environ.get("ADMIN_CFG_TTL_SEG", "60") or "60"))
 
 
 def _censurar(texto):
     msg = str(texto or "")
-    admin_key = os.environ.get("ADMIN_KEY", "").strip()
-    if admin_key:
-        msg = msg.replace(admin_key, "***")
+    for var in ("ADMIN_KEY", "INTERNAL_VERIFY_SECRET", "TELEGRAM_BOT_TOKEN", "WHATSAPP_TOKEN"):
+        val = os.environ.get(var, "").strip()
+        if val:
+            msg = msg.replace(val, "***")
     return msg
 
 
@@ -80,6 +103,14 @@ def _ip_ident(headers):
     return ip
 
 
+def _key_fail_ident(enviada):
+    if not enviada:
+        return "vacio"
+    sal = os.environ.get("ADMIN_KEY", "")[:8]
+    digest = hashlib.sha256(f"{sal}:{enviada}".encode("utf-8", errors="replace")).hexdigest()
+    return f"k_{digest[:16]}"
+
+
 def _get_db_cached():
     global _DB_CACHE
     if _DB_CACHE is not None:
@@ -90,8 +121,7 @@ def _get_db_cached():
 
 def _get_config_cached():
     global _CFG_CACHE, _CFG_TS
-    import time as _t
-    now = _t.time()
+    now = time.time()
     if _CFG_CACHE is not None and (now - _CFG_TS) < _CFG_TTL:
         return _CFG_CACHE
     _CFG_CACHE = config()
@@ -136,6 +166,8 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Kromo-Origin", "admin")
         self.send_header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
         self.send_header("X-Request-Id", self._req_id())
         if extra_headers:
@@ -151,6 +183,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Kromo-Origin", "admin")
+        self.send_header("X-Request-Id", self._req_id())
         self._cors_headers()
         self.end_headers()
 
@@ -160,6 +195,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key, X-Request-Id")
         self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("X-Kromo-Origin", "admin")
         self.send_header("X-Request-Id", self._req_id())
         self.end_headers()
 
@@ -182,10 +218,10 @@ class handler(BaseHTTPRequestHandler):
 
             enviada = self.headers.get("X-Admin-Key", "") or ""
             if not _safe_equal(enviada, clave_env):
-                # Doble rate limit: por IP y por ADMIN_KEY parcial
                 ip_excedido = exceso_limite(db, "admin_fail_ip", _ip_ident(self.headers), 10, 900)
-                key_excedido = exceso_limite(db, "admin_fail_key", (enviada[:8] or "vacio"), 20, 900)
-                if ip_excedido or key_excedido:
+                key_excedido = exceso_limite(db, "admin_fail_key", _key_fail_ident(enviada), 20, 900)
+                global_excedido = exceso_limite(db, "admin_fail_global", "all", 60, 900)
+                if ip_excedido or key_excedido or global_excedido:
                     return self._json(
                         429,
                         {"ok": False, "error": "Demasiados intentos. Espera 15 minutos."},
@@ -249,6 +285,7 @@ class handler(BaseHTTPRequestHandler):
             if accion == "listar":
                 estado_filtro = str(d.get("estado", "") or "").strip().upper()
                 buscar = str(d.get("buscar", "") or "").strip().lower()
+                antes_de = str(d.get("antes_de", "") or "").strip()
                 try:
                     limite = int(d.get("limit", 60) or 60)
                 except (TypeError, ValueError):
@@ -261,9 +298,18 @@ class handler(BaseHTTPRequestHandler):
                 offset = max(0, offset)
 
                 pagos = []
+                escaneados = 0
+                siguiente_cursor = ""
                 try:
-                    q = db.collection("pagos_pendientes").order_by("fecha", direction="DESCENDING")
-                    for doc in q.stream():
+                    q = db.collection("pagos_pendientes")
+                    if estado_filtro and not antes_de and not buscar:
+                        q = q.where(filter=FieldFilter("estado", "==", estado_filtro))
+                    q = q.order_by("fecha", direction="DESCENDING")
+                    if antes_de:
+                        q = q.where(filter=FieldFilter("fecha", "<", antes_de))
+
+                    for doc in q.limit(MAX_LISTAR_SCAN).stream():
+                        escaneados += 1
                         p = doc.to_dict() or {}
                         if estado_filtro and str(p.get("estado", "")).upper() != estado_filtro:
                             continue
@@ -277,13 +323,24 @@ class handler(BaseHTTPRequestHandler):
                         cap_raw = p.pop("capture", "")
                         p["tiene_capture"] = bool(cap_raw) and isinstance(cap_raw, str)
                         pagos.append(limpiar(p))
-                        if len(pagos) >= limite + offset:
+                        if not antes_de and len(pagos) >= limite + offset:
                             break
-                    pagos_pag = pagos[offset:offset + limite]
+                        if antes_de and len(pagos) >= limite:
+                            break
+
+                    pagos_pag = pagos if antes_de else pagos[offset:offset + limite]
+                    if pagos_pag:
+                        siguiente_cursor = str(pagos_pag[-1].get("fecha", "") or "")
                 except Exception as ex:
                     log.error("listar falló: %s", _censurar(ex))
                     return self._json(500, {"ok": False, "error": "Error listando pagos"})
-                return self._json(200, {"ok": True, "pagos": pagos_pag, "total_aprox": len(pagos)})
+                return self._json(200, {
+                    "ok": True,
+                    "pagos": pagos_pag,
+                    "total_aprox": len(pagos),
+                    "escaneados": escaneados,
+                    "siguiente_cursor": siguiente_cursor,
+                })
 
             if accion == "capture":
                 if not isinstance(pid, str) or not pid or "/" in pid:
@@ -302,22 +359,29 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "capture": cap if valido else ""})
 
             if accion == "aprobar":
+                clave = None
+                err = None
                 try:
                     clave, err = aprobar_pago(db, pid, por="panel")
                 except Exception as ex:
                     log.exception("aprobar excepción: %s", _censurar(ex))
                     return self._json(500, {"ok": False, "error": "Error aprobando el pago"})
+                finally:
+                    log.info("admin aprobar req=%s pid=%s ok=%s", self._req_id(), pid, bool(clave and not err))
                 if err:
                     return self._json(400, {"ok": False, "error": err})
                 return self._json(200, {"ok": True, "clave": clave})
 
             if accion == "rechazar":
                 motivo = _limpiar_motivo(d.get("motivo", "No verificado"))
+                err = None
                 try:
                     err = rechazar_pago(db, pid, motivo, por="panel")
                 except Exception as ex:
                     log.exception("rechazar excepción: %s", _censurar(ex))
                     return self._json(500, {"ok": False, "error": "Error rechazando el pago"})
+                finally:
+                    log.info("admin rechazar req=%s pid=%s ok=%s", self._req_id(), pid, err is None)
                 if err:
                     return self._json(400, {"ok": False, "error": err})
                 return self._json(200, {"ok": True})
@@ -364,7 +428,7 @@ class handler(BaseHTTPRequestHandler):
                 if not snap.exists:
                     return self._json(404, {"ok": False, "error": "Clave no encontrada"})
                 data = snap.to_dict() or {}
-                ref.update({"activo": False})
+                ref.update({"activo": False, "desactivado_en": firestore.SERVER_TIMESTAMP})
                 return self._json(200, {
                     "ok": True,
                     "clave": clave,
