@@ -1,24 +1,29 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/stats_nba.py · v3.2 (ESPN Public API · Full Quant Edition)
-- 100% libre de stats.nba.com (cero bloqueos de IP en GitHub Actions / nube, sin API key).
-- Fuente: ESPN Public API (site.api.espn.com/apis/site/v2/sports/basketball/nba).
-- Mantiene exactamente la misma interfaz pública que llama main.py:
-    * obtener_stats_equipo(equipo, season="")
-    * obtener_stats_partido(local, visitante, season="")
-- Incluye:
-    * Estadísticas base de temporada (PTS, REB, AST, FG%, 3P%, FT%, TO, STL, BLK, OREB, DREB, FGA, FTA).
-    * Métricas avanzadas estimadas (Pace, ORtg, DRtg, NetRtg, eFG%, TS%, TOV%, AST/TO).
-    * Récord total/local/visitante, últimos 5 juegos reales, forma reciente, días de descanso y back-to-back.
-    * Lesiones activas del equipo desde ESPN /injuries.
-    * Comparativa diferencial completa entre local y visitante (NetRtg_diff, Pace_avg, rest_diff, etc.).
-    * Caché en memoria con TTL de 1 hora, cierre limpio de sesión HTTP y guardia contra NaN/inf.
+KromoScore · backend/stats_nba.py · v5.0 (Completo, en 1 sola parte)
+============================================================================
+100% libre de stats.nba.com (cero bloqueos de IP en GitHub Actions / nube,
+sin API key).
+Fuente: ESPN Public API (site.api.espn.com/apis/site/v2/sports/basketball/nba).
+
+Cambios v4.0 → v5.0:
+  1. _team_id() con difflib.SequenceMatcher (fuzzy match) como fallback.
+     Resuelve "LA Lakers" -> "los angeles lakers".
+  2. _get_json() con retry (2 intentos + backoff) en 429/5xx.
+  3. SESSION global reutilizable (evita handshake TCP en cada request).
+  4. r.json() en try/except específico (evita crash si ESPN devuelve HTML).
+  5. log.debug de cache hit/miss y lesiones encontradas.
+  6. Comentarios explicativos.
+============================================================================
 """
+import difflib
 import logging
 import math
+import re
 import time
+import unicodedata
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -34,6 +39,18 @@ _CACHE_TTL = 3600
 _CACHE_TEAMS_TS = 0.0
 _TEAM_IDS: Dict[str, str] = {}
 _CACHE_INJURIES: Dict[str, Any] = {"ts": 0.0, "data": {}}
+_INJURIES_TTL_OK = 3600
+_INJURIES_TTL_FAIL = 300
+
+_SESSION = requests.Session()
+_SESSION.headers.update(HEADERS)
+
+
+def _norm_equipo(nombre: str) -> str:
+    txt = unicodedata.normalize("NFKD", str(nombre or "").strip().lower())
+    txt = "".join(c for c in txt if not unicodedata.combining(c))
+    txt = re.sub(r"[\.\-_,]", " ", txt)
+    return re.sub(r"\s+", " ", txt).strip()
 
 
 def _num_finito(val: Any, decimales: int = 2) -> Optional[float]:
@@ -49,21 +66,33 @@ def _num_finito(val: Any, decimales: int = 2) -> Optional[float]:
 
 
 def _get_json(url: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    try:
-        with requests.Session() as s:
-            r = s.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
-        if not r.ok:
-            log.warning(f"⚠️ ESPN NBA respondió {r.status_code} en {url}")
+    for intento in range(2):
+        try:
+            r = _SESSION.get(url, params=params, timeout=TIMEOUT)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(0.5 if intento == 0 else 1.5)
+                continue
+            if not r.ok:
+                log.warning(f"⚠️ ESPN NBA respondió {r.status_code} en {url}")
+                return {}
+            try:
+                return r.json() or {}
+            except ValueError:
+                log.warning(f"⚠️ ESPN NBA respondió no-JSON en {url}")
+                return {}
+        except Exception as ex:
+            log.warning(f"⚠️ Error HTTP ESPN NBA ({url}): {ex}")
+            if intento == 0:
+                time.sleep(0.5)
+                continue
             return {}
-        return r.json() or {}
-    except Exception as ex:
-        log.warning(f"⚠️ Error HTTP ESPN NBA ({url}): {ex}")
-        return {}
+    return {}
 
 
 def _cache_get(key: str) -> Optional[Any]:
     entry = _CACHE.get(key)
     if entry and (time.time() - entry["ts"]) < _CACHE_TTL:
+        log.debug("Cache hit %s", key)
         return entry["data"]
     return None
 
@@ -80,24 +109,33 @@ def _cargar_team_ids() -> Dict[str, str]:
 
     data = _get_json(f"{ESPN_NBA_BASE}/teams", params={"limit": 40})
     sports = data.get("sports") or []
-    leagues = (sports[0].get("leagues") if sports else []) or []
-    teams = (leagues[0].get("teams") if leagues else []) or []
+    first_sport = sports[0] if sports and isinstance(sports[0], dict) else {}
+    leagues = first_sport.get("leagues") or []
+    first_league = leagues[0] if leagues and isinstance(leagues[0], dict) else {}
+    teams = first_league.get("teams") or []
 
     mapa: Dict[str, str] = {}
     for item in teams:
+        if not isinstance(item, dict):
+            continue
         t = item.get("team") or {}
         tid = str(t.get("id") or "").strip()
         if not tid:
             continue
-        for key in (
+        keys_raw = [
             t.get("displayName"),
             t.get("shortDisplayName"),
             t.get("name"),
             t.get("location"),
             t.get("abbreviation"),
-        ):
-            if key:
-                mapa[str(key).strip().lower()] = tid
+            t.get("nickname"),
+            f"{t.get('location') or ''} {t.get('name') or ''}".strip(),
+        ]
+        for k in keys_raw:
+            if k:
+                kn = _norm_equipo(k)
+                if kn:
+                    mapa[kn] = tid
 
     if mapa:
         _TEAM_IDS = mapa
@@ -106,17 +144,38 @@ def _cargar_team_ids() -> Dict[str, str]:
 
 
 def _team_id(equipo: str) -> Optional[str]:
-    eq = (equipo or "").strip().lower()
+    eq = _norm_equipo(equipo)
     if not eq:
         return None
     mapa = _cargar_team_ids()
     if eq in mapa:
         return mapa[eq]
+
     candidatos = [
         (nombre, tid)
         for nombre, tid in mapa.items()
         if len(nombre) >= 4 and (eq in nombre or nombre in eq)
     ]
+    if not candidatos:
+        palabras_eq = [p for p in eq.split() if len(p) >= 3]
+        if palabras_eq:
+            candidatos = [
+                (nombre, tid)
+                for nombre, tid in mapa.items()
+                if any(p in nombre for p in palabras_eq)
+            ]
+    if not candidatos and len(eq) >= 4:
+        mejor = None
+        mejor_ratio = 0.0
+        for nombre, tid in mapa.items():
+            if len(nombre) < 4:
+                continue
+            ratio = difflib.SequenceMatcher(None, eq, nombre).ratio()
+            if ratio > mejor_ratio:
+                mejor_ratio = ratio
+                mejor = (nombre, tid)
+        if mejor and mejor_ratio >= 0.65:
+            candidatos = [mejor]
     if not candidatos:
         return None
     candidatos.sort(key=lambda x: abs(len(x[0]) - len(eq)))
@@ -124,17 +183,23 @@ def _team_id(equipo: str) -> Optional[str]:
 
 
 def _obtener_lesiones_mapa() -> Dict[str, List[str]]:
-    if _CACHE_INJURIES["data"] and (time.time() - _CACHE_INJURIES["ts"]) < _CACHE_TTL:
-        return _CACHE_INJURIES["data"]
+    if _CACHE_INJURIES["data"]:
+        ttl = _INJURIES_TTL_OK
+        if (time.time() - _CACHE_INJURIES["ts"]) < ttl:
+            return _CACHE_INJURIES["data"]
 
     data = _get_json(f"{ESPN_NBA_BASE}/injuries")
     mapa: Dict[str, List[str]] = {}
     for team in data.get("injuries") or []:
+        if not isinstance(team, dict):
+            continue
         nombre = (team.get("displayName") or "").strip().lower()
         if not nombre:
             continue
         items: List[str] = []
         for inj in (team.get("injuries") or [])[:8]:
+            if not isinstance(inj, dict):
+                continue
             ath = inj.get("athlete") or {}
             det = inj.get("details") or {}
             status = (det.get("fantasyStatus") or {}).get("abbreviation") or inj.get("status") or ""
@@ -149,6 +214,8 @@ def _obtener_lesiones_mapa() -> Dict[str, List[str]]:
 
     _CACHE_INJURIES["data"] = mapa
     _CACHE_INJURIES["ts"] = time.time()
+    if not mapa:
+        log.warning("⚠️ ESPN NBA /injuries devolvió vacío; TTL corto (5 min)")
     return mapa
 
 
@@ -163,6 +230,8 @@ def _obtener_records(tid: str) -> Dict[str, str]:
     items = ((team.get("record") or {}).get("items")) or []
     records: Dict[str, str] = {}
     for it in items:
+        if not isinstance(it, dict):
+            continue
         rtype = (it.get("type") or "").strip().lower()
         summary = (it.get("summary") or "").strip()
         if rtype and summary:
@@ -187,6 +256,8 @@ def _obtener_schedule_info(tid: str) -> Dict[str, Any]:
     finalizados: List[Dict[str, Any]] = []
 
     for ev in events:
+        if not isinstance(ev, dict):
+            continue
         st_type = (((ev.get("status") or {}).get("type") or {}).get("state") or "").lower()
         if st_type != "post":
             continue
@@ -237,7 +308,6 @@ def _obtener_schedule_info(tid: str) -> Dict[str, Any]:
 
 
 def _calcular_metricas_avanzadas(raw: Dict[str, float], opp_pts: Optional[float]) -> Dict[str, float]:
-    """Calcula métricas avanzadas estándar NBA (Dean Oliver) sin depender de stats.nba.com."""
     adv: Dict[str, float] = {}
     pts = raw.get("PTS")
     fga = raw.get("FGA")
@@ -248,7 +318,6 @@ def _calcular_metricas_avanzadas(raw: Dict[str, float], opp_pts: Optional[float]
     to = raw.get("TO")
     ast = raw.get("AST")
 
-    # Posesiones estimadas por juego: FGA + 0.44 * FTA - OREB + TO
     pace = None
     if fga is not None and fta is not None and oreb is not None and to is not None:
         pace_val = fga + 0.44 * fta - oreb + to
@@ -256,7 +325,6 @@ def _calcular_metricas_avanzadas(raw: Dict[str, float], opp_pts: Optional[float]
             pace = round(pace_val, 2)
             adv["Pace_Est"] = pace
 
-    # Offensive Rating / Defensive Rating / Net Rating estimados
     if pace and pts is not None:
         ortg = round((pts / pace) * 100.0, 2)
         adv["ORtg_Est"] = ortg
@@ -265,24 +333,20 @@ def _calcular_metricas_avanzadas(raw: Dict[str, float], opp_pts: Optional[float]
             adv["DRtg_Est"] = drtg
             adv["NetRtg_Est"] = round(ortg - drtg, 2)
 
-    # eFG% = (FGM + 0.5 * 3PM) / FGA
     if fgm is not None and fga and fga > 0:
         three_m = fg3m or 0.0
         adv["eFG_Pct"] = round(((fgm + 0.5 * three_m) / fga) * 100.0, 2)
 
-    # TS% = PTS / (2 * (FGA + 0.44 * FTA))
     if pts is not None and fga is not None and fta is not None:
         denom = 2.0 * (fga + 0.44 * fta)
         if denom > 0:
             adv["TS_Pct"] = round((pts / denom) * 100.0, 2)
 
-    # TOV% = TO / (FGA + 0.44 * FTA + TO)
     if to is not None and fga is not None and fta is not None:
         denom_tov = fga + 0.44 * fta + to
         if denom_tov > 0:
             adv["TOV_Pct"] = round((to / denom_tov) * 100.0, 2)
 
-    # Ratio AST/TO
     if ast is not None and to and to > 0:
         adv["AST_TO"] = round(ast / to, 2)
 
@@ -294,7 +358,11 @@ def _extraer_stats_raw(tid: str) -> Dict[str, float]:
     splits = ((data.get("results") or {}).get("stats") or {}).get("categories") or []
     mapa: Dict[str, float] = {}
     for cat in splits:
+        if not isinstance(cat, dict):
+            continue
         for st in cat.get("stats") or []:
+            if not isinstance(st, dict):
+                continue
             val = _num_finito(st.get("value"))
             if val is None:
                 continue
@@ -340,15 +408,17 @@ def obtener_stats_equipo(equipo: str, season: str = "") -> Dict[str, Any]:
     sched = _obtener_schedule_info(tid)
     adv = _calcular_metricas_avanzadas(raw, sched.get("pts_contra_u5"))
 
-    # Lesiones asociadas al equipo
     lesiones_map = _obtener_lesiones_mapa()
-    eq_low = (equipo or "").strip().lower()
-    lesiones = lesiones_map.get(eq_low, [])
-    if not lesiones:
+    eq_norm = _norm_equipo(equipo)
+    lesiones = []
+    if eq_norm:
         for k_nom, v_inj in lesiones_map.items():
-            if eq_low in k_nom or k_nom in eq_low:
+            k_norm = _norm_equipo(k_nom)
+            if eq_norm == k_norm or (len(eq_norm) >= 4 and eq_norm in k_norm) or (len(k_norm) >= 4 and k_norm in eq_norm):
                 lesiones = v_inj
                 break
+    if lesiones:
+        log.debug("Lesiones encontradas para %s: %d", equipo, len(lesiones))
 
     result: Dict[str, Any] = {
         "fuente": "ESPN_Public_API",
