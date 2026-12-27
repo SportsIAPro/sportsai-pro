@@ -1,13 +1,18 @@
 {
-  "version": "3.0",
+  "version": "3.2",
   "schema_version": 3,
-  "ultima_actualizacion": "2026-12-25",
+  "ultima_actualizacion": "2026-12-27",
   "idioma": "es-VE",
   "pais": "VE",
   "moneda": "USDT",
   "moneda_label": "USDT (BEP20)",
   "monto_usdt": 5,
   "dias_vip": 7,
+  "metodos_habilitados": [
+    "pago_movil",
+    "binance",
+    "usdt_bep20"
+  ],
   "planes": [
     {
       "id": "1d",
@@ -26,7 +31,7 @@
       "monto_usdt": 5,
       "badge": "Más popular",
       "recomendado": true,
-      "ahorro_porcentaje": 28,
+      "ahorro_porcentaje": 64,
       "descripcion_corta": "La combinada diaria y todos los mercados por una semana."
     },
     {
@@ -36,7 +41,7 @@
       "monto_usdt": 10,
       "badge": "Mejor ahorro",
       "recomendado": false,
-      "ahorro_porcentaje": 75,
+      "ahorro_porcentaje": 83,
       "descripcion_corta": "Acceso VIP completo durante 30 días sin restricciones."
     }
   ],
@@ -70,5 +75,6 @@
   "limite_dias_max_clave": 365,
   "limite_dias_min_clave": 1,
   "rate_limit_pago_por_ip": 5,
+  "rate_limit_pago_por_ref": 3,
   "admin_contacto_email": ""
 }
