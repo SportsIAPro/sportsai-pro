@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip · v5.2 (Completo, con límite de 2 sesiones concurrentes)
+KromoScore · /api/vip · v5.4 (Sincronizado con comun v2.7, pago v4.2, admin v3.4, config v3.2)
 Puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
 ============================================================================
 Cambios v4.2 → v5.0:
@@ -25,9 +25,13 @@ Fusión v5.1 + v5.0 → v5.2:
  12. Conservación íntegra de contratos, headers y manejo de errores de v5.0.
  13. Backoff/control de fallos en `verificar_sesion` para reducir fuerza bruta
      interna ante secretos erróneos.
+
+Sincronización v5.2 → v5.3 → v5.4:
+ 14. _censurar() en logs/stderr para secretos compartidos del stack.
+ 15. Referrer-Policy: no-referrer y X-Kromo-Origin: vip alineados con el stack.
+ 16. req_id en logs de error y auditoría de sesión sin exponer claves.
 ============================================================================
 """
-import hashlib
 import hmac
 import json
 import logging
@@ -108,6 +112,15 @@ RATE_LIMIT_IP_WINDOW = 600
 MAX_SESIONES_ACTIVAS = 2
 SESION_TTL_SEG = 300
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
+
+
+def _censurar(texto):
+    msg = str(texto or "")
+    for var in ("ADMIN_KEY", "INTERNAL_VERIFY_SECRET", "TELEGRAM_BOT_TOKEN", "WHATSAPP_TOKEN"):
+        val = (os.environ.get(var) or "").strip()
+        if val:
+            msg = msg.replace(val, "***")
+    return msg
 
 
 def _cap_84(val):
@@ -251,7 +264,6 @@ def _sesiones_ref(db, clave):
 
 
 def _limpiar_sesiones_expiradas(db, clave, ahora_ts):
-    """Borra sesiones con last_seen > SESION_TTL_SEG para no acumular basura."""
     try:
         for s in _sesiones_ref(db, clave).stream():
             sd = s.to_dict() or {}
@@ -265,10 +277,6 @@ def _limpiar_sesiones_expiradas(db, clave, ahora_ts):
 
 
 def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
-    """
-    Registra o actualiza la sesión actual con transacción cuando está disponible.
-    Devuelve (ok, motivo, sesiones_activas_count).
-    """
     ahora_ts = time.time()
     _limpiar_sesiones_expiradas(db, clave, ahora_ts)
     sesiones_ref = _sesiones_ref(db, clave)
@@ -388,6 +396,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Kromo-Origin", "vip")
         self.send_header("X-Request-Id", self._req_id())
         if extra_headers:
@@ -436,8 +445,10 @@ class handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json(400, {"ok": False, "error": "Content-Length inválido"})
 
-            if length < 0 or length > MAX_BODY:
-                return self._json(413, {"ok": False, "error": "Solicitud inválida o demasiado grande"})
+            if length < 0:
+                return self._json(400, {"ok": False, "error": "Content-Length inválido"})
+            if length > MAX_BODY:
+                return self._json(413, {"ok": False, "error": "Solicitud demasiado grande"})
 
             clave_hdr = _extraer_clave_headers(self.headers)
             data = {}
@@ -451,11 +462,13 @@ class handler(BaseHTTPRequestHandler):
 
             if accion == "verificar_sesion":
                 if _verify_bloqueado(ip_h):
+                    log.warning("VIP verificar_sesion bloqueado req=%s", self._req_id())
                     return self._json(429, {"ok": False, "vip_activo": False, "error": "Demasiados intentos"})
                 secret = (os.environ.get("INTERNAL_VERIFY_SECRET") or "").strip()
                 prov = (self.headers.get("X-Internal-Secret") or "").strip()
                 if not secret or not prov or not hmac.compare_digest(prov, secret):
                     _registrar_verify_fallo(ip_h)
+                    log.warning("VIP verificar_sesion no autorizado req=%s", self._req_id())
                     return self._json(403, {"ok": False, "vip_activo": False, "error": "No autorizado"})
                 if not callable(get_db) or not callable(ahora):
                     return self._json(503, {"ok": False, "vip_activo": False, "error": "Servicio no disponible"})
@@ -490,7 +503,7 @@ class handler(BaseHTTPRequestHandler):
 
             snap = db.collection("suscriptores_vip").document(clave).get()
             if not snap.exists:
-                log.info("VIP clave inválida: %s", clave[:8])
+                log.info("VIP clave inválida: %s req=%s", clave[:8], self._req_id())
                 time.sleep(0.4)
                 return self._json(
                     401,
@@ -500,7 +513,7 @@ class handler(BaseHTTPRequestHandler):
 
             sub = snap.to_dict() or {}
             if sub.get("activo") is not True:
-                log.info("VIP clave desactivada: %s", clave[:8])
+                log.info("VIP clave desactivada: %s req=%s", clave[:8], self._req_id())
                 return self._json(
                     401,
                     {"ok": False, "error": "Clave desactivada"},
@@ -509,7 +522,7 @@ class handler(BaseHTTPRequestHandler):
 
             vence = parsear_fecha(sub.get("vence"))
             if vence is None:
-                log.info("VIP clave sin vencimiento: %s", clave[:8])
+                log.info("VIP clave sin vencimiento: %s req=%s", clave[:8], self._req_id())
                 return self._json(
                     401,
                     {"ok": False, "error": "Clave sin fecha de vencimiento"},
@@ -518,7 +531,7 @@ class handler(BaseHTTPRequestHandler):
 
             hoy_dt = ahora()
             if vence < hoy_dt.date():
-                log.info("VIP clave vencida: %s (vence %s)", clave[:8], vence.isoformat())
+                log.info("VIP clave vencida: %s (vence %s) req=%s", clave[:8], vence.isoformat(), self._req_id())
                 return self._json(
                     401,
                     {"ok": False, "error": "Clave vencida (" + vence.isoformat() + ")"},
@@ -538,6 +551,7 @@ class handler(BaseHTTPRequestHandler):
                 ok_cerrar = _cerrar_otras_sesiones(db, clave, session_id)
                 if not ok_cerrar:
                     return self._json(500, {"ok": False, "error": "No se pudieron cerrar las sesiones"})
+                log.info("VIP cerrar_otras_sesiones clave=%s req=%s", clave[:8], self._req_id())
                 return self._json(200, {
                     "ok": True,
                     "session_id": session_id,
@@ -548,7 +562,7 @@ class handler(BaseHTTPRequestHandler):
                 db, clave, session_id, ip_h, user_agent, device_fp
             )
             if not sesion_ok:
-                log.info("VIP límite de sesiones alcanzado: %s (activas=%d)", clave[:8], total_sesiones)
+                log.info("VIP límite de sesiones alcanzado: %s (activas=%d) req=%s", clave[:8], total_sesiones, self._req_id())
                 return self._json(
                     403,
                     {
@@ -606,6 +620,7 @@ class handler(BaseHTTPRequestHandler):
             )
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
-        except Exception:
+        except Exception as ex:
+            log.exception("VIP error req=%s: %s", self._req_id(), _censurar(ex))
             traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno. Intenta de nuevo."})
