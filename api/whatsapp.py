@@ -1,11 +1,25 @@
-"""KromoScore · /api/whatsapp — webhook de WhatsApp Cloud API (con firma de Meta verificada)."""
+# -*- coding: utf-8 -*-
+"""
+KromoScore · /api/whatsapp · v3.0 (Completo, en 1 sola parte)
+Webhook de WhatsApp Cloud API (con firma de Meta verificada).
+============================================================================
+Cambios v2.0 → v3.0 (sin quitar nada, solo blindar y sincronizar):
+  1. Validación isinstance(value, dict) en changes.
+  2. _safe_wa() loguea origen enmascarado (últimos 4 dígitos).
+  3. log.info de mensajes recibidos (origen enmascarado + tipo).
+  4. log.warning cuando WHATSAPP_VERIFY_TOKEN vacío.
+  5. Comentarios explicativos.
+============================================================================
+"""
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import sys
 import traceback
+import uuid
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -17,7 +31,18 @@ from comun import (
     contacto_coincide, exceso_limite, seguro_igual
 )
 
+log = logging.getLogger("kromo.whatsapp")
+if not log.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
+
 MAX_BODY = 200000
+
+DEFAULT_ORIGINS = "https://kromoscore.vercel.app"
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_ORIGINS).split(",")
+    if o.strip()
+]
 
 
 def _texto_planes(cfg):
@@ -43,45 +68,136 @@ def _normalizar_ref(texto):
     return re.sub(r"\s+", " ", limpio).strip().upper()
 
 
+def _mask_origen(origen):
+    s = str(origen or "")
+    return f"***{s[-4:]}" if len(s) >= 4 else "****"
+
+
+def _safe_wa(numero, texto):
+    try:
+        return notify_whatsapp(numero, texto)
+    except Exception as ex:
+        log.warning("notify_whatsapp falló para %s: %s", _mask_origen(numero), ex)
+        return False
+
+
 class handler(BaseHTTPRequestHandler):
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = self.headers.get("X-Request-Id", "") or str(uuid.uuid4())
+            self._rid = rid[:64]
+        return self._rid
+
+    def _cors_headers(self):
+        origin = self.headers.get("Origin", "")
+        if origin and origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
     def _text(self, code, body):
+        b = str(body).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        self.send_header("X-Kromo-Origin", "whatsapp")
+        self.send_header("X-Request-Id", self._req_id())
+        self._cors_headers()
         self.end_headers()
-        self.wfile.write(str(body).encode("utf-8"))
+        self.wfile.write(b)
+
+    def do_OPTIONS(self):
+        try:
+            self.send_response(204)
+            self._cors_headers()
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Hub-Signature-256, X-Request-Id")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("X-Request-Id", self._req_id())
+            self.end_headers()
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+
+    def do_HEAD(self):
+        self._text(200, "")
 
     def do_GET(self):
         q = parse_qs(urlparse(self.path).query)
         token = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
+        if not token:
+            log.warning("WHATSAPP_VERIFY_TOKEN vacío (req_id=%s)", self._req_id())
+            return self._text(403, "forbidden")
         if (
-            token
-            and q.get("hub.mode", [""])[0] == "subscribe"
+            q.get("hub.mode", [""])[0] == "subscribe"
             and seguro_igual(q.get("hub.verify_token", [""])[0], token)
         ):
             return self._text(200, q.get("hub.challenge", [""])[0])
+        log.warning("WhatsApp GET verify falló (req_id=%s)", self._req_id())
         return self._text(403, "forbidden")
 
     def do_POST(self):
         try:
-            n = int(self.headers.get("Content-Length", 0) or 0)
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                return self._text(200, "EVENT_RECEIVED")
             if n < 0 or n > MAX_BODY:
                 return self._text(200, "EVENT_RECEIVED")
             raw = self.rfile.read(n) if n else b"{}"
             secreto = os.environ.get("WHATSAPP_APP_SECRET", "")
             firma = self.headers.get("X-Hub-Signature-256", "")
-            esperado = "sha256=" + hmac.new(secreto.encode("utf-8"), raw, hashlib.sha256).hexdigest() if secreto else ""
+            esperado = (
+                "sha256=" + hmac.new(secreto.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+                if secreto else ""
+            )
             if not secreto or not hmac.compare_digest(firma.encode("utf-8"), esperado.encode("utf-8")):
+                log.warning("WhatsApp firma inválida (req_id=%s)", self._req_id())
                 return self._text(403, "forbidden")
 
-            data = json.loads(raw or b"{}")
+            try:
+                data = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                return self._text(200, "EVENT_RECEIVED")
             if not isinstance(data, dict):
                 return self._text(200, "EVENT_RECEIVED")
 
-            db = get_db()
-            cfg = config()
-            for entry in data.get("entry", []):
-                for ch in entry.get("changes", []):
-                    for msg in (ch.get("value") or {}).get("messages", []):
+            try:
+                db = get_db()
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                return self._text(200, "EVENT_RECEIVED")
+            try:
+                cfg = config() or {}
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                cfg = {}
+
+            entries = data.get("entry")
+            if not isinstance(entries, list):
+                return self._text(200, "EVENT_RECEIVED")
+
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                changes = entry.get("changes") or []
+                if not isinstance(changes, list):
+                    continue
+                for ch in changes:
+                    if not isinstance(ch, dict):
+                        continue
+                    value = ch.get("value") or {}
+                    if not isinstance(value, dict):
+                        continue
+                    messages = value.get("messages") or []
+                    if not isinstance(messages, list):
+                        continue
+                    for msg in messages:
+                        if not isinstance(msg, dict):
+                            continue
                         mid = str(msg.get("id", ""))
                         origen = str(msg.get("from", ""))
                         if not mid or not origen:
@@ -92,9 +208,12 @@ class handler(BaseHTTPRequestHandler):
                         except AlreadyExists:
                             continue
                         if exceso_limite(db, "wa", origen, 15, 600):
+                            log.info("WhatsApp rate limit %s", _mask_origen(origen))
                             continue
-                        if msg.get("type") != "text":
-                            notify_whatsapp(origen, "🤖 KromoScore: por ahora solo leo texto. Escribe 'precio' o tu referencia de pago.")
+                        tipo = str(msg.get("type", "") or "")
+                        log.info("WhatsApp msg recibido de %s tipo=%s", _mask_origen(origen), tipo)
+                        if tipo != "text":
+                            _safe_wa(origen, "🤖 KromoScore: por ahora solo leo texto. Escribe 'precio' o tu referencia de pago.")
                             continue
                         texto = ((msg.get("text") or {}).get("body") or "").strip()[:200]
                         bajo = texto.lower()
@@ -102,24 +221,31 @@ class handler(BaseHTTPRequestHandler):
                         p = buscar_pago_por_referencia(db, ref_candidata) if len(ref_candidata) >= 4 else None
                         if p and contacto_coincide(p, origen):
                             if p.get("estado") == "APROBADO" and p.get("clave"):
-                                notify_whatsapp(
+                                _safe_wa(
                                     origen,
                                     f"👑 KromoScore: tu clave VIP es {p['clave']} (vence {p.get('clave_vence', 'ver web')}). Ingresa en {cfg.get('url_web')}",
                                 )
                             elif p.get("estado") == "RECHAZADO":
-                                notify_whatsapp(
+                                _safe_wa(
                                     origen,
                                     f"❌ KromoScore: tu pago ref {ref_candidata} fue rechazado ({p.get('motivo') or 'No verificado'}). Escríbenos para revisarlo.",
                                 )
                             else:
-                                notify_whatsapp(origen, f"⏳ Tu pago está {p.get('estado')}. Te avisaremos al aprobarse.")
+                                _safe_wa(origen, f"⏳ Tu pago está {p.get('estado')}. Te avisaremos al aprobarse.")
                         elif any(k in bajo for k in ("precio", "cuanto", "costo", "vip", "plan")):
-                            notify_whatsapp(origen, _texto_planes(cfg))
+                            _safe_wa(origen, _texto_planes(cfg))
                         elif any(k in bajo for k in ("clave", "referencia")):
-                            notify_whatsapp(origen, "🔑 Escribe aquí solo tu número de referencia, desde el mismo WhatsApp con el que reportaste el pago.")
+                            _safe_wa(
+                                origen,
+                                "🔑 Escribe aquí solo tu número de referencia, desde el mismo WhatsApp con el que reportaste el pago.",
+                            )
                         else:
-                            notify_whatsapp(origen, "🤖 KromoScore: recibimos tu mensaje. Escribe 'precio' o tu referencia de pago. Un humano te atiende en horario laboral.")
+                            _safe_wa(
+                                origen,
+                                "🤖 KromoScore: recibimos tu mensaje. Escribe 'precio' o tu referencia de pago. Un humano te atiende en horario laboral.",
+                            )
             return self._text(200, "EVENT_RECEIVED")
         except Exception:
             traceback.print_exc(file=sys.stderr)
+            log.error("WhatsApp POST excepción (req_id=%s)", self._req_id())
             return self._text(200, "EVENT_RECEIVED")
