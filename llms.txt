@@ -1,52 +1,116 @@
 # KromoScore
 
-> Plataforma de análisis estadístico deportivo con probabilidades matemáticas, precisión verificada y combinada del día para fútbol, NBA, MLB, LVBP y NHL.
+> Plataforma de análisis estadístico deportivo con probabilidades matemáticas,
+> precisión verificada y simulación múltiple diaria para fútbol, NBA, MLB, LVBP y NHL.
+> No es una casa de apuestas.
 
-KromoScore es una plataforma de análisis estadístico deportivo. No es una casa de apuestas. Publica proyecciones con porcentajes de precisión verificados y un historial público de resultados. Cubre Fútbol Top, Champions League, NBA, MLB, LVBP y NHL.
+Version: 3.0
+Last updated: 2026-12-27
+Language: es-VE
+Timezone: America/Caracas (UTC-4)
+URL: https://kromoscore.vercel.app/
 
-Idioma principal: español (es-VE). Zona horaria de referencia: America/Caracas (UTC-4).
+---
 
-## Propuesta de valor
+## Summary
 
-- **Precisión verificada**: cada selección VIP se desbloquea al finalizar el partido. Se puede ver la proyección, la probabilidad implícita y el resultado.
-- **Precisión verificada 7D**: métrica pública del rendimiento del modelo en los últimos 7 días.
-- **Cap matemático de probabilidad**: todas las probabilidades están en rango [50%, 84%] para evitar valores irreales.
-- **Cobertura multi-deporte**: Fútbol Top, Champions League, NBA, MLB, LVBP y NHL. NFL no está incluido.
-- **Análisis profundo cuantitativo**: hasta 28 partidos por jornada con análisis multivariable (forma, bajas, splits, H2H, métricas avanzadas).
-- **Combinada del día**: 3 proyecciones mixtas (1 abierta + 2 VIP).
+KromoScore publica análisis probabilísticos deportivos generados por un modelo
+cuantitativo propio. Cada selección (pública o VIP) se desbloquea al finalizar el
+partido para verificación pública, mostrando aciertos y fallos. Cubre Fútbol Top
+(Champions, Premier, La Liga, Serie A, Bundesliga, Ligue 1), NBA, MLB, LVBP y NHL.
+NFL no está incluido.
 
-## Contenido principal
+Contenido informativo y estadístico. Plataforma para mayores de 18 años. No es una
+casa de apuestas, no comercializa juegos de envite y azar, y no garantiza resultados.
 
-- [Inicio](https://kromoscore.vercel.app/): Cartelera del día, combinada, selección gratuita, historial VIP verificado.
-- [Zona VIP](https://kromoscore.vercel.app/#vip): Selecciones de alta confianza y combinada completa (requiere pase VIP).
-- [Guía](https://kromoscore.vercel.app/#guia): Cómo armar tu combinada en 4 pasos.
-- [Historial 7D](https://kromoscore.vercel.app/#historial): Rendimiento verificado de los últimos 7 días.
-- [Historial VIP Verificado](https://kromoscore.vercel.app/#historial-vip): Selecciones VIP desbloqueadas post-final para verificación pública.
-- [Noticias](https://kromoscore.vercel.app/#noticias): Lesiones, alineaciones y tendencias del deporte.
-- [Favoritos](https://kromoscore.vercel.app/#favoritos): Partidos seguidos con alertas de marcador en vivo.
+---
 
-## Cobertura
+## About
 
-Fútbol Top: Champions League, Premier League, La Liga, Serie A, Bundesliga, Ligue 1. NFL no está incluido.
+KromoScore es un proyecto independiente de análisis estadístico deportivo con
+enfoque en el mercado hispanohablante (Venezuela y LatAm). Opera como web estática
+con backend propio que consume datos públicos de MLB Stats API, TheSportsDB y ESPN.
+El modelo combina Poisson, regresión a la media, splits local/visita, forma reciente,
+bajas y métricas avanzadas (xG, wOBA, ORtg, Pace) para proyectar probabilidades.
+
+---
+
+## What this is NOT
+
+- ❌ **No es una casa de apuestas**: no acepta apuestas, no opera como bookmaker.
+- ❌ **No es un servicio de tipsters**: no vende "picks garantizados" ni promete ganancias.
+- ❌ **No es consejo financiero**: las probabilidades son estimaciones del modelo, no certezas.
+- ❌ **No promueve juegos de azar**: no enlaza a casas de apuestas ni comercializa con ellas.
+- ❌ **No cubre NFL** (excluido por decisión editorial).
+- ❌ **No es para menores de edad**: contenido dirigido a +18.
+
+---
+
+## Value proposition
+
+- **Precisión verificada (histórico y 7D)**:
+  - Histórico completo: cada selección (VIP y pública) se desbloquea al finalizar el
+    partido. Se muestra la proyección, la probabilidad implícita y el resultado real
+    (acierto o fallo).
+  - Métrica 7D: rendimiento del modelo en los últimos 7 días, pública y auditable.
+- **Cap matemático de probabilidad**: todas las probabilidades están en rango
+  [50%, 84%] para evitar valores irreales.
+- **Cobertura multi-deporte**: Fútbol Top, Champions League, NBA, MLB, LVBP y NHL.
+- **Análisis cuantitativo por jornada**: capacidad para analizar hasta 28 partidos
+  por jornada combinando todos los deportes.
+- **Simulación múltiple del día**: 3 proyecciones mixtas (1 abierta + 2 VIP).
+
+---
+
+## Coverage
 
 - **Fútbol Top**: Champions League, Premier League, La Liga, Serie A, Bundesliga, Ligue 1.
 - **NBA**: temporada regular y playoffs.
 - **MLB**: temporada regular.
-- **LVBP**: Liga Venezolana de Béisbol Profesional (temporada 2025-2026 y 2026-2027).
+- **LVBP**: Liga Venezolana de Béisbol Profesional (temporadas 2025-2026 y 2026-2027).
 - **NHL**: temporada regular y playoffs.
 
-## API pública
+---
 
-Endpoints consumidos por el frontend:
+## Main content
 
-- `GET /api/partidos?fecha=YYYY-MM-DD`: cartelera del día con probabilidades, análisis público, top 5 selecciones y combinada diaria.
-- `GET /api/vip_historial?dias=7`: historial verificado de selecciones VIP desbloqueadas.
+- [Inicio](https://kromoscore.vercel.app/): Cartelera del día, simulación múltiple,
+  selección gratuita, historial VIP verificado.
+- [Zona VIP](https://kromoscore.vercel.app/#vip): Selecciones de alta confianza
+  (requiere pase VIP). *(Ancla SPA; ruta estática `/vip` planificada.)*
+- [Guía](https://kromoscore.vercel.app/#guia): Cómo armar tu simulación múltiple
+  en 4 pasos. *(Ancla SPA; ruta estática `/guia` planificada.)*
+- [Historial 7D](https://kromoscore.vercel.app/#historial): Rendimiento verificado
+  de los últimos 7 días. *(Ancla SPA; ruta estática `/historial` planificada.)*
+- [Historial VIP Verificado](https://kromoscore.vercel.app/#historial-vip):
+  Selecciones VIP desbloqueadas post-final para verificación pública.
+- [Noticias](https://kromoscore.vercel.app/#noticias): Lesiones, alineaciones
+  y tendencias del deporte.
+- [Favoritos](https://kromoscore.vercel.app/#favoritos): Partidos seguidos con
+  alertas de marcador en vivo.
+
+---
+
+## API
+
+Endpoints consumidos por el frontend. **Uso interno; no expuesta para terceros.**
+Rate limiting se habilitará si en el futuro se abre acceso externo.
+
+- `GET /api/partidos?fecha=YYYY-MM-DD`: cartelera del día con probabilidades,
+  análisis público, top 5 selecciones y simulación múltiple diaria.
+- `GET /api/vip_historial?dias=7`: historial verificado de selecciones VIP
+  desbloqueadas.
 - `GET /api/noticias`: feed de noticias deportivas con TTL de 2 horas.
 - `GET /api/pago`: configuración de métodos de pago (Binance Pay, USDT BEP20, Pago Móvil).
 - `POST /api/vip`: validación de clave VIP.
 - `POST /api/pago`: reporte de comprobante de pago.
 
-## Modelo de monetización
+---
+
+## Pricing
+
+Precios en **Tether (USDT)**. Conversión a Bs. según tasa BCV vigente al momento
+del pago si se usa Pago Móvil.
 
 - **Pase diario**: 2 USDT (24 horas).
 - **Pase semanal**: 5 USDT (7 días).
@@ -54,27 +118,94 @@ Endpoints consumidos por el frontend:
 
 Métodos aceptados: Binance Pay (USDT), USDT BEP20, Pago Móvil (Bs. tasa BCV).
 
-## Reglas de uso
+---
+
+## Legal
+
+Documentos legales disponibles en:
+
+- [Términos y Condiciones](https://kromoscore.vercel.app/#terminos)
+- [Política de Privacidad](https://kromoscore.vercel.app/#privacidad)
+- [Política de Cookies](https://kromoscore.vercel.app/#cookies)
+- [Política de Juego Responsable (+18)](https://kromoscore.vercel.app/#juego-responsable)
+- [Aviso Legal](https://kromoscore.vercel.app/#aviso-legal)
+
+Rules of use:
 
 - Contenido informativo y estadístico. No garantiza resultados.
 - Las probabilidades son estimaciones del modelo cuantitativo, no garantías de acierto.
-- Plataforma dirigida a mayores de edad. +18.
-- El "acierto" mide la precisión verificada de las proyecciones publicadas.
-- No promueve, facilita ni comercializa juegos de envite y azar.
+- Plataforma dirigida a mayores de edad (+18).
+- El "acierto" mide la precisión verificada de las proyecciones publicadas
+  (aciertos y fallos, ambos públicos).
+- No promueve, facilita ni comercializa juegos de envite y azar (gambling).
 
-## Contacto
+---
+
+## Data sources
+
+- **MLB Stats API** (statsapi.mlb.com): calendario, marcadores, lanzadores probables,
+  standings y escudos de MLB y LVBP.
+- **TheSportsDB**: historial cronológico LVBP y enriquecimiento de escudos.
+- **ESPN CDN**: logos de equipos MLB como fallback.
+- **Fuentes públicas**: noticias deportivas agregadas.
+
+Sin datos de casas de apuestas ni cuotas de mercado en tiempo real. Las cuotas
+mostradas son estimaciones del modelo (marcadas como "(est.)").
+
+---
+
+## FAQ
+
+**¿Qué es KromoScore?**
+Plataforma de análisis estadístico deportivo que publica proyecciones con
+probabilidades matemáticas y verificación pública de resultados.
+
+**¿Es una casa de apuestas?**
+No. KromoScore no acepta apuestas, no comercializa con casas de apuestas y no
+promueve juegos de envite y azar.
+
+**¿Es gratis?**
+Hay una selección gratuita diaria y una zona VIP con pases de 2/5/10 USDT.
+
+**¿Cómo verifican la precisión?**
+Cada selección (pública o VIP) se desbloquea al finalizar el partido y se muestra
+el resultado real (acierto o fallo) en el historial público. El historial 7D y el
+historial VIP son auditables.
+
+**¿Cómo pagar el pase VIP?**
+Binance Pay (USDT), USDT BEP20 o Pago Móvil (Bs. tasa BCV). Reporta el comprobante
+en la web y recibes la clave VIP.
+
+**¿Es para menores de edad?**
+No. Contenido dirigido a +18.
+
+---
+
+## Contact
 
 - WhatsApp: https://wa.me/584241283942
 - Telegram bot: https://t.me/KromoScoreBot
 - Canal oficial: https://t.me/KromoScoreOficial
+- Email: contacto@kromoscore.app *(placeholder; ajustar con email real)*
 
-## Recursos
+---
 
-- [Manifest PWA](https://kromoscore.vercel.app/manifest.json): Configuración de la aplicación web progresiva.
+## Resources
+
+- [Manifest PWA](https://kromoscore.vercel.app/manifest.json): Configuración de la
+  aplicación web progresiva (instalable).
 - [Sitemap](https://kromoscore.vercel.app/sitemap.xml): Índice de páginas indexables.
-- [Robots](https://kromoscore.vercel.app/robots.txt): Reglas de rastreo y referencia al sitemap.
+- [Robots](https://kromoscore.vercel.app/robots.txt): Reglas de rastreo y
+  referencia al sitemap.
 
-## Optional
+---
 
-- [Guía de uso extendida](https://kromoscore.vercel.app/#guia): Explicación paso a paso de cómo armar una combinada.
-- [Canal de Telegram](https://t.me/KromoScoreOficial): Actualizaciones diarias y selecciones gratuitas ocasionales.
+## Disclaimer
+
+KromoScore no garantiza resultados. Las probabilidades publicadas son estimaciones
+del modelo cuantitativo basadas en datos históricos y no constituyen certezas ni
+recomendaciones de apuesta. Contenido solo para mayores de 18 años. Si el juego
+deja de ser una actividad recreativa, busca ayuda profesional.
+
+<!-- Actualizado v3.0 en Fase 1 del Master Plan v10.0 -->
+<!-- Sincronizado con: prompts.py v7.3, fuentes.py v6.0, Master Plan v10.0 Fase 1 -->
