@@ -1,12 +1,43 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "_comment": "KromoScore · vercel.json v2.0-Hobby · Sincronizado con comun.py v4.1, prompts.py v7.3, fuentes.py v6.0, Master Plan v10.0 · Plan Hobby: maxDuration<=30, memory<=1024, region=iad1",
+  "framework": null,
+  "public": false,
   "outputDirectory": ".",
   "trailingSlash": false,
+  "cleanUrls": true,
+  "buildCommand": null,
+  "installCommand": "pip install -r requirements.txt",
   "functions": {
     "api/*.py": {
       "runtime": "python3.12",
       "maxDuration": 30,
-      "includeFiles": "{api/_config/pagos_config.json,api/comun.py}"
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py,api/main.py,api/_block.py}"
+    },
+    "api/partidos.py": {
+      "runtime": "python3.12",
+      "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py}"
+    },
+    "api/admin.py": {
+      "runtime": "python3.12",
+      "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py}"
+    },
+    "api/partido.py": {
+      "runtime": "python3.12",
+      "maxDuration": 15,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py,api/fuentes.py}"
+    },
+    "api/noticias.py": {
+      "runtime": "python3.12",
+      "maxDuration": 20,
+      "memory": 1024,
+      "includeFiles": "{api/comun.py}"
     }
   },
   "headers": [
@@ -21,10 +52,40 @@
         { "key": "X-XSS-Protection", "value": "0" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" },
+        { "key": "X-Permitted-Cross-Domain-Policies", "value": "none" },
+        { "key": "X-DNS-Prefetch-Control", "value": "on" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://flagcdn.com https://www.mlbstatic.com https://a.espncdn.com https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/api/noticias",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=120, s-maxage=7200" }
+      ]
+    },
+    {
+      "source": "/api/vip_historial",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/api/pago",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
     },
     {
@@ -76,22 +137,9 @@
       ]
     },
     {
-      "source": "/api/vip_historial",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Referrer-Policy", "value": "no-referrer" }
-      ]
-    },
-    {
       "source": "/api/vip_historial.py",
       "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-        { "key": "Referrer-Policy", "value": "no-referrer" }
-      ]
-    },
-    {
-      "source": "/api/pago",
-      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
@@ -99,6 +147,7 @@
     {
       "source": "/api/pago.py",
       "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
@@ -122,7 +171,37 @@
     {
       "source": "/img/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, s-maxage=3600, stale-while-revalidate=86400" }
+        { "key": "Cache-Control", "value": "public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/terminos",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/privacidad",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/cookies",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/juego-responsable",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/aviso-legal",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
       ]
     }
   ],
@@ -134,31 +213,39 @@
     { "source": "/api/vip", "destination": "/api/vip.py" },
     { "source": "/api/pago", "destination": "/api/pago.py" },
     { "source": "/api/admin", "destination": "/api/admin.py" },
-    { "source": "/api/telegram", "destination": "/api/telegram.py" },
-    { "source": "/api/whatsapp", "destination": "/api/whatsapp.py" },
     { "source": "/api/partidos", "destination": "/api/partidos.py" },
     { "source": "/api/partido", "destination": "/api/partido.py" },
     { "source": "/api/vip_historial", "destination": "/api/vip_historial.py" },
     { "source": "/api/noticias", "destination": "/api/noticias.py" },
+    { "source": "/api/telegram", "destination": "/api/telegram.py" },
+    { "source": "/api/whatsapp", "destination": "/api/whatsapp.py" },
+
+    { "source": "/api/comun.py", "destination": "/api/_block.py" },
+    { "source": "/api/prompts.py", "destination": "/api/_block.py" },
+    { "source": "/api/fuentes.py", "destination": "/api/_block.py" },
+    { "source": "/api/partidos.py", "destination": "/api/_block.py" },
+    { "source": "/api/main.py", "destination": "/api/_block.py" },
+    { "source": "/api/_block.py", "destination": "/api/_block.py" },
 
     { "source": "/pagos_config.json", "destination": "/api/_block.py" },
     { "source": "/api/_config/(.*)", "destination": "/api/_block.py" },
     { "source": "/api/pagos_config.json", "destination": "/api/_block.py" },
     { "source": "/api/_config/pagos_config.json", "destination": "/api/_block.py" },
 
-    { "source": "/api/_block", "destination": "/api/_block.py" },
-    { "source": "/api/_block.py", "destination": "/api/_block.py" },
-    { "source": "/api/sitemap.py", "destination": "/api/sitemap.py" },
-    { "source": "/api/partidos.py", "destination": "/api/partidos.py" },
-    { "source": "/api/vip.py", "destination": "/api/vip.py" },
-    { "source": "/api/pago.py", "destination": "/api/pago.py" },
-    { "source": "/api/admin.py", "destination": "/api/admin.py" },
-    { "source": "/api/telegram.py", "destination": "/api/telegram.py" },
-    { "source": "/api/whatsapp.py", "destination": "/api/whatsapp.py" },
-    { "source": "/api/vip_historial.py", "destination": "/api/vip_historial.py" },
-    { "source": "/api/noticias.py", "destination": "/api/noticias.py" },
-    { "source": "/api/partido.py", "destination": "/api/partido.py" },
     { "source": "/favicon.ico", "destination": "/img/icon-512.png" },
+
+    { "source": "/vip", "destination": "/index.html" },
+    { "source": "/guia", "destination": "/index.html" },
+    { "source": "/historial", "destination": "/index.html" },
+    { "source": "/historial-vip", "destination": "/index.html" },
+    { "source": "/favoritos", "destination": "/index.html" },
+    { "source": "/noticias", "destination": "/index.html" },
+    { "source": "/terminos", "destination": "/index.html" },
+    { "source": "/privacidad", "destination": "/index.html" },
+    { "source": "/cookies", "destination": "/index.html" },
+    { "source": "/juego-responsable", "destination": "/index.html" },
+    { "source": "/aviso-legal", "destination": "/index.html" },
+
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
