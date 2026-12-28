@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "_comment": "KromoScore · vercel.json v2.0-Hobby · Sincronizado con comun.py v4.1, prompts.py v7.3, fuentes.py v6.0, Master Plan v10.0 · Plan Hobby: maxDuration<=30, memory<=1024, region=iad1",
+  "_comment": "KromoScore · vercel.json v2.1-Hobby-sync · Sincronizado con comun.py v4.1, prompts.py v7.3, fuentes.py v6.0, Master Plan v10.0 · Sin runtime explícito en functions (usar .python-version=3.12) · Plan Hobby: maxDuration<=30, memory<=1024, region=iad1",
   "framework": null,
   "public": false,
   "outputDirectory": ".",
@@ -10,31 +10,26 @@
   "installCommand": "pip install -r requirements.txt",
   "functions": {
     "api/*.py": {
-      "runtime": "python3.12",
       "maxDuration": 30,
       "memory": 1024,
       "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py,api/main.py,api/_block.py}"
     },
     "api/partidos.py": {
-      "runtime": "python3.12",
       "maxDuration": 30,
       "memory": 1024,
       "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py}"
     },
     "api/admin.py": {
-      "runtime": "python3.12",
       "maxDuration": 30,
       "memory": 1024,
       "includeFiles": "{api/_config/**,api/comun.py}"
     },
     "api/partido.py": {
-      "runtime": "python3.12",
       "maxDuration": 15,
       "memory": 1024,
       "includeFiles": "{api/_config/**,api/comun.py,api/fuentes.py}"
     },
     "api/noticias.py": {
-      "runtime": "python3.12",
       "maxDuration": 20,
       "memory": 1024,
       "includeFiles": "{api/comun.py}"
@@ -223,7 +218,6 @@
     { "source": "/api/comun.py", "destination": "/api/_block.py" },
     { "source": "/api/prompts.py", "destination": "/api/_block.py" },
     { "source": "/api/fuentes.py", "destination": "/api/_block.py" },
-    { "source": "/api/partidos.py", "destination": "/api/_block.py" },
     { "source": "/api/main.py", "destination": "/api/_block.py" },
     { "source": "/api/_block.py", "destination": "/api/_block.py" },
 
