@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/whatsapp · v3.0 (Completo, en 1 sola parte)
+KromoScore · /api/whatsapp · v3.1-sync (Completo, en 1 sola parte)
 Webhook de WhatsApp Cloud API (con firma de Meta verificada).
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo blindar y sincronizar):
@@ -9,6 +9,13 @@ Cambios v2.0 → v3.0 (sin quitar nada, solo blindar y sincronizar):
   3. log.info de mensajes recibidos (origen enmascarado + tipo).
   4. log.warning cuando WHATSAPP_VERIFY_TOKEN vacío.
   5. Comentarios explicativos.
+
+Cambios v3.0 → v3.1-sync (sincronizado con comun.py v4.2-sync, admin.py v3.5-sync,
+pago.py v4.3-legal-sync y telegram.py v3.1-sync):
+  6. Inserción segura de API_DIR en sys.path antes de importar comun.
+  7. Censura de secretos (_censurar) en _safe_wa y en el except final.
+  8. Clave de rate_limit hasheada con SHA-256 para evitar PII en Firestore.
+  9. Fallback seguro para mid_doc si la sanitización deja cadena vacía.
 ============================================================================
 """
 import hashlib
@@ -23,12 +30,16 @@ import uuid
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
+
 from google.api_core.exceptions import AlreadyExists
 from firebase_admin import firestore
 
 from comun import (
     get_db, config, notify_whatsapp, buscar_pago_por_referencia,
-    contacto_coincide, exceso_limite, seguro_igual
+    contacto_coincide, exceso_limite, seguro_igual, _censurar
 )
 
 log = logging.getLogger("kromo.whatsapp")
@@ -73,11 +84,18 @@ def _mask_origen(origen):
     return f"***{s[-4:]}" if len(s) >= 4 else "****"
 
 
+def _origen_rl_key(origen):
+    digits = "".join(c for c in str(origen or "") if c.isdigit())
+    if not digits:
+        return "desconocido"
+    return hashlib.sha256(digits.encode("utf-8")).hexdigest()[:24]
+
+
 def _safe_wa(numero, texto):
     try:
         return notify_whatsapp(numero, texto)
     except Exception as ex:
-        log.warning("notify_whatsapp falló para %s: %s", _mask_origen(numero), ex)
+        log.warning("notify_whatsapp falló para %s: %s", _mask_origen(numero), _censurar(ex))
         return False
 
 
@@ -167,13 +185,13 @@ class handler(BaseHTTPRequestHandler):
 
             try:
                 db = get_db()
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+            except Exception as ex:
+                log.error("get_db falló en WhatsApp: %s", _censurar(ex))
                 return self._text(200, "EVENT_RECEIVED")
             try:
                 cfg = config() or {}
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+            except Exception as ex:
+                log.warning("config() falló en WhatsApp: %s", _censurar(ex))
                 cfg = {}
 
             entries = data.get("entry")
@@ -202,12 +220,12 @@ class handler(BaseHTTPRequestHandler):
                         origen = str(msg.get("from", ""))
                         if not mid or not origen:
                             continue
-                        mid_doc = re.sub(r"[^A-Za-z0-9._\-]", "_", mid)[:120]
+                        mid_doc = re.sub(r"[^A-Za-z0-9._\-]", "_", mid)[:120] or hashlib.sha256(mid.encode("utf-8")).hexdigest()[:32]
                         try:
                             db.collection("wa_procesados").document(mid_doc).create({"t": firestore.SERVER_TIMESTAMP})
                         except AlreadyExists:
                             continue
-                        if exceso_limite(db, "wa", origen, 15, 600):
+                        if exceso_limite(db, "wa", _origen_rl_key(origen), 15, 600):
                             log.info("WhatsApp rate limit %s", _mask_origen(origen))
                             continue
                         tipo = str(msg.get("type", "") or "")
@@ -245,7 +263,6 @@ class handler(BaseHTTPRequestHandler):
                                 "🤖 KromoScore: recibimos tu mensaje. Escribe 'precio' o tu referencia de pago. Un humano te atiende en horario laboral.",
                             )
             return self._text(200, "EVENT_RECEIVED")
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            log.error("WhatsApp POST excepción (req_id=%s)", self._req_id())
+        except Exception as ex:
+            log.error("WhatsApp POST excepción (req_id=%s): %s", self._req_id(), _censurar(ex))
             return self._text(200, "EVENT_RECEIVED")
