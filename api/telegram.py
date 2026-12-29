@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/telegram · v3.0 (Completo, en 1 sola parte)
+KromoScore · /api/telegram · v3.2-sync (Completo, en 1 sola parte)
 Webhook del bot (botones aprobar/rechazar + consulta de clave).
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo blindar y sincronizar):
@@ -9,6 +9,17 @@ Cambios v2.0 → v3.0 (sin quitar nada, solo blindar y sincronizar):
   3. X-Robots-Tag: noindex, nofollow en respuestas.
   4. log.warning de secret inválido incluye req_id.
   5. Comentarios explicativos.
+
+Cambios v3.0 → v3.1-sync (sincronizado con comun.py v4.2-sync, admin.py v3.5-sync y pago.py v4.3-legal-sync):
+  6. Inserción segura de API_DIR en sys.path antes de importar comun.
+  7. Censura de secretos (_censurar) en _safe_tg y en el except final.
+  8. Comparación timing-safe (seguro_igual) para verificar from_id contra TELEGRAM_ADMIN_CHAT_ID.
+  9. ensure_ascii=False en _json() para mantener UTF-8 limpio.
+
+Cambios v3.1-sync → v3.2-sync (sincronizado con comun.py v4.3-sync y admin.py v3.6-sync):
+ 10. Headers Referrer-Policy: no-referrer y Strict-Transport-Security en _json().
+ 11. Log de advertencia cuando Content-Length excede el límite del webhook.
+ 12. Recorte seguro de `base` en tg_edit para evitar etiquetas HTML truncadas.
 ============================================================================
 """
 import json
@@ -20,10 +31,14 @@ import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler
 
+API_DIR = os.path.dirname(os.path.realpath(__file__))
+if API_DIR not in sys.path:
+    sys.path.insert(0, API_DIR)
+
 from comun import (
     get_db, aprobar_pago, rechazar_pago, tg_answer, tg_edit, tg_send, config, h,
     buscar_pago_por_referencia, contacto_coincide, exceso_limite, seguro_igual,
-    ip_hash,
+    ip_hash, _censurar,
 )
 
 log = logging.getLogger("kromo.telegram")
@@ -63,8 +78,16 @@ def _safe_tg(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
     except Exception as ex:
-        log.warning("Telegram call %s falló: %s", fn.__name__, ex)
+        log.warning("Telegram call %s falló: %s", fn.__name__, _censurar(ex))
         return False
+
+
+def _texto_editado(base_html, sufijo_html, limite=3900):
+    base_limpio = str(base_html or "")
+    if len(base_limpio) + len(sufijo_html) > limite:
+        recorte = max(0, limite - len(sufijo_html) - 1)
+        base_limpio = base_limpio[:recorte] + "…"
+    return base_limpio + sufijo_html
 
 
 class handler(BaseHTTPRequestHandler):
@@ -82,13 +105,15 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
 
     def _json(self, code, payload, extra_headers=None):
-        body = json.dumps(payload).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Kromo-Origin", "telegram")
         self.send_header("X-Request-Id", self._req_id())
@@ -106,6 +131,10 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Telegram-Bot-Api-Secret-Token, X-Request-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Kromo-Origin", "telegram")
             self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
@@ -126,10 +155,9 @@ class handler(BaseHTTPRequestHandler):
         )
 
     def do_POST(self):
-        secreto = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
-        if not secreto or not seguro_igual(
-            self.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), secreto
-        ):
+        secreto = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+        header_secreto = (self.headers.get("X-Telegram-Bot-Api-Secret-Token", "") or "").strip()
+        if not secreto or not seguro_igual(header_secreto, secreto):
             log.warning(
                 "Webhook secret inválido desde IP hash %s (req_id=%s)",
                 ip_hash(self.headers)[:12],
@@ -142,7 +170,10 @@ class handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length", 0) or 0)
             except ValueError:
                 return self._json(200, {"ok": True})
-            if n <= 0 or n > 20000:
+            if n <= 0:
+                return self._json(200, {"ok": True})
+            if n > 20000:
+                log.warning("Webhook payload excede 20000 bytes (%d) req_id=%s", n, self._req_id())
                 return self._json(200, {"ok": True})
             try:
                 upd = json.loads(self.rfile.read(n) or b"{}")
@@ -160,8 +191,8 @@ class handler(BaseHTTPRequestHandler):
                 msg = cq.get("message") or {}
                 chat_id = (msg.get("chat") or {}).get("id")
                 mid = msg.get("message_id")
-                from_id = str((cq.get("from") or {}).get("id", ""))
-                if not admin_id or from_id != str(admin_id):
+                from_id = str((cq.get("from") or {}).get("id", "")).strip()
+                if not admin_id or not from_id or not seguro_igual(from_id, admin_id):
                     if isinstance(cq_id, str) and cq_id:
                         _safe_tg(tg_answer, cq_id, "No autorizado")
                     return self._json(200, {"ok": True})
@@ -177,15 +208,11 @@ class handler(BaseHTTPRequestHandler):
                     if isinstance(cq_id, str) and cq_id:
                         _safe_tg(tg_answer, cq_id, "Aprobado" if clave else err)
                     if chat_id and mid:
-                        _safe_tg(
-                            tg_edit,
-                            chat_id,
-                            mid,
-                            base + (
-                                f"\n\n✅ APROBADO · Clave: <code>{h(clave)}</code>"
-                                if clave else f"\n\n⚠️ {h(err)}"
-                            ),
+                        sufijo = (
+                            f"\n\n✅ APROBADO · Clave: <code>{h(clave)}</code>"
+                            if clave else f"\n\n⚠️ {h(err)}"
                         )
+                        _safe_tg(tg_edit, chat_id, mid, _texto_editado(base, sufijo))
                     log.info(
                         "Telegram aprobó pago %s -> %s",
                         pago_id[:8],
@@ -201,12 +228,8 @@ class handler(BaseHTTPRequestHandler):
                     if isinstance(cq_id, str) and cq_id:
                         _safe_tg(tg_answer, cq_id, "Rechazado" if not err else err)
                     if chat_id and mid:
-                        _safe_tg(
-                            tg_edit,
-                            chat_id,
-                            mid,
-                            base + ("\n\n❌ RECHAZADO" if not err else f"\n\n⚠️ {h(err)}"),
-                        )
+                        sufijo = "\n\n❌ RECHAZADO" if not err else f"\n\n⚠️ {h(err)}"
+                        _safe_tg(tg_edit, chat_id, mid, _texto_editado(base, sufijo))
                     log.info(
                         "Telegram rechazó pago %s -> %s",
                         pago_id[:8],
@@ -282,6 +305,6 @@ class handler(BaseHTTPRequestHandler):
                     f"🤖 Comandos: <code>/clave REFERENCIA CORREO</code> · Escribe <b>precio</b> · Web: {h(web)}",
                 )
             return self._json(200, {"ok": True})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
+        except Exception as ex:
+            log.error("Error interno /api/telegram req=%s: %s", self._req_id(), _censurar(ex))
             return self._json(200, {"ok": True})
