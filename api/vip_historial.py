@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip_historial · v3.6
+KromoScore · /api/vip_historial · v3.7-sync
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y mejoras):
   1. `total` = total_validos + total_pendientes (semántica clara).
@@ -44,9 +44,14 @@ Sincronización v3.4 → v3.5 → v3.6 (alineado con comun v2.7, pago v4.2, admi
  24. Poda de entradas expiradas en _SESSION_CACHE y _RL_BUCKETS.
  25. Soporte opcional de token compuesto CLAVE:SESSION_ID en _verificar_sesion_externa.
  26. Saneamiento numérico (_num_seguro) en edge_pct y cuota_mercado.
+
+Sincronización v3.6 → v3.7-sync:
+ 27. _censurar() ampliado a claves privadas y secretos adicionales del stack.
+ 28. Fallback seguro para `ahora()` en GET.
 ============================================================================
 """
 import os
+import re
 import sys
 import json
 import math
@@ -83,7 +88,7 @@ ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", DEFAULT_
 MAX_DOCS_SCAN = 2000
 MAX_PICKS_RESPONSE = 200
 DEFAULT_PICKS_RESPONSE = 50
-VERSION = "3.6"
+VERSION = "3.7-sync"
 
 RATE_LIMIT_WINDOW_SEC = max(10, int(os.environ.get("VIP_HIST_RL_WINDOW", "60")))
 RATE_LIMIT_MAX_REQ = max(5, int(os.environ.get("VIP_HIST_RL_MAX", "60")))
@@ -103,10 +108,22 @@ def _censurar(texto):
         "WHATSAPP_TOKEN",
         "VIP_HISTORIAL_TOKEN",
         "VIP_READ_TOKEN",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "ODDS_API_KEY",
+        "APISPORTS_KEY",
+        "PAGOS_CONFIG_JSON",
     ):
         val = (os.environ.get(var) or "").strip()
-        if val:
+        if val and len(val) >= 6:
             msg = msg.replace(val, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
     return msg
 
 
@@ -422,7 +439,8 @@ class handler(BaseHTTPRequestHandler):
 
             vip_autorizado = _autorizado_vip(self.headers)
 
-            hoy = ahora().date()
+            hoy_dt = ahora() if callable(ahora) else dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))
+            hoy = (hoy_dt or dt.datetime.now(dt.timezone(dt.timedelta(hours=-4)))).date()
             hasta = hoy.strftime("%Y-%m-%d")
             desde = (hoy - dt.timedelta(days=dias)).strftime("%Y-%m-%d")
 
