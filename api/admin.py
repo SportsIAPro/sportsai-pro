@@ -1,4 +1,4 @@
-"""KromoScore · /api/admin — panel de administración (protegido con ADMIN_KEY). · v3.4
+"""KromoScore · /api/admin — panel de administración (protegido con ADMIN_KEY). · v3.6-sync
 ============================================================================
 Cambios v2.0 → v3.0 (sin quitar nada, solo añadir blindaje y trazabilidad):
   1. Cache global de db y config (evita releer Firestore/pagos_config en cada request).
@@ -27,6 +27,17 @@ Fusión v3.2 + v3.3 → v3.4:
  20. Hash SHA-256 (sin exponer prefijo literal) en admin_fail_key + freno global admin_fail_global.
  21. Soporte de cursor (antes_de) en listar + pushdown de estado + MAX_LISTAR_SCAN (fallback offset intacto).
  22. TTL de caché local de config configurable (ADMIN_CFG_TTL_SEG, default 60s).
+
+Sincronización v3.4 → v3.5-sync (alineado con admin.html y vercel.json):
+ 23. Validación de pid antes de aprobar/rechazar.
+ 24. CAPTURE_DATA_RE incluye gif (coincidente con visor de admin.html).
+ 25. Eliminado traceback.print_exc duplicado en el except final.
+
+Mejoras v3.5-sync → v3.6-sync:
+ 26. try/except con log contextual en desactivar.
+ 27. Headers de seguridad consistentes en do_HEAD y do_OPTIONS.
+ 28. CAPTURE_DATA_RE con relleno base64 estricto (={0,2}).
+ 29. Campo devueltos en listar para distinguir paginado vs escaneados/total_aprox.
 ============================================================================
 """
 import hashlib
@@ -36,7 +47,6 @@ import os
 import re
 import sys
 import time
-import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler
 
@@ -56,7 +66,10 @@ log = logging.getLogger("kromo.admin")
 if not log.handlers:
     logging.basicConfig(level=logging.INFO)
 
-CAPTURE_DATA_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+CAPTURE_DATA_RE = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+    re.IGNORECASE,
+)
 CAPTURE_URL_RE = re.compile(r"^https://[^\s\"'<>]+$")
 CLAVE_RE = re.compile(r"^KROMO-[A-Z0-9]{8,16}$")
 EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
@@ -83,13 +96,15 @@ def _censurar(texto):
 
 
 def _safe_equal(a, b):
+    a_str = "" if a is None else str(a)
+    b_str = "" if b is None else str(b)
     try:
-        return seguro_igual(a, b)
-    except (UnicodeEncodeError, AttributeError):
+        return seguro_igual(a_str, b_str)
+    except (UnicodeEncodeError, AttributeError, TypeError):
         try:
             return seguro_igual(
-                str(a).encode("utf-8", errors="replace"),
-                str(b).encode("utf-8", errors="replace"),
+                a_str.encode("utf-8", errors="replace"),
+                b_str.encode("utf-8", errors="replace"),
             )
         except Exception:
             return False
@@ -142,6 +157,10 @@ def _validar_email(email):
     return e if EMAIL_RE.match(e) else "sin-email"
 
 
+def _pid_valido(pid):
+    return isinstance(pid, str) and bool(pid.strip()) and "/" not in pid and len(pid) <= 128
+
+
 class handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -185,6 +204,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Kromo-Origin", "admin")
+        self.send_header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
         self.send_header("X-Request-Id", self._req_id())
         self._cors_headers()
         self.end_headers()
@@ -195,6 +215,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Admin-Key, X-Request-Id")
         self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Kromo-Origin", "admin")
         self.send_header("X-Request-Id", self._req_id())
         self.end_headers()
@@ -337,13 +360,14 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(200, {
                     "ok": True,
                     "pagos": pagos_pag,
+                    "devueltos": len(pagos_pag),
                     "total_aprox": len(pagos),
                     "escaneados": escaneados,
                     "siguiente_cursor": siguiente_cursor,
                 })
 
             if accion == "capture":
-                if not isinstance(pid, str) or not pid or "/" in pid:
+                if not _pid_valido(pid):
                     return self._json(400, {"ok": False, "error": "ID inválido"})
                 try:
                     snap = db.collection("pagos_pendientes").document(pid).get()
@@ -359,6 +383,8 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "capture": cap if valido else ""})
 
             if accion == "aprobar":
+                if not _pid_valido(pid):
+                    return self._json(400, {"ok": False, "error": "ID inválido"})
                 clave = None
                 err = None
                 try:
@@ -373,6 +399,8 @@ class handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "clave": clave})
 
             if accion == "rechazar":
+                if not _pid_valido(pid):
+                    return self._json(400, {"ok": False, "error": "ID inválido"})
                 motivo = _limpiar_motivo(d.get("motivo", "No verificado"))
                 err = None
                 try:
@@ -423,12 +451,17 @@ class handler(BaseHTTPRequestHandler):
                 clave = str(d.get("clave", "") or "").strip().upper()
                 if not CLAVE_RE.match(clave):
                     return self._json(400, {"ok": False, "error": "Clave inválida"})
-                ref = db.collection("suscriptores_vip").document(clave)
-                snap = ref.get()
-                if not snap.exists:
-                    return self._json(404, {"ok": False, "error": "Clave no encontrada"})
-                data = snap.to_dict() or {}
-                ref.update({"activo": False, "desactivado_en": firestore.SERVER_TIMESTAMP})
+                try:
+                    ref = db.collection("suscriptores_vip").document(clave)
+                    snap = ref.get()
+                    if not snap.exists:
+                        return self._json(404, {"ok": False, "error": "Clave no encontrada"})
+                    data = snap.to_dict() or {}
+                    ref.update({"activo": False, "desactivado_en": firestore.SERVER_TIMESTAMP})
+                except Exception as ex:
+                    log.exception("desactivar excepción clave=%s: %s", clave, _censurar(ex))
+                    return self._json(500, {"ok": False, "error": "Error desactivando la clave"})
+                log.info("admin desactivar req=%s clave=%s", self._req_id(), clave)
                 return self._json(200, {
                     "ok": True,
                     "clave": clave,
@@ -442,5 +475,4 @@ class handler(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception as ex:
             log.exception("admin error accion=%s: %s", accion, _censurar(ex))
-            traceback.print_exc(file=sys.stderr)
             return self._json(500, {"ok": False, "error": "Error interno"})
