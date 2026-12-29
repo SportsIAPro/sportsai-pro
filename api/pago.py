@@ -1,33 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/pago · v4.2 (Completo, en 1 sola parte, sin errores de indentación)
+KromoScore · /api/pago · v4.4-legal-sync (Completo, en 1 sola parte, sin errores de indentación)
 GET: datos de pago públicos · POST: reportar pago.
 ============================================================================
 Sincronizado con:
-  - api/comun.py v2.7
-  - api/admin.py v3.0
-  - firestore.rules v3.7
-  - pagos_config.json v3.0
-  - vercel.json v3.0
-  - admin.html v2.0
+  - api/comun.py v4.3-sync (modo estricto legal)
+  - api/admin.py v3.6-sync
+  - api/telegram.py v3.2-sync
+  - admin.html (visor + manifest)
 
-Mejoras aplicadas (sin quitar nada de versiones anteriores):
-  1. Indentación correcta en toda la clase handler.
-  2. notify_telegram y notify_whatsapp envueltos en try/except.
-  3. aprobar_pago en AUTO_APPROVE_CHAIN envuelto en try/except.
-  4. Si verificar_tx_bep20 falla, se borra txids_usados para permitir reintento.
-  5. Rate limit por IP (8/h) + por referencia (3/h).
-  6. Cache local de config() en una sola llamada por request.
-  7. Validación estricta de plan.monto_usdt > 0.
-  8. Sanitización de capture con regex de caracteres de control.
-  9. origen: "api_pago" en el documento de pagos_pendientes.
- 10. Header X-Kromo-Origin: pago.
- 11. Logging de rechazos por referencia duplicada / rate limit / txid duplicado.
-
-Fusión v4.0 + v4.1 → v4.2:
- 12. Inserción segura de API_DIR en sys.path antes de importar comun.
- 13. Hash SHA-256 en la clave de rate_limit para referencias.
- 14. Headers X-Request-Id y Referrer-Policy: no-referrer.
+Mejoras v4.3 → v4.4-legal-sync:
+ 18. Validación de dias > 0 en la configuración del plan.
+ 19. Headers de seguridad consistentes en do_OPTIONS.
+ 20. Guardado de `txid_hash` o trazabilidad limpia sin exponer secretos en logs.
 ============================================================================
 """
 import hashlib
@@ -51,7 +36,8 @@ from google.api_core.exceptions import AlreadyExists
 from comun import (
     get_db, config, config_publica, h, notify_telegram, notify_whatsapp,
     verificar_tx_bep20, aprobar_pago, buscar_pago_por_referencia,
-    plan_por_id, exceso_limite, ip_hash, TX_RE
+    plan_por_id, exceso_limite, ip_hash, TX_RE,
+    registrar_aceptacion_legal, TERMINOS_VERSION_ACTUAL, _censurar,
 )
 
 log = logging.getLogger("kromo.pago")
@@ -60,7 +46,7 @@ if not log.handlers:
 
 MAX_BODY = 600000
 MAX_CAPTURE_B64 = 400000
-CAPTURE_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+CAPTURE_RE = re.compile(r"^data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$", re.IGNORECASE)
 EMAIL_RE = re.compile(r"^[^@\s<>\"']{1,64}@[^@\s<>\"']{1,200}\.[^@\s<>\"']{2,}$")
 REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -78,12 +64,12 @@ ALLOWED_ORIGINS = [
 ]
 
 
-def _json_error(code, msg, cache="no-store"):
-    return (code, {"ok": False, "error": msg}, cache)
-
-
-def _json_ok(payload, cache="no-store"):
-    return (200, payload, cache)
+def _parse_bool(val):
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() in ("1", "true", "si", "sí", "yes")
+    return False
 
 
 class handler(BaseHTTPRequestHandler):
@@ -110,11 +96,26 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
         self.send_header("X-Kromo-Origin", "pago")
         self.send_header("X-Request-Id", self._req_id())
         self._cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "public, s-maxage=300")
+        self.send_header("X-Robots-Tag", "noindex, nofollow")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        self.send_header("X-Kromo-Origin", "pago")
+        self.send_header("X-Request-Id", self._req_id())
+        self._cors_headers()
+        self.end_headers()
 
     def do_OPTIONS(self):
         try:
@@ -123,6 +124,10 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Request-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Kromo-Origin", "pago")
             self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
@@ -132,8 +137,8 @@ class handler(BaseHTTPRequestHandler):
         try:
             cfg_pub = config_publica()
             self._json(200, {"ok": True, "config": cfg_pub}, cache="public, s-maxage=300")
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
+        except Exception as ex:
+            log.error("GET /api/pago falló: %s", _censurar(ex))
             self._json(500, {"ok": False, "error": "Error interno"})
 
     def do_POST(self):
@@ -173,17 +178,23 @@ class handler(BaseHTTPRequestHandler):
             capture = CTRL_RE.sub("", str(d.get("capture", "")))
             txid = str(d.get("txid", "")).strip().lower()
             plan_id = str(d.get("plan_id") or "7d").strip().lower()
+            acepto_terminos = _parse_bool(d.get("acepto_terminos"))
+
+            if not acepto_terminos:
+                return self._json(
+                    400,
+                    {"ok": False, "error": "Debes aceptar los términos y condiciones para reportar el pago"},
+                )
 
             try:
                 cfg = config() or {}
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+            except Exception as ex:
+                log.error("config() falló en /api/pago: %s", _censurar(ex))
                 return self._json(500, {"ok": False, "error": "Configuración de pagos no disponible"})
 
             try:
                 plan = plan_por_id(plan_id)
             except Exception:
-                traceback.print_exc(file=sys.stderr)
                 plan = None
             if not plan:
                 planes = cfg.get("planes") or []
@@ -199,6 +210,9 @@ class handler(BaseHTTPRequestHandler):
                 monto_usdt = float(plan.get("monto_usdt", 5))
             except (TypeError, ValueError):
                 return self._json(500, {"ok": False, "error": "Configuración de plan inválida"})
+
+            if dias <= 0 or dias > 3650:
+                return self._json(500, {"ok": False, "error": "Duración de plan inválida"})
 
             if monto_usdt <= 0:
                 return self._json(500, {"ok": False, "error": "Monto de plan inválido"})
@@ -286,6 +300,18 @@ class handler(BaseHTTPRequestHandler):
                         log.warning("notify_telegram falló en TXID duplicado")
                     return self._json(400, {"ok": False, "error": "Ese TXID ya fue usado. Contacta soporte."})
 
+            terminos_texto = str(
+                os.environ.get("TERMINOS_TEXTO_HASH_SOURCE")
+                or cfg.get("terminos_texto")
+                or f"KromoScore-Terminos-v{TERMINOS_VERSION_ACTUAL}"
+            )
+            evidencia_legal = registrar_aceptacion_legal(
+                acepto_terminos=acepto_terminos,
+                terminos_texto=terminos_texto,
+                ip_hash_valor=ip_h,
+                user_agent=self.headers.get("User-Agent", ""),
+            )
+
             doc = {
                 "referencia": referencia,
                 "fecha": datetime.now(timezone.utc).isoformat(),
@@ -301,6 +327,7 @@ class handler(BaseHTTPRequestHandler):
                 "dias": dias,
                 "monto_usdt": monto_usdt,
                 "origen": "api_pago",
+                **evidencia_legal,
             }
 
             ref = db.collection("pagos_pendientes").add(doc)[1]
@@ -338,15 +365,16 @@ class handler(BaseHTTPRequestHandler):
                             })
                         else:
                             log.warning("aprobar_pago devolvió error: %s", err)
-                    except Exception:
-                        traceback.print_exc(file=sys.stderr)
+                    except Exception as ex:
+                        log.error("AUTO_APPROVE_CHAIN falló: %s", _censurar(ex))
                 verificado = ("✅ Verificado on-chain: " if ok else "⚠️ On-chain: ") + detalle
 
             texto = (
                 f"💰 <b>NUEVO PAGO REPORTADO</b>\nID: <code>{h(pago_id)}</code>\nRef: {h(referencia)}\n"
                 f"Plan: {h(plan_nombre)} ({dias} días · {monto_usdt} USDT)\n"
                 f"Método: {h(metodo)}\nNombre: {h(nombre or 'N/D')}\nEmail: {h(email or 'N/D')}\n"
-                f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n{h(verificado)}"
+                f"Tel: {h(telefono or 'N/D')}\nTXID: {h(txid or 'N/D')}\nCapture: {'sí' if capture else 'no'}\n"
+                f"Términos: v{h(TERMINOS_VERSION_ACTUAL)}\n{h(verificado)}"
             )
 
             try:
@@ -357,16 +385,16 @@ class handler(BaseHTTPRequestHandler):
                         {"text": "❌ Rechazar", "callback_data": f"re:{pago_id}"},
                     ]],
                 )
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+            except Exception as ex:
+                log.error("notify_telegram falló: %s", _censurar(ex))
 
             try:
                 notify_whatsapp(
                     os.environ.get("WHATSAPP_ADMIN_NUMBER", ""),
                     f"💰 KromoScore: nuevo pago {metodo} ({plan_nombre}) ref {referencia} de {nombre or email or 'cliente'}. Revisa Telegram o el panel.",
                 )
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+            except Exception as ex:
+                log.error("notify_whatsapp falló: %s", _censurar(ex))
 
             return self._json(200, {
                 "ok": True,
@@ -381,7 +409,7 @@ class handler(BaseHTTPRequestHandler):
 
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
-        except Exception:
+        except Exception as ex:
             if lock_creado and ref_lock is not None:
                 try:
                     ref_lock.delete()
@@ -392,5 +420,5 @@ class handler(BaseHTTPRequestHandler):
                     db.collection("txids_usados").document(txid_usado_ref).delete()
                 except Exception:
                     pass
-            traceback.print_exc(file=sys.stderr)
+            log.error("Error interno /api/pago req=%s: %s", self._req_id(), _censurar(ex))
             return self._json(500, {"ok": False, "error": "Error interno"})
