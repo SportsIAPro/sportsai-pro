@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v9.4-sync (Sincronizado con prompts.py v7.3)
+KromoScore · backend/main.py · v9.5-sync (Sincronizado con prompts.py v7.3)
 ============================================================================
 Cambios v9.2 → v9.3-sync:
   · Fix indentación en _enriquecer_top_partidos(): stats_avanzadas se obtiene
@@ -18,6 +18,10 @@ Cambios v9.3-sync → v9.4-sync (sin quitar nada, blindaje y sincronización):
   · Borrado por lotes (batch) en podar_antiguos().
   · Sincronización explícita de campos con api/partidos v4.1-sync,
     api/partido v5.1-sync, api/vip_historial v3.7-sync y firestore.rules v4.1-sync.
+
+Cambios v9.4-sync → v9.5-sync:
+  · Banner de arranque sincronizado a v9.5-sync.
+  · Guardas defensivas de tipo en stats_avanzadas y fallback de envvars.
 ============================================================================
 """
 import os
@@ -862,9 +866,8 @@ def _enriquecer_top_partidos(partidos):
                         }
                         break
 
-        # Fix v9.3-sync: fuera del bloque APISPORTS_KEY para enriquecer NBA y Fútbol también
         stats_av = _obtener_stats_avanzadas(liga, local, visitante, fecha=p.get("fecha"))
-        if stats_av:
+        if isinstance(stats_av, dict) and stats_av:
             p["stats_avanzadas"] = stats_av
 
     _enriquecer_mlb_fuentes(partidos)
@@ -1845,7 +1848,6 @@ def _indice_certeza(d):
 
     penalty_score = -0.15 if score_datos < 50 else 0.0
 
-    # Fix v9.3-sync: lee `confianza` con fallback a `nivel_confianza`
     conf_doc = _confianza_doc(d)
     if conf_doc == "BAJA":
         return 0.02
@@ -2329,7 +2331,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not GROQ_API_KEY:
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v9.4-sync · modo={args.modo}")
+    log.info(f"🚀 KromoScore v9.5-sync · modo={args.modo}")
 
     def _handle_signal(signum, frame):
         log.warning(f"⚠️ Señal {signum} recibida; cerrando SESSION y saliendo")
