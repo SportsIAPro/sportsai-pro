@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "_comment": "KromoScore · vercel.json v2.1-Hobby-sync · Sincronizado con comun.py v4.1, prompts.py v7.3, fuentes.py v6.0, Master Plan v10.0 · Sin runtime explícito en functions (usar .python-version=3.12) · Plan Hobby: maxDuration<=30, memory<=1024, region=iad1",
+  "_comment": "KromoScore · vercel.json v2.5-Hobby-sync · Sincronizado con comun.py v4.2-sync, pago.py v4.3-legal-sync, admin.py v3.5-sync, telegram.py v3.1-sync, whatsapp.py v3.1-sync, vip.py v5.5-sync, vip_historial.py v3.7-sync, firestore.rules v4.1-sync · Plan Hobby: maxDuration<=30, memory<=1024",
   "framework": null,
   "public": false,
   "outputDirectory": ".",
@@ -8,11 +8,19 @@
   "cleanUrls": true,
   "buildCommand": null,
   "installCommand": "pip install -r requirements.txt",
+  "env": {
+    "VIP_SESSION_VERIFY_URL": "https://kromoscore.vercel.app/api/vip"
+  },
+  "build": {
+    "env": {
+      "VIP_SESSION_VERIFY_URL": "https://kromoscore.vercel.app/api/vip"
+    }
+  },
   "functions": {
     "api/*.py": {
       "maxDuration": 30,
       "memory": 1024,
-      "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py,api/main.py,api/_block.py}"
+      "includeFiles": "{api/_config/**,api/comun.py,api/prompts.py,api/fuentes.py,api/partidos.py,api/main.py,api/_block.py,pagos_config.json}"
     },
     "api/partidos.py": {
       "maxDuration": 30,
@@ -21,6 +29,31 @@
     },
     "api/admin.py": {
       "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py,pagos_config.json}"
+    },
+    "api/pago.py": {
+      "maxDuration": 30,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py,pagos_config.json}"
+    },
+    "api/telegram.py": {
+      "maxDuration": 20,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py}"
+    },
+    "api/whatsapp.py": {
+      "maxDuration": 20,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py}"
+    },
+    "api/vip.py": {
+      "maxDuration": 20,
+      "memory": 1024,
+      "includeFiles": "{api/_config/**,api/comun.py}"
+    },
+    "api/vip_historial.py": {
+      "maxDuration": 20,
       "memory": 1024,
       "includeFiles": "{api/_config/**,api/comun.py}"
     },
@@ -49,9 +82,10 @@
         { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" },
         { "key": "X-Permitted-Cross-Domain-Policies", "value": "none" },
         { "key": "X-DNS-Prefetch-Control", "value": "on" },
+        { "key": "X-Kromo-Edge", "value": "vercel-v2.5" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://flagcdn.com https://www.mlbstatic.com https://a.espncdn.com https://cdn.jsdelivr.net; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://flagcdn.com https://www.mlbstatic.com https://a.espncdn.com https://cdn.jsdelivr.net; connect-src 'self' https://www.googleapis.com https://firestore.googleapis.com; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
     },
@@ -70,7 +104,7 @@
     {
       "source": "/api/vip_historial",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "Cache-Control", "value": "no-store" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
@@ -78,7 +112,7 @@
     {
       "source": "/api/pago",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "Cache-Control", "value": "no-store" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
@@ -134,7 +168,7 @@
     {
       "source": "/api/vip_historial.py",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "Cache-Control", "value": "no-store" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
@@ -142,7 +176,7 @@
     {
       "source": "/api/pago.py",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=60, s-maxage=300" },
+        { "key": "Cache-Control", "value": "no-store" },
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Referrer-Policy", "value": "no-referrer" }
       ]
