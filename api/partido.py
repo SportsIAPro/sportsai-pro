@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partido · v5.0
+KromoScore · /api/partido · v5.1-sync
 ============================================================================
 Ficha individual de un partido (SEO + verificación pública).
 GET/HEAD ?id=GAME_ID → devuelve el partido desde Firestore
@@ -15,6 +15,12 @@ Cambios v4.0 → v5.0 (sin quitar nada, solo añadir blindaje y mejoras):
   6. Rate limit por IP (60/h) vía comun.exceso_limite.
   7. get_db() con try/except + log específico.
   8. Comentarios explicativos de cada decisión.
+
+Sincronización v5.0 → v5.1-sync (alineado con comun v4.2-sync, partidos v4.1-sync, vercel v2.5-Hobby-sync):
+  9. Censura de secretos (_censurar / _log_exc) en trazas stderr.
+ 10. Eliminación de `_cache_hdr` del payload JSON público.
+ 11. Cabeceras X-Request-Id y Referrer-Policy: no-referrer.
+ 12. Manejo de BrokenPipeError / ConnectionResetError al escribir respuesta.
 ============================================================================
 """
 import datetime as dt
@@ -26,6 +32,7 @@ import re
 import sys
 import time
 import traceback
+import uuid
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
@@ -83,6 +90,38 @@ _MEM_CACHE = {}
 _MEM_TTL = 30.0
 _RATE_LIMIT_MAX = 60
 _RATE_LIMIT_WINDOW = 3600
+
+
+def _censurar(texto):
+    msg = str(texto or "")
+    for var in (
+        "ADMIN_KEY",
+        "INTERNAL_VERIFY_SECRET",
+        "VIP_HISTORIAL_TOKEN",
+        "VIP_READ_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_TOKEN",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "ODDS_API_KEY",
+        "APISPORTS_KEY",
+        "PAGOS_CONFIG_JSON",
+    ):
+        val = (os.environ.get(var) or "").strip()
+        if val and len(val) >= 6:
+            msg = msg.replace(val, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
+    return msg
+
+
+def _log_exc():
+    sys.stderr.write(_censurar(traceback.format_exc()))
 
 
 def _cache_get(key, bypass=False):
@@ -199,6 +238,13 @@ def _sanear_partido(item, origen="matches"):
 
 
 class handler(BaseHTTPRequestHandler):
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = (self.headers.get("X-Request-Id") or str(uuid.uuid4()))[:64]
+            self._rid = rid
+        return rid
+
     def _cors_headers(self):
         origin = self.headers.get("Origin", "")
         if origin and origin in ALLOWED_ORIGINS:
@@ -206,7 +252,8 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
 
     def _json(self, code, payload, cache="public, s-maxage=60, stale-while-revalidate=120", head_only=False, origen_hdr="match", bypass_cache=False):
-        body = json.dumps(payload, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
+        payload_limpio = {k: v for k, v in payload.items() if k != "_cache_hdr"} if isinstance(payload, dict) else payload
+        body = json.dumps(payload_limpio, ensure_ascii=False, default=_limpiar_fallback).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
         cache_final = "no-store" if bypass_cache else cache
 
@@ -215,9 +262,11 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache_final)
             self.send_header("X-Kromo-Origin", origen_hdr)
+            self.send_header("X-Request-Id", self._req_id())
             self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             self._cors_headers()
             self.end_headers()
             return
@@ -228,24 +277,30 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache_final)
         self.send_header("ETag", etag)
         self.send_header("X-Kromo-Origin", origen_hdr)
+        self.send_header("X-Request-Id", self._req_id())
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._cors_headers()
         self.end_headers()
         if not head_only:
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def do_OPTIONS(self):
         try:
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match, X-Request-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
 
     def do_POST(self):
         self._json(405, {"ok": False, "error": "Método no permitido"}, cache="no-store", origen_hdr="error")
@@ -267,7 +322,7 @@ class handler(BaseHTTPRequestHandler):
             try:
                 db = get_db() if callable(get_db) else None
             except Exception:
-                traceback.print_exc(file=sys.stderr)
+                _log_exc()
                 db = None
             if db is None:
                 return self._json(503, {"ok": False, "error": "Base de datos no disponible"}, cache="no-store", head_only=head_only, origen_hdr="error")
@@ -318,5 +373,5 @@ class handler(BaseHTTPRequestHandler):
                 _cache_set(cache_key, payload)
             return self._json(200, payload, cache=cache, head_only=head_only, origen_hdr=origen or "match", bypass_cache=bypass_cache)
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
             return self._json(500, {"ok": False, "error": "Error interno"}, cache="no-store", head_only=head_only, origen_hdr="error")
