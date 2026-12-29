@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /sitemap.xml · v4.0
+KromoScore · /sitemap.xml · v4.1-sync
 ============================================================================
 Cambios v3.0 → v4.0 (sin quitar nada, solo añadir blindaje y mejoras):
   1. _normalizar_lastmod() acepta Firestore Timestamp (.to_datetime()).
@@ -9,6 +9,12 @@ Cambios v3.0 → v4.0 (sin quitar nada, solo añadir blindaje y mejoras):
   4. Manejo de BrokenPipeError / ConnectionResetError (cliente corta).
   5. Comentarios sobre MAX_URLS y s-maxage.
   6. Función _parse_http_date() para parsear If-Modified-Since.
+
+Sincronización v4.0 → v4.1-sync (alineado con comun v4.2-sync, vercel v2.5-Hobby-sync):
+  7. Censura de secretos (_censurar / _log_exc) en trazas stderr.
+  8. Normalización UTC en If-Modified-Since para evitar TypeError con naive dt.
+  9. Validación defensiva de fecha en fechas_set también en matches.
+ 10. Cabeceras Referrer-Policy, Cross-Origin-Resource-Policy y X-Kromo-Origin.
 ============================================================================
 """
 import datetime as dt
@@ -17,6 +23,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -52,6 +59,38 @@ _CFG_TS = 0.0
 _CFG_TTL = 300.0
 
 
+def _censurar(texto):
+    msg = str(texto or "")
+    for var in (
+        "ADMIN_KEY",
+        "INTERNAL_VERIFY_SECRET",
+        "VIP_HISTORIAL_TOKEN",
+        "VIP_READ_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_TOKEN",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "ODDS_API_KEY",
+        "APISPORTS_KEY",
+        "PAGOS_CONFIG_JSON",
+    ):
+        val = (os.environ.get(var) or "").strip()
+        if val and len(val) >= 6:
+            msg = msg.replace(val, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
+    return msg
+
+
+def _log_exc():
+    sys.stderr.write(_censurar(traceback.format_exc()))
+
+
 def _get_db_cached():
     global _DB_CACHE
     if _DB_CACHE is not None:
@@ -59,6 +98,7 @@ def _get_db_cached():
     try:
         _DB_CACHE = get_db() if callable(get_db) else None
     except Exception:
+        _log_exc()
         _DB_CACHE = None
     return _DB_CACHE
 
@@ -71,6 +111,7 @@ def _get_config_cached():
     try:
         _CFG_CACHE = config() if callable(config) else {}
     except Exception:
+        _log_exc()
         _CFG_CACHE = {}
     _CFG_TS = now
     return _CFG_CACHE
@@ -81,7 +122,10 @@ def _parse_http_date(valor):
     if not valor:
         return None
     try:
-        return email.utils.parsedate_to_datetime(valor)
+        parsed = email.utils.parsedate_to_datetime(valor)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt.timezone.utc)
+        return parsed.astimezone(dt.timezone.utc)
     except Exception:
         return None
 
@@ -142,18 +186,30 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Kromo-Origin", "sitemap")
         self.send_header("X-Robots-Tag", "noindex")
         self._cors_headers()
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _xml(self, code, cuerpo, cache="no-store", head_only=False, last_mod_dt=None):
         body = cuerpo.encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
         last_modified_hdr = None
+        last_mod_utc = None
         if last_mod_dt is not None:
             try:
-                last_modified_hdr = email.utils.format_datetime(last_mod_dt, usegmt=True)
+                last_mod_utc = (
+                    last_mod_dt.replace(tzinfo=dt.timezone.utc)
+                    if last_mod_dt.tzinfo is None
+                    else last_mod_dt.astimezone(dt.timezone.utc)
+                )
+                last_modified_hdr = email.utils.format_datetime(last_mod_utc, usegmt=True)
             except Exception:
                 last_modified_hdr = None
 
@@ -163,9 +219,9 @@ class handler(BaseHTTPRequestHandler):
             not_modified = False
             if if_none_match and if_none_match == etag:
                 not_modified = True
-            elif if_modified_since and last_mod_dt:
+            elif if_modified_since and last_mod_utc:
                 try:
-                    if last_mod_dt <= if_modified_since:
+                    if last_mod_utc <= if_modified_since:
                         not_modified = True
                 except Exception:
                     pass
@@ -177,6 +233,9 @@ class handler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", cache)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Kromo-Origin", "sitemap")
                 self._cors_headers()
                 self.end_headers()
                 return
@@ -190,6 +249,9 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Last-Modified", last_modified_hdr)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Kromo-Origin", "sitemap")
         if code != 200:
             self.send_header("X-Robots-Tag", "noindex")
         self._cors_headers()
@@ -209,7 +271,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Max-Age", "86400")
             self.end_headers()
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
 
     def do_POST(self):
         self._json(405, {"ok": False, "error": "Método no permitido"})
@@ -259,6 +321,9 @@ class handler(BaseHTTPRequestHandler):
                     )
                     for d in query.stream():
                         x = d.to_dict() or {}
+                        fecha_item = str(x.get("fecha") or "")[:10]
+                        if fecha_item and fecha_item not in fechas_set:
+                            continue
                         try:
                             prob_max = float(x.get("prob_max", 0) or 0)
                         except Exception:
@@ -282,7 +347,7 @@ class handler(BaseHTTPRequestHandler):
                             )
                             encontrados += 1
                 except Exception:
-                    traceback.print_exc(file=sys.stderr)
+                    _log_exc()
 
                 if encontrados == 0:
                     for f in fechas:
@@ -319,7 +384,7 @@ class handler(BaseHTTPRequestHandler):
                                         f"<priority>0.8</priority></url>"
                                     )
                         except Exception:
-                            pass
+                            _log_exc()
 
             filas = [entradas[home_loc]] + [
                 entradas[k] for k in sorted(entradas.keys()) if k != home_loc
@@ -341,5 +406,5 @@ class handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
             self._xml(500, '<?xml version="1.0" encoding="UTF-8"?><error/>', head_only=head_only)
