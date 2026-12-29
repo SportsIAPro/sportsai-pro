@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/partidos · v4.0
+KromoScore · /api/partidos · v4.1-sync
 ============================================================================
 Cambios v3.1 → v4.0 (sin quitar nada, solo blindar fugas VIP y sincronizar):
   1. _sanear_partido() FINALIZADO: solo expone pick_recomendado, edge_pct,
@@ -14,6 +14,11 @@ Cambios v3.1 → v4.0 (sin quitar nada, solo blindar fugas VIP y sincronizar):
   6. _json(): bypass_cache -> Cache-Control: no-store.
   7. _sanear_top5(): filtra edge_pct < 0.
   8. Comentarios explicativos de cada decisión de blindaje.
+
+Sincronización v4.0 → v4.1-sync (alineado con comun v4.2-sync, pago v4.3-legal-sync, vercel v2.5-Hobby-sync):
+  9. Evidencia legal via registrar_aceptacion_legal() en do_POST legacy.
+ 10. Censura de secretos (_censurar / _log_exc) en trazas stderr.
+ 11. Cabeceras Referrer-Policy: no-referrer y X-Request-Id en respuestas.
 ============================================================================
 """
 import datetime as dt
@@ -25,6 +30,7 @@ import re
 import sys
 import time
 import traceback
+import uuid
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
@@ -43,6 +49,8 @@ try:
         plan_por_id,
         exceso_limite,
         ip_hash,
+        registrar_aceptacion_legal,
+        TERMINOS_VERSION_ACTUAL,
     )
 except ImportError:
     get_db = None
@@ -54,6 +62,8 @@ except ImportError:
     exceso_limite = lambda *a, **k: False
     ip_hash = lambda h: "desconocida"
     FieldFilter = None
+    registrar_aceptacion_legal = None
+    TERMINOS_VERSION_ACTUAL = "1.0"
 
 FECHA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REF_RE = re.compile(r"^[A-Za-z0-9._\- ]{4,60}$")
@@ -96,6 +106,46 @@ CAMPOS_FINALIZADO_PRIVADOS = (
 
 _MEM_CACHE = {}
 _MEM_TTL = 30.0
+
+
+def _censurar(texto):
+    msg = str(texto or "")
+    for var in (
+        "ADMIN_KEY",
+        "INTERNAL_VERIFY_SECRET",
+        "VIP_HISTORIAL_TOKEN",
+        "VIP_READ_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_TOKEN",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "ODDS_API_KEY",
+        "APISPORTS_KEY",
+        "PAGOS_CONFIG_JSON",
+    ):
+        val = (os.environ.get(var) or "").strip()
+        if val and len(val) >= 6:
+            msg = msg.replace(val, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
+    return msg
+
+
+def _log_exc():
+    sys.stderr.write(_censurar(traceback.format_exc()))
+
+
+def _parse_bool(val):
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() in ("1", "true", "si", "sí", "yes")
+    return False
 
 
 def _cache_get(key, bypass=False):
@@ -461,6 +511,13 @@ def _leer_vip_recomendados(db, fecha):
 
 
 class handler(BaseHTTPRequestHandler):
+    def _req_id(self):
+        rid = getattr(self, "_rid", None)
+        if not rid:
+            rid = (self.headers.get("X-Request-Id") or str(uuid.uuid4()))[:64]
+            self._rid = rid
+        return rid
+
     def _cors_headers(self):
         origin = self.headers.get("Origin", "")
         if origin and origin in ALLOWED_ORIGINS:
@@ -477,9 +534,11 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache_final)
             self.send_header("X-Kromo-Origin", origen_hdr)
+            self.send_header("X-Request-Id", self._req_id())
             self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             self._cors_headers()
             self.end_headers()
             return
@@ -490,9 +549,11 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache_final)
         self.send_header("ETag", etag)
         self.send_header("X-Kromo-Origin", origen_hdr)
+        self.send_header("X-Request-Id", self._req_id())
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._cors_headers()
         self.end_headers()
         if not head_only:
@@ -503,11 +564,12 @@ class handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self._cors_headers()
             self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match, X-Request-Id")
             self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("X-Request-Id", self._req_id())
             self.end_headers()
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
 
     def do_POST(self):
         try:
@@ -524,19 +586,28 @@ class handler(BaseHTTPRequestHandler):
             if not isinstance(d, dict):
                 return self._json(400, {"ok": False, "error": "JSON inválido"})
 
+            acepto_terminos = _parse_bool(d.get("acepto_terminos"))
+            if not acepto_terminos:
+                return self._json(
+                    400,
+                    {"ok": False, "error": "Debes aceptar los términos y condiciones para reportar el pago"},
+                )
+
             db = get_db() if callable(get_db) else None
-            if db is not None and callable(ip_hash) and callable(exceso_limite):
+            ip_h = ip_hash(self.headers) if callable(ip_hash) else "desconocida"
+            if db is not None and callable(exceso_limite):
                 try:
-                    if exceso_limite(db, "pago_legacy_ip", ip_hash(self.headers), 5, 3600):
+                    if exceso_limite(db, "pago_legacy_ip", ip_h, 5, 3600):
                         return self._json(429, {"ok": False, "error": "Demasiados reportes. Espera 1 hora."})
                 except Exception:
                     pass
 
-            planes_cfg = []
+            cfg = {}
             try:
-                planes_cfg = config().get("planes") or []
+                cfg = config() or {}
             except Exception:
-                planes_cfg = []
+                cfg = {}
+            planes_cfg = cfg.get("planes") or []
             planes_validos = {str(p.get("id", "")).lower(): p for p in planes_cfg if isinstance(p, dict) and p.get("id")}
             if not planes_validos:
                 planes_validos = {
@@ -575,6 +646,20 @@ class handler(BaseHTTPRequestHandler):
             if monto_enviado > 0 and monto_plan > 0 and abs(monto_enviado - monto_plan) > 0.01:
                 return self._json(400, {"ok": False, "error": "Monto no coincide con el plan"})
 
+            evidencia_legal = {}
+            if callable(registrar_aceptacion_legal):
+                terminos_texto = str(
+                    os.environ.get("TERMINOS_TEXTO_HASH_SOURCE")
+                    or cfg.get("terminos_texto")
+                    or f"KromoScore-Terminos-v{TERMINOS_VERSION_ACTUAL}"
+                )
+                evidencia_legal = registrar_aceptacion_legal(
+                    acepto_terminos=acepto_terminos,
+                    terminos_texto=terminos_texto,
+                    ip_hash_valor=ip_h,
+                    user_agent=self.headers.get("User-Agent", ""),
+                )
+
             pago_id = None
             if db is not None:
                 try:
@@ -592,10 +677,11 @@ class handler(BaseHTTPRequestHandler):
                         "estado": "PENDIENTE",
                         "origen": "partidos_post_legacy",
                         "fecha": dt.datetime.now(dt.timezone.utc).isoformat(),
+                        **evidencia_legal,
                     })
                     pago_id = doc_ref.id
                 except Exception:
-                    traceback.print_exc(file=sys.stderr)
+                    _log_exc()
 
             return self._json(200, {
                 "ok": True,
@@ -606,7 +692,7 @@ class handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
             return self._json(500, {"ok": False, "error": "Error interno"})
 
     def do_HEAD(self):
@@ -739,11 +825,10 @@ class handler(BaseHTTPRequestHandler):
                 bypass_cache=bypass_cache,
             )
         except Exception:
-            traceback.print_exc(file=sys.stderr)
+            _log_exc()
             return self._json(
                 500,
                 {"ok": False, "error": "Error interno"},
                 head_only=head_only,
                 origen_hdr="error",
             )
-  
