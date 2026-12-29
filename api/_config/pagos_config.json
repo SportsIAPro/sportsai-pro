@@ -1,7 +1,8 @@
 {
-  "version": "3.2",
+  "_comment": "KromoScore · pagos_config.json v3.3-sync · Sincronizado con comun.py v4.2-sync, pago.py v4.3-legal-sync, admin.py v3.5-sync y vercel.json v2.5-Hobby-sync",
+  "version": "3.3-sync",
   "schema_version": 3,
-  "ultima_actualizacion": "2026-12-27",
+  "ultima_actualizacion": "2026-12-28",
   "idioma": "es-VE",
   "pais": "VE",
   "moneda": "USDT",
@@ -69,12 +70,14 @@
   "url_web": "https://kromoscore.vercel.app",
   "url_web_slash": "https://kromoscore.vercel.app/",
   "disclaimer_pago": "Al enviar tu comprobante, aceptas los Términos y Condiciones. KromoScore es una plataforma de análisis estadístico, no una casa de apuestas. +18.",
+  "terminos_version": "1.0",
+  "terminos_requeridos": true,
   "tiempo_verificacion": "5-30 minutos en horario laboral (lun-sáb 9:00 a 20:00 hora Venezuela)",
   "soporte_horario": "Lun-Sáb 9:00-20:00 (UTC-4)",
   "soporte_tz": "America/Caracas",
   "limite_dias_max_clave": 365,
   "limite_dias_min_clave": 1,
-  "rate_limit_pago_por_ip": 5,
+  "rate_limit_pago_por_ip": 8,
   "rate_limit_pago_por_ref": 3,
   "admin_contacto_email": ""
 }
