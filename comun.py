@@ -1,6 +1,6 @@
-"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v4.1
+"""KromoScore · api/comun.py — utilidades compartidas (NO es un endpoint). · v4.3-sync
 ============================================================================
-Fusión definitiva de v2.5 + v2.6 + v2.7 + v3.0 + v4.0 + v4.1 estricto.
+Fusión definitiva de v2.5 + v2.6 + v2.7 + v3.0 + v4.0 + v4.1 estricto + v4.2-sync + v4.3-sync.
 Sin recortes, sin degradaciones.
 
 Cambios v3.0 → v4.0:
@@ -27,6 +27,20 @@ Cambios v4.0 → v4.1 (MODO ESTRICTO LEGAL):
        Sella versión/hash en pagos_pendientes al aprobar.
  17.  ADD aprobar_pago_manual_override(): para casos excepcionales con motivo
        obligatorio (mín 10 chars). Registra override en Firestore + Telegram.
+
+Cambios v4.1 → v4.2-sync (sincronizado con api/admin.py v3.5-sync):
+ 18.  _censurar() amplía cobertura a FIREBASE_CREDENTIALS_JSON / PAGOS_CONFIG_JSON
+       y bloques BEGIN PRIVATE KEY.
+ 19.  exceso_limite() blindado contra valores no numéricos en `ventana` y `n`.
+ 20.  rechazar_pago() sanea caracteres de control en `motivo`.
+ 21.  Helper interno _notificar_aprobacion() compartido por aprobar_pago() y
+       aprobar_pago_manual_override() sin alterar firmas ni comportamiento.
+
+Cambios v4.2-sync → v4.3-sync (sincronizado con api/admin.py v3.6-sync):
+ 22.  Helper interno _ejecutar_aprobacion_tx() para eliminar duplicación entre
+       aprobar_pago() y aprobar_pago_manual_override().
+ 23.  Blindaje de tipos en topics de verificar_tx_bep20().
+ 24.  Resiliencia por sesión en limpiar_sesiones_vip_viejas().
 ============================================================================
 """
 import hashlib
@@ -47,7 +61,7 @@ import firebase_admin
 from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
-__version__ = "4.1"
+__version__ = "4.3-sync"
 __all__ = [
     "VZLA", "USDT_BEP20", "TRANSFER_TOPIC", "BSC_RPCS",
     "TX_RE", "ADDR_RE", "CLAVE_VIP_RE", "SESSION_ID_RE",
@@ -78,33 +92,17 @@ BSC_RPCS = [
     "https://bsc-dataseed1.defibit.io",
     "https://bsc-rpc.publicnode.com",
 ]
-# Nota: si los 3 RPCs públicos fallan simultáneamente, añadir un RPC propio
-# (ej. QuickNode, Alchemy) a esta lista para garantizar uptime.
 
 TX_RE = re.compile(r"^0x[0-9a-f]{64}$")
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 CLAVE_VIP_RE = re.compile(r"^KROMO-[A-Z0-9]{8,16}$")
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
-MAX_USDT_RAZONABLE = 100000.0  # Overridable vía pagos_config.json
-SESION_VIP_TTL_SEG = 300
+CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+MAX_USDT_RAZONABLE = 100000.0
+SESION_VIP_TTL_SEG = max(60, int(os.environ.get("SESION_VIP_TTL_SEG", "300") or "300"))
 
-# ============================================================================
-# TÉRMINOS LEGALES (para trazabilidad de aceptación)
-# ============================================================================
-# IMPORTANTE: cambiar TERMINOS_VERSION_ACTUAL cuando actualices el texto
-# legal en el frontend (modales de Términos, Privacidad, Cookies, Juego
-# Responsable, Aviso Legal). El hash se calcula del texto completo.
 TERMINOS_VERSION_ACTUAL = "1.0"
-
-# Lista de versiones aceptadas como válidas (para modo flexible, no usado
-# en modo estricto). Se preserva por compatibilidad y trazabilidad histórica.
 TERMINOS_VERSIONES_VALIDAS = {"1.0"}
-
-# MODO ESTRICTO (Opción A):
-#   True  -> aprobar_pago() RECHAZA pagos cuya terminos_version no coincida
-#            exactamente con TERMINOS_VERSION_ACTUAL.
-#   False -> aprobar_pago() ACEPTA cualquier versión válida, loguea warning
-#            si es antigua (modo flexible).
 TERMINOS_ESTRICTO = True
 
 _db = None
@@ -113,9 +111,6 @@ _cfg_ts = 0.0
 _CFG_TTL = 300.0
 
 
-# ============================================================================
-# CENSURA DE SECRETOS
-# ============================================================================
 def _censurar(texto, secretos_extra=None):
     """Reemplaza secretos conocidos en texto por '***' antes de loguear."""
     msg = str(texto or "")
@@ -130,18 +125,28 @@ def _censurar(texto, secretos_extra=None):
         os.environ.get("GROQ_API_KEY", "").strip(),
         os.environ.get("ODDS_API_KEY", "").strip(),
         os.environ.get("APISPORTS_KEY", "").strip(),
+        os.environ.get("PAGOS_CONFIG_JSON", "").strip(),
     ]
     if secretos_extra:
         secretos.extend(secretos_extra)
     for s in secretos:
-        if s:
+        if s and len(s) >= 6:
             msg = msg.replace(s, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
     return msg
 
 
-# ============================================================================
-# FIRESTORE
-# ============================================================================
+def _limpiar_texto_control(texto, max_len=120, fallback="No verificado"):
+    s = CTRL_RE.sub(" ", str(texto or "")).strip()
+    return (s[:max_len] if max_len else s) or fallback
+
+
 def get_db():
     """Inicializa Firestore una sola vez desde FIREBASE_CREDENTIALS_JSON."""
     global _db
@@ -164,9 +169,6 @@ def get_db():
     return _db
 
 
-# ============================================================================
-# CONFIGURACIÓN
-# ============================================================================
 def config():
     """Carga pagos_config.json (env → 4 rutas), con TTL 300s."""
     global _cfg, _cfg_ts
@@ -202,10 +204,7 @@ def config():
 
 
 def config_o_default():
-    """
-    config() con fallback a dict vacío. Útil para endpoints que degradan
-    gracefully si falta config (evita crash 500).
-    """
+    """config() con fallback a dict vacío."""
     try:
         return config()
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
@@ -214,15 +213,7 @@ def config_o_default():
 
 
 def config_publica():
-    """
-    Subconjunto de config segura para exponer al frontend.
-
-    Notas de seguridad:
-      - `pago_movil_cedula_raw` y `pago_movil_telefono_raw` son públicos
-        POR DISEÑO (datos de contacto de la empresa para recibir pagos).
-      - `binance_email` solo se expone si `binance_email_activo=True`.
-      - `binance_id` se expone siempre (es público para pagos Binance Pay).
-    """
+    """Subconjunto de config segura para exponer al frontend."""
     c = config_o_default()
     claves = (
         "version", "idioma", "pais",
@@ -254,24 +245,13 @@ def plan_por_id(plan_id):
     return None
 
 
-# ============================================================================
-# TIEMPO Y FECHAS
-# ============================================================================
 def ahora():
-    """Fecha/hora actual en VZLA (UTC-4). Se llama frecuentemente; no cachear."""
+    """Fecha/hora actual en VZLA (UTC-4)."""
     return datetime.now(VZLA)
 
 
 def parsear_fecha(valor):
-    """
-    Convierte varios formatos a `date`:
-      - datetime con tz → astimezone VZLA → date
-      - datetime naive → se asume UTC → VZLA → date
-      - date → tal cual
-      - Firestore Timestamp → to_datetime → VZLA → date
-      - str 'YYYY-MM-DD' o 'YYYY/MM/DD' → date
-    Retorna None si no se puede parsear.
-    """
+    """Convierte varios formatos a `date` en VZLA."""
     if isinstance(valor, datetime):
         if valor.tzinfo:
             return valor.astimezone(VZLA).date()
@@ -294,25 +274,16 @@ def parsear_fecha(valor):
         return None
 
 
-# ============================================================================
-# HTML ESCAPE
-# ============================================================================
 def h(valor):
-    """
-    Escapa para CONTENIDO HTML (texto visible). NO usar para atributos HTML
-    (href="...", value="...", etc.) — para eso usar h_atributo().
-    """
+    """Escapa para CONTENIDO HTML (texto visible)."""
     return html.escape(str(valor if valor is not None else ""), quote=False)
 
 
 def h_atributo(valor):
-    """Escapa para ATRIBUTOS HTML (quote=True, escapa comillas)."""
+    """Escapa para ATRIBUTOS HTML (quote=True)."""
     return html.escape(str(valor if valor is not None else ""), quote=True)
 
 
-# ============================================================================
-# LIMPIEZA DE DATOS
-# ============================================================================
 def limpiar(valor):
     """Convierte recursivamente a tipos JSON-serializables."""
     if isinstance(valor, (datetime, date)):
@@ -328,18 +299,8 @@ def limpiar(valor):
     return str(valor)
 
 
-# ============================================================================
-# HASH DE IP
-# ============================================================================
 def ip_hash(headers):
-    """
-    Hash SHA-256 truncado de la IP del cliente.
-
-    ADVERTENCIA: usa `x-forwarded-for` y `x-real-ip` sin verificar la IP del
-    proxy. En Vercel/Cloudflare estos headers son confiables (el proxy los
-    sobrescribe). Si despliegas en infraestructura propia sin proxy confiable,
-    un atacante puede spoofear estos headers y evadir rate limits.
-    """
+    """Hash SHA-256 truncado de la IP del cliente."""
     try:
         if not headers or not hasattr(headers, "get"):
             return hashlib.sha256(b"desconocida").hexdigest()[:32]
@@ -350,14 +311,8 @@ def ip_hash(headers):
         return hashlib.sha256(b"desconocida").hexdigest()[:32]
 
 
-# ============================================================================
-# COMPARACIÓN SEGURA
-# ============================================================================
 def seguro_igual(a, b):
-    """
-    Comparación timing-safe. FIX v4.0: si alguno es None, retorna False
-    (antes str(None)="None" podía coincidir con "None").
-    """
+    """Comparación timing-safe."""
     if a is None or b is None:
         return False
     return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
@@ -374,52 +329,18 @@ def seguro_igual_env(nombre_var, valor):
     return hmac.compare_digest(esperado.encode("utf-8"), prov.encode("utf-8"))
 
 
-# ============================================================================
-# TÉRMINOS LEGALES — helpers
-# ============================================================================
 def _hash_terminos(texto):
     """SHA-256 del texto legal completo (hex lowercase, 64 chars)."""
-    if texto is None:
-        texto = ""
-    return hashlib.sha256(str(texto).encode("utf-8")).hexdigest()
+    return hashlib.sha256(str(texto or "").encode("utf-8")).hexdigest()
 
 
-def registrar_aceptacion_legal(
-    acepto_terminos,
-    terminos_texto,
-    ip_hash_valor="",
-    user_agent="",
-):
-    """
-    Construye el bloque de evidencia legal para incluir en un pago pendiente.
-
-    Uso típico en POST /api/pago (al CREAR el pago, no al aprobarlo):
-        evidencia = registrar_aceptacion_legal(
-            acepto_terminos=body.get("acepto_terminos"),
-            terminos_texto=TEXTO_TERMINOS_COMPLETO,
-            ip_hash_valor=ip_hash(headers),
-            user_agent=headers.get("user-agent", ""),
-        )
-        pago_doc = {..., **evidencia}
-
-    IMPORTANTE: `acepto_terminos` debe ser bool real (True/False). Si viene
-    como string "true"/"false", convertirlo ANTES de llamar (ej.
-    `str(v).strip().lower() == "true"`), porque `bool("false")` es True en Python.
-
-    Retorna dict con:
-      - acepto_terminos: bool
-      - terminos_version: str
-      - terminos_hash: str (64 hex)
-      - acepto_en: str ISO 8601 (VZLA)
-      - acepto_ip_hash: str (32 hex, SHA-256 truncado)
-      - acepto_user_agent: str (máx 200 chars)
-    """
+def registrar_aceptacion_legal(acepto_terminos, terminos_texto, ip_hash_valor="", user_agent=""):
+    """Construye el bloque de evidencia legal para incluir en un pago pendiente."""
     acepto = bool(acepto_terminos)
-    hash_val = _hash_terminos(terminos_texto)
     return {
         "acepto_terminos": acepto,
         "terminos_version": TERMINOS_VERSION_ACTUAL,
-        "terminos_hash": hash_val,
+        "terminos_hash": _hash_terminos(terminos_texto),
         "acepto_en": ahora().isoformat(timespec="seconds"),
         "acepto_ip_hash": str(ip_hash_valor or "")[:32],
         "acepto_user_agent": str(user_agent or "")[:200],
@@ -427,16 +348,7 @@ def registrar_aceptacion_legal(
 
 
 def _validar_evidencia_legal(pago):
-    """
-    Valida que un pago tenga evidencia legal completa y coherente.
-    Retorna (ok: bool, motivo: str).
-
-    Reglas:
-      - acepto_terminos debe ser True (bool real, no string)
-      - terminos_version no vacío
-      - terminos_hash: 64 hex chars (SHA-256)
-      - acepto_en: string no vacío
-    """
+    """Valida que un pago tenga evidencia legal completa y coherente."""
     if not isinstance(pago, dict):
         return False, "Pago inválido"
     if pago.get("acepto_terminos") is not True:
@@ -452,9 +364,6 @@ def _validar_evidencia_legal(pago):
     return True, ""
 
 
-# ============================================================================
-# SESIÓN VIP
-# ============================================================================
 def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SEG):
     """Verifica si una clave VIP y su sesión en subcolección están activas y vigentes."""
     if db is None:
@@ -487,10 +396,10 @@ def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SE
         if not s_snap.exists:
             return False, "Sesión inexistente"
         sd = s_snap.to_dict() or {}
-        last_seen = float(sd.get("last_seen", 0) or 0)
-        # Nota: si last_seen está en el futuro (manipulado), (time.time() - last_seen)
-        # sería negativo < ttl_val → se acepta. Es aceptable porque requeriría
-        # acceso a Firestore (ya comprometido). Documentado por transparencia.
+        try:
+            last_seen = float(sd.get("last_seen", 0) or 0)
+        except (TypeError, ValueError):
+            last_seen = 0.0
         if (time.time() - last_seen) > ttl_val:
             log.debug("Sesión VIP expirada %s/%s", c_up[:6], s_id[:6])
             return False, "Sesión expirada"
@@ -501,11 +410,7 @@ def verificar_sesion_vip_activa(db, clave, session_id, ttl_seg=SESION_VIP_TTL_SE
 
 
 def limpiar_sesiones_vip_viejas(db, dias_antiguedad=7):
-    """
-    Elimina sesiones VIP con last_seen > `dias_antiguedad` días.
-    Llamar desde un cron endpoint (ej. /api/cron/cleanup) periódicamente.
-    Retorna número de sesiones eliminadas.
-    """
+    """Elimina sesiones VIP con last_seen > `dias_antiguedad` días."""
     if db is None:
         return 0
     try:
@@ -524,10 +429,16 @@ def limpiar_sesiones_vip_viejas(db, dias_antiguedad=7):
                 .stream()
             ):
                 sd = ses_doc.to_dict() or {}
-                last_seen = float(sd.get("last_seen", 0) or 0)
+                try:
+                    last_seen = float(sd.get("last_seen", 0) or 0)
+                except (TypeError, ValueError):
+                    last_seen = 0.0
                 if last_seen < corte:
-                    ses_doc.reference.delete()
-                    eliminadas += 1
+                    try:
+                        ses_doc.reference.delete()
+                        eliminadas += 1
+                    except Exception as ex_del:
+                        log.warning("Error borrando sesión %s/%s: %s", clave[:6], ses_doc.id[:6], _censurar(ex_del))
     except Exception as ex:
         log.warning("limpiar_sesiones_vip_viejas falló: %s", _censurar(ex))
     if eliminadas:
@@ -535,14 +446,8 @@ def limpiar_sesiones_vip_viejas(db, dias_antiguedad=7):
     return eliminadas
 
 
-# ============================================================================
-# RATE LIMIT
-# ============================================================================
 def exceso_limite(db, nombre, ident, maximo, ventana_seg):
-    """
-    Retorna True si `ident` excedió `maximo` solicitudes en `ventana_seg`.
-    Fail-open: si Firestore falla, se permite la solicitud (prioriza disponibilidad).
-    """
+    """Rate limit transaccional en Firestore (fail-open)."""
     if db is None:
         return False
     try:
@@ -563,10 +468,18 @@ def exceso_limite(db, nombre, ident, maximo, ventana_seg):
         snap = ref.get(transaction=tx)
         t = time.time()
         d = snap.to_dict() if snap.exists else {}
-        if not d or t - float(d.get("ventana", 0)) > win_val:
+        try:
+            ventana_prev = float((d or {}).get("ventana", 0) or 0)
+        except (TypeError, ValueError):
+            ventana_prev = 0.0
+        if not d or (t - ventana_prev) > win_val:
             tx.set(ref, {"ventana": t, "n": 1})
             return False
-        n = int(d.get("n", 0)) + 1
+        try:
+            n_prev = int((d or {}).get("n", 0) or 0)
+        except (TypeError, ValueError):
+            n_prev = 0
+        n = n_prev + 1
         tx.update(ref, {"n": n})
         return n > max_val
 
@@ -581,20 +494,14 @@ def exceso_limite(db, nombre, ident, maximo, ventana_seg):
     return False
 
 
-# ============================================================================
-# GENERACIÓN DE CLAVES VIP
-# ============================================================================
 def generar_clave():
-    """Genera 'KROMO-' + 10 chars [A-Z0-9]. Entropía: 36^10 ≈ 3.6e15 combinaciones."""
+    """Genera 'KROMO-' + 10 chars [A-Z0-9]."""
     chars = string.ascii_uppercase + string.digits
     return "KROMO-" + "".join(secrets.choice(chars) for _ in range(10))
 
 
 def nueva_clave(db, dias, email="sin-email", origen="manual"):
-    """
-    Genera y persiste una clave VIP nueva. FIX v4.0: usa transacción para
-    evitar race condition si dos procesos generan la misma clave simultáneamente.
-    """
+    """Genera y persiste una clave VIP nueva de forma transaccional."""
     try:
         dias_int = int(dias)
     except (TypeError, ValueError):
@@ -622,9 +529,6 @@ def nueva_clave(db, dias, email="sin-email", origen="manual"):
     return _tx(db.transaction())
 
 
-# ============================================================================
-# TELEGRAM
-# ============================================================================
 def _tg(metodo, payload):
     """Llama a la API de Telegram. Retorna True si 200 OK."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -645,7 +549,7 @@ def _tg(metodo, payload):
 
 
 def notify_telegram(texto, botones=None):
-    """Envía notificación HTML al admin. Limita a 4000 chars (límite TG: 4096)."""
+    """Envía notificación HTML al admin."""
     chat = os.environ.get("TELEGRAM_ADMIN_CHAT_ID", "").strip()
     if not chat:
         log.warning("TELEGRAM_ADMIN_CHAT_ID no configurado")
@@ -676,11 +580,8 @@ def tg_send(chat_id, texto):
     return _tg("sendMessage", {"chat_id": chat_id, "text": texto[:4000], "parse_mode": "HTML"})
 
 
-# ============================================================================
-# WHATSAPP
-# ============================================================================
 def notify_whatsapp(numero, texto):
-    """Envía mensaje de texto por WhatsApp Cloud API. Sanitiza `numero` a dígitos."""
+    """Envía mensaje de texto por WhatsApp Cloud API."""
     token = os.environ.get("WHATSAPP_TOKEN", "").strip()
     phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     destino = "".join(c for c in str(numero or "") if c.isdigit())
@@ -708,9 +609,6 @@ def notify_whatsapp(numero, texto):
         return False
 
 
-# ============================================================================
-# RPC BSC (lectura on-chain)
-# ============================================================================
 def _rpc(metodo, params):
     """Llama a BSC RPC con fallback a 3 endpoints."""
     ultimo = None
@@ -724,14 +622,10 @@ def _rpc(metodo, params):
                 ultimo = j.get("error") or r.status_code
             except Exception as e:
                 ultimo = type(e).__name__
-            # FIX v4.0: sleep reducido 0.3 -> 0.15s
             time.sleep(0.15)
     raise RuntimeError(f"RPC BSC no disponible: {_censurar(ultimo)}")
 
 
-# ============================================================================
-# VERIFICACIÓN TX BEP20 (USDT)
-# ============================================================================
 def _max_usdt_razonable():
     """Lee MAX_USDT_RAZONABLE de config si existe, si no el hardcoded."""
     try:
@@ -742,10 +636,7 @@ def _max_usdt_razonable():
 
 
 def verificar_tx_bep20(txid, direccion, minimo_usdt):
-    """
-    Verifica una transacción BEP20 USDT on-chain.
-    Retorna (ok, mensaje, emisor_addr).
-    """
+    """Verifica una transacción BEP20 USDT on-chain."""
     txid = (txid or "").strip().lower()
     if not TX_RE.match(txid):
         return False, "TXID con formato inválido", None
@@ -767,7 +658,6 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
             return False, "TXID no encontrado (¿aún sin confirmar?)", None
         if rec.get("status") != "0x1":
             return False, "La transacción falló en la red", None
-        # FIX v4.0: si falta blockNumber, rechazar (antes asumía válido)
         block_hex = rec.get("blockNumber")
         if not block_hex:
             return False, "Recibo sin blockNumber (tx aún minando?)", None
@@ -779,25 +669,32 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
 
     destino_topic = "0x" + "0" * 24 + str(direccion)[2:].lower()
     for lg in rec.get("logs", []):
+        if not isinstance(lg, dict):
+            continue
         topics = lg.get("topics") or []
+        if not isinstance(topics, list) or len(topics) < 3:
+            continue
+        t0 = topics[0].lower() if isinstance(topics[0], str) else ""
+        t2 = topics[2].lower() if isinstance(topics[2], str) else ""
+        addr = lg.get("address")
+        addr_s = addr.lower() if isinstance(addr, str) else ""
         if (
-            str(lg.get("address", "")).lower() == USDT_BEP20.lower()
-            and len(topics) >= 3
-            and topics[0].lower() == TRANSFER_TOPIC
-            and topics[2].lower() == destino_topic
+            addr_s == USDT_BEP20.lower()
+            and t0 == TRANSFER_TOPIC
+            and t2 == destino_topic
         ):
-            # FIX v4.0: validar raw_data no-None
             raw_data = lg.get("data")
             if not isinstance(raw_data, str):
                 continue
-            if raw_data == "0x" or raw_data == "":
+            if raw_data in ("0x", ""):
                 monto = 0.0
             else:
                 try:
                     monto = int(raw_data, 16) / 10 ** 18
                 except (ValueError, TypeError):
                     continue
-            emisor = "0x" + topics[1][-40:]
+            t1 = topics[1] if isinstance(topics[1], str) else ""
+            emisor = ("0x" + t1[-40:]) if len(t1) >= 40 else None
             if monto > max_razonable:
                 return False, f"Monto inusualmente alto: {monto:.2f} USDT", emisor
             if monto >= minimo_val - 1e-9:
@@ -806,9 +703,6 @@ def verificar_tx_bep20(txid, direccion, minimo_usdt):
     return False, "La transacción no envía USDT a tu dirección", None
 
 
-# ============================================================================
-# BÚSQUEDA DE PAGOS
-# ============================================================================
 def buscar_pago_por_referencia(db, referencia):
     """Busca un pago por referencia normalizada. Retorna dict con `id` o None."""
     if referencia is None or db is None:
@@ -824,11 +718,7 @@ def buscar_pago_por_referencia(db, referencia):
 
 
 def contacto_coincide(pago, texto):
-    """
-    Verifica si `texto` (email o teléfono) coincide con el contacto del pago.
-    - Match exacto por email (case-insensitive)
-    - Match por últimos 8 dígitos del teléfono (si ambos tienen ≥7 dígitos)
-    """
+    """Verifica si `texto` (email o teléfono) coincide con el contacto del pago."""
     if not isinstance(pago, dict):
         return False
     t = (texto or "").strip().lower()
@@ -842,26 +732,48 @@ def contacto_coincide(pago, texto):
     return len(dig) >= 7 and len(tel) >= 7 and dig[-8:] == tel[-8:]
 
 
-# ============================================================================
-# APROBACIÓN / RECHAZO DE PAGOS
-# ============================================================================
-def aprobar_pago(db, pago_id, por="admin"):
-    """
-    Aprueba un pago PENDIENTE en MODO ESTRICTO:
-      1. Valida evidencia legal completa (acepto_terminos=True, hash válido, etc.)
-      2. Valida que terminos_version == TERMINOS_VERSION_ACTUAL
-         (si no coincide, RECHAZA)
-      3. Genera clave VIP única (transaccional)
-      4. Copia evidencia legal a suscriptores_vip (trazabilidad permanente)
-      5. Actualiza pago + sella versión/hash usados
-      6. Notifica Telegram + WhatsApp
+def _notificar_aprobacion(p, por, clave, vence, version_usada, override_motivo=""):
+    try:
+        if override_motivo:
+            msg = (
+                f"⚠️ <b>PAGO APROBADO [OVERRIDE]</b> ({h(por)})\n"
+                f"Ref: {h(p.get('referencia'))}\n"
+                f"Método: {h(p.get('metodo'))}\n"
+                f"Plan: {h(p.get('plan_nombre') or 'N/D')}\n"
+                f"Clave: <code>{h(clave)}</code>\n"
+                f"Términos aceptados: v{h(version_usada)} "
+                f"(actual v{h(TERMINOS_VERSION_ACTUAL)})\n"
+                f"Motivo override: <i>{h(override_motivo)}</i>"
+            )
+        else:
+            msg = (
+                f"✅ <b>PAGO APROBADO</b> ({h(por)})\n"
+                f"Ref: {h(p.get('referencia'))}\n"
+                f"Método: {h(p.get('metodo'))}\n"
+                f"Plan: {h(p.get('plan_nombre') or 'N/D')}\n"
+                f"Clave: <code>{h(clave)}</code>\n"
+                f"Términos: v{h(version_usada)}"
+            )
+        notify_telegram(msg)
+    except Exception as ex:
+        log.warning(f"⚠️ notify_telegram falló tras aprobar: {_censurar(ex)}")
+    if p.get("telefono"):
+        try:
+            notify_whatsapp(
+                p["telefono"],
+                f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
+                f"Válida hasta {vence}. Ingresa en "
+                f"{config_o_default().get('url_web') or 'kromoscore.vercel.app'}",
+            )
+        except Exception as ex:
+            log.warning(f"⚠️ notify_whatsapp falló tras aprobar: {_censurar(ex)}")
 
-    Para aprobar pagos con versión antigua, usar aprobar_pago_manual_override().
 
-    Retorna (clave, error). Si error, clave=None.
-    """
+def _ejecutar_aprobacion_tx(db, pago_id, por="admin", override_motivo=""):
+    """Ejecuta la aprobación transaccional compartida (estricta o con override)."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return None, "ID inválido"
+    es_override = bool(override_motivo)
     ref = db.collection("pagos_pendientes").document(pago_id)
 
     @firestore.transactional
@@ -873,14 +785,12 @@ def aprobar_pago(db, pago_id, por="admin"):
         if p.get("estado") != "PENDIENTE":
             return None, f"El pago ya está {p.get('estado')}", None, None, ""
 
-        # 1. Validación de evidencia legal (estructura)
         ok_legal, motivo_legal = _validar_evidencia_legal(p)
         if not ok_legal:
             return None, motivo_legal, None, None, ""
 
-        # 2. MODO ESTRICTO: versión de términos debe coincidir con la actual
         version_pago = str(p.get("terminos_version") or "").strip()
-        if TERMINOS_ESTRICTO and version_pago != TERMINOS_VERSION_ACTUAL:
+        if not es_override and TERMINOS_ESTRICTO and version_pago != TERMINOS_VERSION_ACTUAL:
             log.warning(
                 "RECHAZO por versión de términos: pago='%s' actual='%s' (pago_id=%s)",
                 version_pago, TERMINOS_VERSION_ACTUAL, pago_id,
@@ -909,8 +819,7 @@ def aprobar_pago(db, pago_id, por="admin"):
 
         vence = (ahora() + timedelta(days=dias)).strftime("%Y-%m-%d")
 
-        # 3. Copiar evidencia legal a suscriptores_vip (trazabilidad permanente)
-        tx.set(db.collection("suscriptores_vip").document(clave), {
+        sub_doc = {
             "activo": True,
             "vence": vence,
             "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
@@ -923,8 +832,8 @@ def aprobar_pago(db, pago_id, por="admin"):
             "terminos_hash": p.get("terminos_hash", ""),
             "acepto_en": p.get("acepto_en", ""),
             "acepto_ip_hash": p.get("acepto_ip_hash", ""),
-        })
-        tx.update(ref, {
+        }
+        pago_upd = {
             "estado": "APROBADO",
             "clave": clave,
             "clave_vence": vence,
@@ -932,171 +841,51 @@ def aprobar_pago(db, pago_id, por="admin"):
             "aprobado_por": por,
             "aprobado_con_terminos_version": version_pago,
             "aprobado_con_terminos_hash": p.get("terminos_hash", ""),
-        })
+        }
+        if es_override:
+            sub_doc["aprobado_con_override"] = True
+            sub_doc["override_motivo"] = override_motivo
+            pago_upd["override_terminos"] = True
+            pago_upd["override_motivo"] = override_motivo
+
+        tx.set(db.collection("suscriptores_vip").document(clave), sub_doc)
+        tx.update(ref, pago_upd)
         return clave, None, p, vence, version_pago
 
     try:
         clave, err, p, vence, version_usada = _tx(db.transaction())
     except Exception:
-        log.exception("Error aprobando pago %s", pago_id)
+        if es_override:
+            log.exception("Error en override aprobando pago %s", pago_id)
+        else:
+            log.exception("Error aprobando pago %s", pago_id)
         return None, "Error interno al aprobar el pago, reintenta"
     if err:
         return None, err
-    try:
-        notify_telegram(
-            f"✅ <b>PAGO APROBADO</b> ({h(por)})\n"
-            f"Ref: {h(p.get('referencia'))}\n"
-            f"Método: {h(p.get('metodo'))}\n"
-            f"Plan: {h(p.get('plan_nombre') or 'N/D')}\n"
-            f"Clave: <code>{h(clave)}</code>\n"
-            f"Términos: v{h(version_usada)}"
-        )
-    except Exception as ex:
-        log.warning(f"⚠️ notify_telegram falló tras aprobar: {_censurar(ex)}")
-    if p.get("telefono"):
-        try:
-            notify_whatsapp(
-                p["telefono"],
-                f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-                f"Válida hasta {vence}. Ingresa en "
-                f"{config_o_default().get('url_web') or 'kromoscore.vercel.app'}",
-            )
-        except Exception as ex:
-            log.warning(f"⚠️ notify_whatsapp falló tras aprobar: {_censurar(ex)}")
+    _notificar_aprobacion(p, por, clave, vence, version_usada, override_motivo=override_motivo)
     return clave, None
+
+
+def aprobar_pago(db, pago_id, por="admin"):
+    """Aprueba un pago PENDIENTE en MODO ESTRICTO."""
+    return _ejecutar_aprobacion_tx(db, pago_id, por=por, override_motivo="")
 
 
 def aprobar_pago_manual_override(db, pago_id, por="admin", override_motivo=""):
-    """
-    Aprobación MANUAL con override de términos legales.
-
-    Uso: cuando un pago tiene terminos_version distinta a TERMINOS_VERSION_ACTUAL
-    y el admin decide aprobarlo tras revisión manual (ej. usuario aceptó v1.0
-    y estamos en v2.0, pero el cambio de términos no es material).
-
-    REQUIERE:
-      - override_motivo: string NO VACÍO (mínimo 10 chars). Se registra en
-        Firestore para trazabilidad legal.
-      - El pago debe tener evidencia legal completa (acepto_terminos=True,
-        hash válido, acepto_en).
-
-    DIFERENCIAS con aprobar_pago():
-      - NO rechaza por versión de términos distinta
-      - Registra `override_motivo` + `override_por` + `override_en` en el pago
-      - Registra `aprobado_con_override` en suscriptores_vip
-      - Notifica a Telegram con etiqueta [OVERRIDE] para visibilidad
-
-    Retorna (clave, error). Si error, clave=None.
-    """
+    """Aprobación MANUAL con override de términos legales."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return None, "ID inválido"
-    motivo = str(override_motivo or "").strip()
+    motivo = _limpiar_texto_control(override_motivo, max_len=300, fallback="")
     if len(motivo) < 10:
         return None, "override_motivo requerido (mín 10 caracteres)"
-    ref = db.collection("pagos_pendientes").document(pago_id)
-
-    @firestore.transactional
-    def _tx(tx):
-        snap = ref.get(transaction=tx)
-        if not snap.exists:
-            return None, "Pago inexistente", None, None, ""
-        p = snap.to_dict() or {}
-        if p.get("estado") != "PENDIENTE":
-            return None, f"El pago ya está {p.get('estado')}", None, None, ""
-
-        # Evidencia legal SÍ obligatoria (no se puede overridar)
-        ok_legal, motivo_legal = _validar_evidencia_legal(p)
-        if not ok_legal:
-            return None, motivo_legal, None, None, ""
-
-        version_pago = str(p.get("terminos_version") or "").strip()
-
-        try:
-            dias = int(p.get("dias") or config_o_default().get("dias_vip", 30))
-        except (TypeError, ValueError):
-            dias = 30
-        dias = max(1, min(365, dias))
-
-        for _ in range(100):
-            clave = generar_clave()
-            clave_ref = db.collection("suscriptores_vip").document(clave)
-            if not clave_ref.get(transaction=tx).exists:
-                break
-        else:
-            return None, "No se pudo generar clave única", None, None, ""
-
-        vence = (ahora() + timedelta(days=dias)).strftime("%Y-%m-%d")
-
-        tx.set(db.collection("suscriptores_vip").document(clave), {
-            "activo": True,
-            "vence": vence,
-            "creado": ahora().strftime("%Y-%m-%d %H:%M:%S"),
-            "email": p.get("email") or "sin-email",
-            "tipo": f"VIP-{dias}DIAS",
-            "origen": p.get("metodo", "manual"),
-            "plan_id": p.get("plan_id", ""),
-            "acepto_terminos": p.get("acepto_terminos", False),
-            "terminos_version": p.get("terminos_version", ""),
-            "terminos_hash": p.get("terminos_hash", ""),
-            "acepto_en": p.get("acepto_en", ""),
-            "acepto_ip_hash": p.get("acepto_ip_hash", ""),
-            "aprobado_con_override": True,
-            "override_motivo": motivo,
-        })
-        tx.update(ref, {
-            "estado": "APROBADO",
-            "clave": clave,
-            "clave_vence": vence,
-            "aprobado_en": firestore.SERVER_TIMESTAMP,
-            "aprobado_por": por,
-            "aprobado_con_terminos_version": version_pago,
-            "aprobado_con_terminos_hash": p.get("terminos_hash", ""),
-            "override_terminos": True,
-            "override_motivo": motivo,
-        })
-        return clave, None, p, vence, version_pago
-
-    try:
-        clave, err, p, vence, version_usada = _tx(db.transaction())
-    except Exception:
-        log.exception("Error en override aprobando pago %s", pago_id)
-        return None, "Error interno al aprobar el pago, reintenta"
-    if err:
-        return None, err
-    try:
-        notify_telegram(
-            f"⚠️ <b>PAGO APROBADO [OVERRIDE]</b> ({h(por)})\n"
-            f"Ref: {h(p.get('referencia'))}\n"
-            f"Método: {h(p.get('metodo'))}\n"
-            f"Plan: {h(p.get('plan_nombre') or 'N/D')}\n"
-            f"Clave: <code>{h(clave)}</code>\n"
-            f"Términos aceptados: v{h(version_usada)} "
-            f"(actual v{h(TERMINOS_VERSION_ACTUAL)})\n"
-            f"Motivo override: <i>{h(motivo)}</i>"
-        )
-    except Exception as ex:
-        log.warning(f"⚠️ notify_telegram falló tras override: {_censurar(ex)}")
-    if p.get("telefono"):
-        try:
-            notify_whatsapp(
-                p["telefono"],
-                f"✅ KromoScore: tu pago fue aprobado. Tu clave VIP es {clave}. "
-                f"Válida hasta {vence}. Ingresa en "
-                f"{config_o_default().get('url_web') or 'kromoscore.vercel.app'}",
-            )
-        except Exception as ex:
-            log.warning(f"⚠️ notify_whatsapp falló tras override: {_censurar(ex)}")
-    return clave, None
+    return _ejecutar_aprobacion_tx(db, pago_id, por=por, override_motivo=motivo)
 
 
 def rechazar_pago(db, pago_id, motivo="No verificado", por="admin"):
-    """
-    Rechaza un pago PENDIENTE, notifica por Telegram y WhatsApp.
-    Retorna None si OK, o string con error.
-    """
+    """Rechaza un pago PENDIENTE, notifica por Telegram y WhatsApp."""
     if not isinstance(pago_id, str) or not pago_id or "/" in pago_id:
         return "ID inválido"
-    motivo = str(motivo or "No verificado")[:120]
+    motivo = _limpiar_texto_control(motivo, max_len=120, fallback="No verificado")
     ref = db.collection("pagos_pendientes").document(pago_id)
 
     @firestore.transactional
