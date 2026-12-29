@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · /api/vip · v5.4 (Sincronizado con comun v2.7, pago v4.2, admin v3.4, config v3.2)
+KromoScore · /api/vip · v5.5-sync (Sincronizado con comun v4.2-sync, pago v4.3-legal-sync, admin v3.5-sync, rules v4.1-sync)
 Puerta VIP server-side (valida clave, entrega picks ordenados y combinada).
 ============================================================================
 Cambios v4.2 → v5.0:
@@ -30,6 +30,11 @@ Sincronización v5.2 → v5.3 → v5.4:
  14. _censurar() en logs/stderr para secretos compartidos del stack.
  15. Referrer-Policy: no-referrer y X-Kromo-Origin: vip alineados con el stack.
  16. req_id en logs de error y auditoría de sesión sin exponer claves.
+
+Sincronización v5.4 → v5.5-sync:
+ 17. _censurar() ampliado a claves privadas y secretos adicionales del stack.
+ 18. SESION_TTL_SEG configurable vía SESION_VIP_TTL_SEG (mín. 60s).
+ 19. Blindaje numérico de `last_seen` y eliminación de traceback duplicado.
 ============================================================================
 """
 import hmac
@@ -110,17 +115,47 @@ RATE_LIMIT_IP_MAX = 80
 RATE_LIMIT_IP_WINDOW = 600
 
 MAX_SESIONES_ACTIVAS = 2
-SESION_TTL_SEG = 300
+try:
+    SESION_TTL_SEG = max(60, int(os.environ.get("SESION_VIP_TTL_SEG", "300") or "300"))
+except (TypeError, ValueError):
+    SESION_TTL_SEG = 300
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{8,64}$")
 
 
 def _censurar(texto):
     msg = str(texto or "")
-    for var in ("ADMIN_KEY", "INTERNAL_VERIFY_SECRET", "TELEGRAM_BOT_TOKEN", "WHATSAPP_TOKEN"):
+    for var in (
+        "ADMIN_KEY",
+        "INTERNAL_VERIFY_SECRET",
+        "VIP_HISTORIAL_TOKEN",
+        "VIP_READ_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_TOKEN",
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "ODDS_API_KEY",
+        "APISPORTS_KEY",
+        "PAGOS_CONFIG_JSON",
+    ):
         val = (os.environ.get(var) or "").strip()
-        if val:
+        if val and len(val) >= 6:
             msg = msg.replace(val, "***")
+    if "BEGIN PRIVATE KEY" in msg:
+        msg = re.sub(
+            r"-----BEGIN PRIVATE KEY-----.*?-----END PRIVATE KEY-----",
+            "***PRIVATE_KEY***",
+            msg,
+            flags=re.S,
+        )
     return msg
+
+
+def _last_seen_seguro(sd):
+    try:
+        val = float((sd or {}).get("last_seen", 0) or 0)
+        return val if val == val and abs(val) != float("inf") else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _cap_84(val):
@@ -267,7 +302,7 @@ def _limpiar_sesiones_expiradas(db, clave, ahora_ts):
     try:
         for s in _sesiones_ref(db, clave).stream():
             sd = s.to_dict() or {}
-            if (ahora_ts - float(sd.get("last_seen", 0) or 0)) > SESION_TTL_SEG:
+            if (ahora_ts - _last_seen_seguro(sd)) > SESION_TTL_SEG:
                 try:
                     s.reference.delete()
                 except Exception:
@@ -297,7 +332,7 @@ def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
                 activas = []
                 for s in snaps:
                     sd = s.to_dict() or {}
-                    if (ahora_ts - float(sd.get("last_seen", 0) or 0)) <= SESION_TTL_SEG:
+                    if (ahora_ts - _last_seen_seguro(sd)) <= SESION_TTL_SEG:
                         activas.append(s.id)
                 ya_registrada = session_id in activas
                 if not ya_registrada and len(activas) >= MAX_SESIONES_ACTIVAS:
@@ -322,7 +357,7 @@ def _registrar_sesion(db, clave, session_id, ip_h, user_agent, device_fp=""):
     try:
         for s in sesiones_ref.stream():
             sd = s.to_dict() or {}
-            if (ahora_ts - float(sd.get("last_seen", 0) or 0)) <= SESION_TTL_SEG:
+            if (ahora_ts - _last_seen_seguro(sd)) <= SESION_TTL_SEG:
                 activas.append(s.id)
     except Exception:
         activas = []
@@ -368,7 +403,7 @@ def _verificar_sesion_activa(db, clave, session_id, hoy_date):
     if not s_snap.exists:
         return False, "Sesión inexistente"
     sd = s_snap.to_dict() or {}
-    if (time.time() - float(sd.get("last_seen", 0) or 0)) > SESION_TTL_SEG:
+    if (time.time() - _last_seen_seguro(sd)) > SESION_TTL_SEG:
         return False, "Sesión expirada"
     return True, ""
 
@@ -621,6 +656,5 @@ class handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return self._json(400, {"ok": False, "error": "JSON inválido"})
         except Exception as ex:
-            log.exception("VIP error req=%s: %s", self._req_id(), _censurar(ex))
-            traceback.print_exc(file=sys.stderr)
+            log.error("VIP error req=%s: %s", self._req_id(), _censurar(ex))
             return self._json(500, {"ok": False, "error": "Error interno. Intenta de nuevo."})
