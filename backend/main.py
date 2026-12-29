@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-KromoScore · backend/main.py · v9.3-sync (Sincronizado con prompts.py v7.3)
+KromoScore · backend/main.py · v9.4-sync (Sincronizado con prompts.py v7.3)
 ============================================================================
 Cambios v9.2 → v9.3-sync:
   · Fix indentación en _enriquecer_top_partidos(): stats_avanzadas se obtiene
@@ -9,6 +9,15 @@ Cambios v9.2 → v9.3-sync:
   · Fix _censurar_secretos(): enmascara bloques BEGIN PRIVATE KEY.
   · Fix main(): maneja SIGTERM y SIGINT cerrando SESSION limpiamente.
   · Validación defensiva de FIREBASE_CREDENTIALS_JSON como dict.
+
+Cambios v9.3-sync → v9.4-sync (sin quitar nada, blindaje y sincronización):
+  · Censura ampliada en _censurar_secretos() (credenciales Firebase, claves
+    internas y tokens VIP).
+  · Fallback `confianza` / `nivel_confianza` unificado en Top 5 y Parlay.
+  · Registro en log del nivel de recorte aplicado en escribir_snapshots().
+  · Borrado por lotes (batch) en podar_antiguos().
+  · Sincronización explícita de campos con api/partidos v4.1-sync,
+    api/partido v5.1-sync, api/vip_historial v3.7-sync y firestore.rules v4.1-sync.
 ============================================================================
 """
 import os
@@ -172,8 +181,19 @@ class CuotaGeminiAgotada(Exception):
 
 def _censurar_secretos(texto):
     msg = str(texto or "")
-    for secreto in (ODDS_API_KEY, APISPORTS_KEY, GROQ_API_KEY, api_key):
-        if secreto:
+    secretos_env = (
+        ODDS_API_KEY,
+        APISPORTS_KEY,
+        GROQ_API_KEY,
+        api_key,
+        raw_creds,
+        (os.environ.get("ADMIN_KEY") or "").strip(),
+        (os.environ.get("INTERNAL_VERIFY_SECRET") or "").strip(),
+        (os.environ.get("VIP_HISTORIAL_TOKEN") or "").strip(),
+        (os.environ.get("VIP_READ_TOKEN") or "").strip(),
+    )
+    for secreto in secretos_env:
+        if secreto and len(secreto) >= 6:
             msg = msg.replace(secreto, "***")
     if "BEGIN PRIVATE KEY" in msg:
         msg = re.sub(
@@ -183,6 +203,12 @@ def _censurar_secretos(texto):
             flags=re.S,
         )
     return msg
+
+
+def _confianza_doc(d):
+    if not isinstance(d, dict):
+        return ""
+    return str(d.get("confianza") or d.get("nivel_confianza") or "").strip().upper()
 
 
 def _es_error_429(err):
@@ -1820,7 +1846,7 @@ def _indice_certeza(d):
     penalty_score = -0.15 if score_datos < 50 else 0.0
 
     # Fix v9.3-sync: lee `confianza` con fallback a `nivel_confianza`
-    conf_doc = (d.get("confianza") or d.get("nivel_confianza") or "").upper()
+    conf_doc = _confianza_doc(d)
     if conf_doc == "BAJA":
         return 0.02
 
@@ -1859,7 +1885,7 @@ def construir_top5_picks(fecha):
         if d.get("analisis")
         and _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_VIP
         and _safe_float(d.get("edge_pct"), 0.0) >= 0
-        and (d.get("confianza") or "").upper() != "BAJA"
+        and _confianza_doc(d) != "BAJA"
         and _safe_float(d.get("score_confianza_datos"), 50.0) >= 50
     ]
     ordenados = sorted(docs_vip, key=_indice_certeza, reverse=True)[:MAX_TOP5_PICKS]
@@ -1941,7 +1967,7 @@ def construir_parlay(fecha):
         if _safe_float(d.get("prob_max"), 0.0) >= UMBRAL_PARLAY
         and d.get("analisis")
         and _safe_float(d.get("edge_pct"), 0.0) >= 0
-        and (d.get("confianza") or "").upper() != "BAJA"
+        and _confianza_doc(d) != "BAJA"
         and _safe_float(d.get("score_confianza_datos"), 50.0) >= 50
     ]
 
@@ -2207,10 +2233,21 @@ def archivar_finalizados():
 
 def podar_antiguos():
     limite = (datetime.now(VZLA) - timedelta(days=8)).strftime("%Y-%m-%d")
+    total_borrados = 0
     for col in ("matches", "matches_vip", "parlays_vip"):
+        batch = db.batch()
+        en_batch = 0
         for d in db.collection(col).where(filter=FieldFilter("fecha", "<", limite)).stream():
-            d.reference.delete()
-    log.info(f"🧹 Poda anterior a {limite}. El historial se conserva.")
+            batch.delete(d.reference)
+            en_batch += 1
+            total_borrados += 1
+            if en_batch >= 400:
+                batch.commit()
+                batch = db.batch()
+                en_batch = 0
+        if en_batch:
+            batch.commit()
+    log.info(f"🧹 Poda anterior a {limite} ({total_borrados} doc(s)). El historial se conserva.")
 
 
 def escribir_snapshots(combinadas_por_fecha=None, top5_por_fecha=None):
@@ -2237,12 +2274,16 @@ def escribir_snapshots(combinadas_por_fecha=None, top5_por_fecha=None):
                     lista.append(doc_dict)
             except Exception as ex:
                 log.warning(f"⚠️ Fallback snapshot {f}: {_censurar_secretos(ex)}")
+        nivel_recorte = "completo"
         for quitar in (None, "analisis_publico", "analisis"):
             if quitar:
                 for x in lista:
                     x.pop(quitar, None)
+                nivel_recorte = f"sin_{quitar}"
             if len(json.dumps(lista, ensure_ascii=False, default=str)) < 900000:
                 break
+        if nivel_recorte != "completo":
+            log.info(f"📐 Snapshot {f}: aplicado recorte {nivel_recorte} para mantener <900KB")
         payload_snap = {
             "fecha": f,
             "n": len(lista),
@@ -2288,7 +2329,7 @@ def main():
     args = parser.parse_args()
     if args.modo == "full" and client is None and not GROQ_API_KEY:
         raise RuntimeError("Falta GEMINI_API_KEY en variables de entorno para --modo full")
-    log.info(f"🚀 KromoScore v9.3-sync · modo={args.modo}")
+    log.info(f"🚀 KromoScore v9.4-sync · modo={args.modo}")
 
     def _handle_signal(signum, frame):
         log.warning(f"⚠️ Señal {signum} recibida; cerrando SESSION y saliendo")
@@ -2371,5 +2412,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
