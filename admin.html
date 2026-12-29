@@ -55,7 +55,11 @@ code{color:var(--gold);font-family:'Courier New',monospace;background:rgba(245,1
 @keyframes slideUp{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
 .reload-warn{background:#FBBF24;color:#000;padding:6px 10px;border-radius:6px;font-size:.78em;font-weight:700;margin-left:8px;display:none}
 .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-.filters select{padding:6px 10px;font-size:.85em}
+.filters select,.filters input{padding:6px 10px;font-size:.85em}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px}
+.modal-card{background:var(--panel);border:1px solid var(--gold);border-radius:12px;padding:14px;max-width:92vw;max-height:90vh;display:flex;flex-direction:column;gap:10px}
+.modal-card img{max-width:84vw;max-height:72vh;border-radius:8px;object-fit:contain}
+.modal-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 </style>
 </head>
 <body>
@@ -84,6 +88,9 @@ code{color:var(--gold);font-family:'Courier New',monospace;background:rgba(245,1
         <option value="APROBADO">✅ Aprobados</option>
         <option value="RECHAZADO">❌ Rechazados</option>
       </select>
+      <input id="fBuscar" placeholder="Buscar ref, email, txid..." style="width:210px;max-width:100%" aria-label="Buscar pagos">
+      <button class="sm" id="btnBuscar" type="button">Buscar</button>
+      <button class="sm" id="btnMas" type="button" disabled>Cargar más</button>
       <span class="muted" id="pagosCount"></span>
     </div>
     <table>
@@ -114,12 +121,25 @@ code{color:var(--gold);font-family:'Courier New',monospace;background:rgba(245,1
   </div>
 </div>
 
+<div id="imgModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-label="Visor de comprobante">
+  <div class="modal-card">
+    <div class="modal-top">
+      <span class="muted" id="modalStatus">Comprobante de pago</span>
+      <button class="sm red" id="closeModal" type="button">Cerrar</button>
+    </div>
+    <img id="modalImg" alt="Comprobante ampliado">
+  </div>
+</div>
+
 <script>
 (function () {
 "use strict";
 var KEY = "";
 var FILTRO_ESTADO = "TODOS";
+var FILTRO_BUSCAR = "";
 var FILTRO_ACTIVO = "TODAS";
+var CURSOR_SIGUIENTE = "";
+var PAGOS_ACUM = [];
 var REQ_TIMEOUT_MS = 15000;
 var $ = function (s) { return document.querySelector(s); };
 
@@ -135,9 +155,34 @@ function toast(msg, tipo) {
   if (existing) existing.remove();
   var el = document.createElement("div");
   el.className = "toast " + (tipo || "");
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
   el.textContent = String(msg || "");
   document.body.appendChild(el);
   setTimeout(function () { if (el.parentNode) el.remove(); }, 3200);
+}
+
+function abrirModal(src) {
+  var modal = $("#imgModal");
+  var img = $("#modalImg");
+  var st = $("#modalStatus");
+  if (!modal || !img) return;
+  if (st) st.textContent = "Comprobante de pago";
+  img.onerror = function () {
+    if (st) st.textContent = "No se pudo renderizar el comprobante";
+  };
+  img.src = src;
+  modal.classList.remove("hidden");
+}
+
+function cerrarModal() {
+  var modal = $("#imgModal");
+  var img = $("#modalImg");
+  if (img) {
+    img.onerror = null;
+    img.removeAttribute("src");
+  }
+  if (modal) modal.classList.add("hidden");
 }
 
 function call(accion, extra) {
@@ -176,12 +221,21 @@ function call(accion, extra) {
 function handleAuthError(j) {
   if (j && j._unauth) {
     KEY = "";
+    CURSOR_SIGUIENTE = "";
+    PAGOS_ACUM = [];
     $("#app").classList.add("hidden");
     $("#login").classList.remove("hidden");
     toast(j.error || "Sesión expirada", "err");
     return true;
   }
   return false;
+}
+
+function marcarTab(tabId) {
+  ["tPagos", "tClaves", "tNueva"].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.classList.toggle("gold", id === tabId);
+  });
 }
 
 function td(tr, txt, cls) {
@@ -221,6 +275,9 @@ function btnCopiar(clave) {
 function vista(v) {
   ["vPagos", "vClaves", "vNueva"].forEach(function (i) { document.getElementById(i).classList.add("hidden"); });
   document.getElementById(v).classList.remove("hidden");
+  if (v === "vPagos") marcarTab("tPagos");
+  else if (v === "vClaves") marcarTab("tClaves");
+  else if (v === "vNueva") marcarTab("tNueva");
 }
 
 function setLoading(sel, on) {
@@ -246,180 +303,194 @@ function entrar() {
     $("#app").classList.remove("hidden");
     $("#key").value = "";
     $("#reloadWarn").style.display = "inline-block";
-    pagos();
+    pagos(true);
   });
 }
 
-function pagos() {
+function renderPagos(lista) {
+  var pendientes = lista.filter(function (p) { return p && p.estado === "PENDIENTE"; });
+  $("#stats").textContent = lista.length + " pagos · " + pendientes.length + " pendientes";
+  var countEl = $("#pagosCount");
+  if (countEl) countEl.textContent = lista.length + " mostrados";
+
+  var body = $("#bPagos");
+  body.textContent = "";
+  if (!lista.length) {
+    var trEmpty = document.createElement("tr");
+    var tdEmpty = td(trEmpty, "No hay pagos con ese filtro.", "muted");
+    tdEmpty.colSpan = 7;
+    tdEmpty.style.textAlign = "center";
+    body.appendChild(trEmpty);
+    return;
+  }
+  lista.forEach(function (p) {
+    var tr = document.createElement("tr");
+    td(tr, String(p.fecha || "").slice(0, 16).replace("T", " "));
+
+    var metodoTxt = String(p.metodo || "");
+    if (p.monto_usdt) metodoTxt += " ($" + p.monto_usdt + ")";
+    var metodoCell = td(tr, metodoTxt);
+    if (p.plan_nombre) {
+      var sp = document.createElement("span");
+      sp.className = "badge plan";
+      sp.textContent = String(p.plan_nombre);
+      metodoCell.appendChild(sp);
+    }
+    if (p.dias) {
+      var sd = document.createElement("span");
+      sd.className = "badge dias";
+      sd.textContent = p.dias + "d";
+      metodoCell.appendChild(sd);
+    }
+
+    var c = td(tr, p.referencia || "");
+    if (p.txid) {
+      var s = document.createElement("div");
+      s.className = "muted";
+      s.textContent = String(p.txid).slice(0, 18) + "…";
+      c.appendChild(s);
+    }
+    if (p.verificacion_chain) {
+      var v = document.createElement("div");
+      v.className = "muted";
+      v.textContent = (p.chain_ok ? "✅ " : "⚠️ ") + p.verificacion_chain;
+      if (p.chain_emisor) v.title = "Emisor: " + p.chain_emisor;
+      c.appendChild(v);
+    }
+    if (p.origen) {
+      var so = document.createElement("div");
+      so.className = "muted";
+      var bo = document.createElement("span");
+      bo.className = "badge origen";
+      bo.textContent = String(p.origen);
+      so.appendChild(bo);
+      c.appendChild(so);
+    }
+
+    var cl = td(tr, p.nombre || "");
+    var m = document.createElement("div");
+    m.className = "muted";
+    m.textContent = (p.email || "") + (p.telefono ? " · " + p.telefono : "");
+    cl.appendChild(m);
+
+    var e = td(tr);
+    var tag = document.createElement("span");
+    tag.className = "tag " + (["PENDIENTE", "APROBADO", "RECHAZADO"].indexOf(p.estado) >= 0 ? p.estado : "");
+    tag.textContent = p.estado || "";
+    e.appendChild(tag);
+
+    var cp = td(tr);
+    if (p.tiene_capture) {
+      var holder = document.createElement("span");
+      cp.appendChild(btn("🖼 Ver", "sm", function () {
+        var btnCap = this;
+        btnCap.disabled = true;
+        call("capture", { id: p.id }).then(function (r) {
+          btnCap.disabled = false;
+          if (handleAuthError(r)) return;
+          holder.textContent = "";
+          var src = r && typeof r.capture === "string" ? r.capture.trim() : "";
+          var safeData = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(src);
+          var safeHttp = /^https:\/\//i.test(src);
+          if (r.ok && (safeData || safeHttp)) {
+            var im = document.createElement("img");
+            im.className = "cap";
+            im.src = src;
+            im.alt = "Comprobante";
+            im.onclick = function () { abrirModal(src); };
+            holder.appendChild(im);
+          } else {
+            holder.textContent = "sin comprobante válido";
+          }
+        });
+      }, "Ver comprobante"));
+      cp.appendChild(holder);
+    } else {
+      cp.textContent = "—";
+    }
+
+    var ac = td(tr);
+    if (p.estado === "PENDIENTE") {
+      ac.appendChild(btn("✅", "green sm", function () {
+        if (!confirm("¿Aprobar este pago y emitir clave VIP?")) return;
+        var btnOk = this;
+        btnOk.disabled = true;
+        btnOk.textContent = "⏳";
+        call("aprobar", { id: p.id }).then(function (r) {
+          if (handleAuthError(r)) return;
+          if (r.ok) {
+            toast("✅ Aprobado. Clave: " + (r.clave || "N/A"), "ok");
+            pagos(true);
+          } else {
+            toast("❌ " + (r.error || "Error"), "err");
+            btnOk.disabled = false;
+            btnOk.textContent = "✅";
+          }
+        });
+      }, "Aprobar pago"));
+      ac.appendChild(document.createTextNode(" "));
+      ac.appendChild(btn("❌", "red sm", function () {
+        var mo = prompt("Motivo del rechazo:", "Comprobante no verificado");
+        if (mo === null) return;
+        var btnNo = this;
+        btnNo.disabled = true;
+        btnNo.textContent = "⏳";
+        call("rechazar", { id: p.id, motivo: mo }).then(function (r) {
+          if (handleAuthError(r)) return;
+          if (r.ok) {
+            toast("Rechazado", "ok");
+            pagos(true);
+          } else {
+            toast("❌ " + (r.error || "Error"), "err");
+            btnNo.disabled = false;
+            btnNo.textContent = "❌";
+          }
+        });
+      }, "Rechazar pago"));
+    } else if (p.clave) {
+      var k = document.createElement("code");
+      k.textContent = p.clave;
+      ac.appendChild(k);
+      ac.appendChild(document.createTextNode(" "));
+      ac.appendChild(btnCopiar(p.clave));
+    } else {
+      ac.textContent = p.motivo || "";
+    }
+    body.appendChild(tr);
+  });
+}
+
+function pagos(reset) {
   vista("vPagos");
+  if (reset) {
+    CURSOR_SIGUIENTE = "";
+    PAGOS_ACUM = [];
+  }
   setLoading("#vPagos", true);
-  call("listar").then(function (j) {
+  var payload = { limit: 60 };
+  if (FILTRO_ESTADO !== "TODOS") payload.estado = FILTRO_ESTADO;
+  if (FILTRO_BUSCAR) payload.buscar = FILTRO_BUSCAR;
+  if (!reset && CURSOR_SIGUIENTE) payload.antes_de = CURSOR_SIGUIENTE;
+
+  call("listar", payload).then(function (j) {
     setLoading("#vPagos", false);
     if (handleAuthError(j)) return;
     if (!j.ok) { toast("❌ " + (j.error || "Error"), "err"); return; }
-    var pagos_arr = Array.isArray(j.pagos) ? j.pagos : [];
-    var pendientes = pagos_arr.filter(function (p) { return p && p.estado === "PENDIENTE"; });
-    $("#stats").textContent = pagos_arr.length + " pagos · " + pendientes.length + " pendientes";
-
-    var lista = pagos_arr.filter(function (p) {
+    var batch = Array.isArray(j.pagos) ? j.pagos : [];
+    var vistos = {};
+    PAGOS_ACUM = PAGOS_ACUM.concat(batch).filter(function (p) {
       if (!p || typeof p !== "object") return false;
-      if (FILTRO_ESTADO === "TODOS") return true;
-      return String(p.estado || "").toUpperCase() === FILTRO_ESTADO;
+      var id = p.id || (p.referencia + "|" + p.fecha);
+      if (vistos[id]) return false;
+      vistos[id] = true;
+      return true;
     });
-
-    var countEl = $("#pagosCount");
-    if (countEl) countEl.textContent = lista.length + " mostrados";
-
-    var body = $("#bPagos");
-    body.textContent = "";
-    if (!lista.length) {
-      var trEmpty = document.createElement("tr");
-      var tdEmpty = td(trEmpty, "No hay pagos con ese filtro.", "muted");
-      tdEmpty.colSpan = 7;
-      tdEmpty.style.textAlign = "center";
-      body.appendChild(trEmpty);
-      return;
-    }
-    lista.forEach(function (p) {
-      var tr = document.createElement("tr");
-      td(tr, String(p.fecha || "").slice(0, 16).replace("T", " "));
-
-      var metodoTxt = String(p.metodo || "");
-      if (p.monto_usdt) metodoTxt += " ($" + p.monto_usdt + ")";
-      var metodoCell = td(tr, metodoTxt);
-      if (p.plan_nombre) {
-        var sp = document.createElement("span");
-        sp.className = "badge plan";
-        sp.textContent = String(p.plan_nombre);
-        metodoCell.appendChild(sp);
-      }
-      if (p.dias) {
-        var sd = document.createElement("span");
-        sd.className = "badge dias";
-        sd.textContent = p.dias + "d";
-        metodoCell.appendChild(sd);
-      }
-
-      var c = td(tr, p.referencia || "");
-      if (p.txid) {
-        var s = document.createElement("div");
-        s.className = "muted";
-        s.textContent = String(p.txid).slice(0, 18) + "…";
-        c.appendChild(s);
-      }
-      if (p.verificacion_chain) {
-        var v = document.createElement("div");
-        v.className = "muted";
-        v.textContent = (p.chain_ok ? "✅ " : "⚠️ ") + p.verificacion_chain;
-        if (p.chain_emisor) v.title = "Emisor: " + p.chain_emisor;
-        c.appendChild(v);
-      }
-      if (p.origen) {
-        var so = document.createElement("div");
-        so.className = "muted";
-        var bo = document.createElement("span");
-        bo.className = "badge origen";
-        bo.textContent = String(p.origen);
-        so.appendChild(bo);
-        c.appendChild(so);
-      }
-
-      var cl = td(tr, p.nombre || "");
-      var m = document.createElement("div");
-      m.className = "muted";
-      m.textContent = (p.email || "") + (p.telefono ? " · " + p.telefono : "");
-      cl.appendChild(m);
-
-      var e = td(tr);
-      var tag = document.createElement("span");
-      tag.className = "tag " + (["PENDIENTE", "APROBADO", "RECHAZADO"].indexOf(p.estado) >= 0 ? p.estado : "");
-      tag.textContent = p.estado || "";
-      e.appendChild(tag);
-
-      var cp = td(tr);
-      if (p.tiene_capture) {
-        var holder = document.createElement("span");
-        cp.appendChild(btn("🖼 Ver", "sm", function () {
-          var btnCap = this;
-          btnCap.disabled = true;
-          call("capture", { id: p.id }).then(function (r) {
-            if (handleAuthError(r)) return;
-            holder.textContent = "";
-            var src = r && typeof r.capture === "string" ? r.capture.trim() : "";
-            var safeData = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(src);
-            var safeHttp = /^https:\/\//i.test(src);
-            if (r.ok && (safeData || safeHttp)) {
-              var im = document.createElement("img");
-              im.className = "cap";
-              im.src = src;
-              im.alt = "Comprobante";
-              im.onclick = function () {
-                if (safeHttp) {
-                  window.open(src, "_blank", "noopener,noreferrer");
-                } else {
-                  toast("Comprobante embebido: usa zoom del navegador si lo necesitas", "ok");
-                }
-              };
-              holder.appendChild(im);
-            } else {
-              holder.textContent = "sin comprobante válido";
-            }
-          });
-        }, "Ver comprobante"));
-        cp.appendChild(holder);
-      } else {
-        cp.textContent = "—";
-      }
-
-      var ac = td(tr);
-      if (p.estado === "PENDIENTE") {
-        ac.appendChild(btn("✅", "green sm", function () {
-          if (!confirm("¿Aprobar este pago y emitir clave VIP?")) return;
-          var btnOk = this;
-          btnOk.disabled = true;
-          btnOk.textContent = "⏳";
-          call("aprobar", { id: p.id }).then(function (r) {
-            if (handleAuthError(r)) return;
-            if (r.ok) {
-              toast("✅ Aprobado. Clave: " + (r.clave || "N/A"), "ok");
-              pagos();
-            } else {
-              toast("❌ " + (r.error || "Error"), "err");
-              btnOk.disabled = false;
-              btnOk.textContent = "✅";
-            }
-          });
-        }, "Aprobar pago"));
-        ac.appendChild(document.createTextNode(" "));
-        ac.appendChild(btn("❌", "red sm", function () {
-          var mo = prompt("Motivo del rechazo:", "Comprobante no verificado");
-          if (mo === null) return;
-          var btnNo = this;
-          btnNo.disabled = true;
-          btnNo.textContent = "⏳";
-          call("rechazar", { id: p.id, motivo: mo }).then(function (r) {
-            if (handleAuthError(r)) return;
-            if (r.ok) {
-              toast("Rechazado", "ok");
-              pagos();
-            } else {
-              toast("❌ " + (r.error || "Error"), "err");
-              btnNo.disabled = false;
-              btnNo.textContent = "❌";
-            }
-          });
-        }, "Rechazar pago"));
-      } else if (p.clave) {
-        var k = document.createElement("code");
-        k.textContent = p.clave;
-        ac.appendChild(k);
-        ac.appendChild(document.createTextNode(" "));
-        ac.appendChild(btnCopiar(p.clave));
-      } else {
-        ac.textContent = p.motivo || "";
-      }
-      body.appendChild(tr);
-    });
+    CURSOR_SIGUIENTE = (batch.length && j.siguiente_cursor && j.siguiente_cursor !== CURSOR_SIGUIENTE)
+      ? String(j.siguiente_cursor)
+      : "";
+    var btnMas = $("#btnMas");
+    if (btnMas) btnMas.disabled = !CURSOR_SIGUIENTE;
+    renderPagos(PAGOS_ACUM);
   });
 }
 
@@ -440,7 +511,9 @@ function claves() {
     });
 
     var countEl = $("#clavesCount");
-    if (countEl) countEl.textContent = filtradas.length + " mostradas";
+    if (countEl) {
+      countEl.textContent = filtradas.length + " mostradas" + (j.limitado ? " (límite 200 alcanzado)" : "");
+    }
 
     var body = $("#bClaves");
     body.textContent = "";
@@ -499,19 +572,34 @@ function claves() {
 
 $("#go").onclick = entrar;
 $("#key").onkeydown = function (e) { if (e.key === "Enter") entrar(); };
-$("#tPagos").onclick = pagos;
+$("#tPagos").onclick = function () { pagos(true); };
 $("#tClaves").onclick = claves;
 $("#tNueva").onclick = function () { vista("vNueva"); };
-$("#fEstado").onchange = function (e) { FILTRO_ESTADO = e.target.value; pagos(); };
+$("#fEstado").onchange = function (e) { FILTRO_ESTADO = e.target.value; pagos(true); };
+$("#btnBuscar").onclick = function () {
+  FILTRO_BUSCAR = ($("#fBuscar").value || "").trim();
+  pagos(true);
+};
+$("#fBuscar").onkeydown = function (e) {
+  if (e.key === "Enter") {
+    FILTRO_BUSCAR = ($("#fBuscar").value || "").trim();
+    pagos(true);
+  }
+};
+$("#btnMas").onclick = function () { pagos(false); };
 $("#fActivo").onchange = function (e) { FILTRO_ACTIVO = e.target.value; claves(); };
+$("#closeModal").onclick = cerrarModal;
+$("#imgModal").onclick = function (e) { if (e.target === this) cerrarModal(); };
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") cerrarModal(); });
 $("#tRefresh").onclick = function () {
   var activo = ["vPagos", "vClaves", "vNueva"].filter(function (i) {
     return !document.getElementById(i).classList.contains("hidden");
   })[0];
-  if (activo === "vPagos") pagos();
+  if (activo === "vPagos") pagos(true);
   else if (activo === "vClaves") claves();
+  else if (activo === "vNueva") toast("Listo para crear clave", "ok");
 };
-$("#tOut").onclick = function () { KEY = ""; location.reload(); };
+$("#tOut").onclick = function () { KEY = ""; CURSOR_SIGUIENTE = ""; PAGOS_ACUM = []; location.reload(); };
 
 $("#nGo").onclick = function () {
   var diasRaw = parseInt($("#nDias").value, 10);
